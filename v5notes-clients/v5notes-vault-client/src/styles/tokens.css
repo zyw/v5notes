@@ -33,7 +33,7 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --sidebar-width: 286px;
-  --ribbon-width: 44px;
+  --ribbon-width: 48px;
 }
 
 :root[data-theme='default'][data-color-mode='dark'] {

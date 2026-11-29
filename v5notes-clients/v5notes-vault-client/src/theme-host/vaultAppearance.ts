@@ -1,6 +1,7 @@
 import { join } from '@tauri-apps/api/path'
 import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
 import type { AppearancePrefs } from '../appearance/themes'
+import type { VaultBadgeIconId, VaultBadgeType } from '../appearance/vaultBadge'
 import { APPEARANCE_REL } from '../vault/skeleton'
 
 /**
@@ -11,10 +12,18 @@ import { APPEARANCE_REL } from '../vault/skeleton'
 export interface VaultAppearance extends Partial<AppearancePrefs> {
   /** Palette swatch id (see appearance/vaultColors). */
   vaultColor?: string
+  badgeType?: VaultBadgeType
+  badgeText?: string
+  badgeIcon?: VaultBadgeIconId
 }
 
 /** Fields this file owns; an in-memory write merges into them. */
-export type VaultAppearancePatch = Partial<AppearancePrefs> & { vaultColor?: string }
+export type VaultAppearancePatch = Partial<AppearancePrefs> & {
+  vaultColor?: string
+  badgeType?: VaultBadgeType
+  badgeText?: string
+  badgeIcon?: VaultBadgeIconId
+}
 
 async function readRaw(rootPath: string): Promise<Record<string, unknown> | null> {
   try {

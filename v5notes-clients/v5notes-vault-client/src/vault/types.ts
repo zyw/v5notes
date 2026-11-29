@@ -33,6 +33,8 @@ export interface VaultRegistrySource {
 export interface VaultRegistryEntry extends RecentVaultEntry {
   createdAt: string
   source: VaultRegistrySource['kind']
-  /** Hidden from the welcome "recent" row; still listed under 所有库. */
+  /** Hidden from the welcome "recent" row / rail; still listed under 所有库. */
   hidden?: boolean
+  /** Pinned to the top of the left vault rail. */
+  pinned?: boolean
 }

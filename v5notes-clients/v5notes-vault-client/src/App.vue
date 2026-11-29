@@ -4,16 +4,43 @@ import { isTauri } from '@tauri-apps/api/core'
 import { useAccount } from './account'
 import { useSyncCoordinator } from './sync'
 import WelcomeView from './views/WelcomeView.vue'
+import VaultHubView from './views/VaultHubView.vue'
 import SettingsView from './views/SettingsView.vue'
 import WorkspaceView from './views/WorkspaceView.vue'
-import type { OpenedVault } from './vault/types'
+import VaultBadge from './components/VaultBadge.vue'
+import CreateVaultDialog from './components/CreateVaultDialog.vue'
+import VaultAppearanceDialog from './components/VaultAppearanceDialog.vue'
+import VaultQuickSwitcher from './components/VaultQuickSwitcher.vue'
+import VaultRegistryDialog from './components/VaultRegistryDialog.vue'
+import UpdateDialog from './components/UpdateDialog.vue'
+import type { OpenedVault, VaultRegistryEntry } from './vault/types'
 import { applyAppearance, loadAppearancePrefs } from './appearance/themes'
-import { applyVaultColorForPath, setVaultColorFromVault } from './appearance/vaultColors'
-import { readAppearanceFile } from './theme-host'
+import {
+  applyVaultColorForPath,
+  resolveVaultColor,
+  setVaultColor,
+  setVaultColorFromVault,
+} from './appearance/vaultColors'
+import {
+  disambiguateVaultPaths,
+  resolveVaultBadge,
+  setVaultBadge,
+  setVaultBadgeFromVault,
+  type VaultBadgeConfig,
+} from './appearance/vaultBadge'
+import { readAppearanceFile, updateAppearanceFile } from './theme-host'
+import {
+  hydrateRecentVaults,
+  hydrateVaultRegistry,
+  listVaultRegistry,
+  setVaultHidden,
+  setVaultPinned,
+  unregisterVault,
+} from './vault/recent'
 import { vaultWorkspace } from './vault/workspace'
 import { attachExtensionRuntimeVault } from './extension/runtime'
-import UpdateDialog from './components/UpdateDialog.vue'
 import { useAppUpdate } from './update'
+import { detectShortcutPlatform, modShortcut } from './models/platform'
 import {
   getFormattedShortcut,
   getShortcutChord,
@@ -21,11 +48,29 @@ import {
   matchesShortcut,
 } from './models/shortcuts'
 
-type Page = 'welcome' | 'workspace' | 'settings'
-const page = ref<Page>('welcome')
+type Page = 'launch' | 'workspace' | 'hub' | 'settings'
+
+const page = ref<Page>('launch')
 const vault = ref<OpenedVault | null>(null)
 const banner = ref<string | null>(null)
 const workspaceDirty = ref(false)
+const busy = ref(false)
+
+const registryEntries = ref<VaultRegistryEntry[]>([])
+const missingPaths = ref<Set<string>>(new Set())
+const probingRegistry = ref(false)
+const colorRevision = ref(0)
+
+const createOpen = ref(false)
+const createError = ref<string | null>(null)
+const scanDialogOpen = ref(false)
+const quickSwitcherOpen = ref(false)
+const addMenuOpen = ref(false)
+const appearanceTarget = ref<{ rootPath: string; name: string } | null>(null)
+
+const hoveredVaultId = ref<string | null>(null)
+const tooltipTop = ref(0)
+
 const settingsRef = ref<{
   clearSwitching: () => void
   reportSwitchFailure: (message: string) => void
@@ -37,8 +82,6 @@ const workspaceRef = ref<{
 } | null>(null)
 
 const account = useAccount()
-// Global sync owner: engine + background timer + status live here, not in the
-// settings panel, so navigating away never stops syncing (Phase 5).
 const sync = useSyncCoordinator(account)
 
 /**
@@ -49,7 +92,7 @@ const settingsVault = ref<OpenedVault | null>(null)
 const settingsVaultHandles = computed<OpenedVault | null>(() =>
   page.value === 'settings' ? settingsVault.value : null,
 )
-watch(page, (next) => {
+watch(page, next => {
   if (next !== 'settings') {
     settingsVault.value = null
     return
@@ -57,98 +100,288 @@ watch(page, (next) => {
   if (!settingsVault.value) settingsVault.value = vault.value
 })
 
+const disambiguated = computed(() => disambiguateVaultPaths(registryEntries.value))
+
+/** Option A: 置顶库固定在最上方 + 其余未隐藏库保持当前会话内顺序（启动时按最近使用初始化）。 */
+const railSections = computed(() => {
+  const visible = registryEntries.value.filter(entry => !entry.hidden)
+  const pinned = visible.filter(entry => entry.pinned)
+  const recent = visible.filter(entry => !entry.pinned)
+  return { pinned, recent, all: [...pinned, ...recent] }
+})
+
+const railShortcutMap = computed(() => {
+  const map = new Map<string, number>()
+  railSections.value.all.slice(0, 9).forEach((entry, index) => {
+    map.set(entry.rootPath, index + 1)
+  })
+  return map
+})
+
+const hoveredVault = computed(() => {
+  if (!hoveredVaultId.value) return null
+  return registryEntries.value.find(entry => entry.rootPath === hoveredVaultId.value) ?? null
+})
+
+const sessionOrder = new Map<string, number>()
+let nextSessionOrder = 0
+
+function refreshRegistryList() {
+  const raw = listVaultRegistry()
+  if (sessionOrder.size === 0) {
+    const initial = [...raw].sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+    for (const entry of initial) {
+      if (!sessionOrder.has(entry.rootPath)) {
+        sessionOrder.set(entry.rootPath, nextSessionOrder++)
+      }
+    }
+  } else {
+    for (const entry of raw) {
+      if (!sessionOrder.has(entry.rootPath)) {
+        sessionOrder.set(entry.rootPath, nextSessionOrder++)
+      }
+    }
+  }
+  registryEntries.value = [...raw].sort(
+    (a, b) => (sessionOrder.get(a.rootPath) ?? 0) - (sessionOrder.get(b.rootPath) ?? 0),
+  )
+}
+
+function explain(errorValue: unknown): string {
+  return errorValue instanceof Error ? errorValue.message : String(errorValue)
+}
+
+async function hydrateEntryAppearance(rootPath: string): Promise<void> {
+  try {
+    const appearance = await readAppearanceFile(rootPath)
+    setVaultColorFromVault(appearance?.vaultColor, rootPath)
+    setVaultBadgeFromVault(appearance, rootPath)
+    colorRevision.value += 1
+  } catch {
+    /* 离线/未授权时沿用本机回退 */
+  }
+}
+
+async function hydrateAllAppearances(entries: readonly VaultRegistryEntry[]): Promise<void> {
+  await Promise.all(entries.map(entry => hydrateEntryAppearance(entry.rootPath)))
+}
+
+async function probeAllEntries(): Promise<void> {
+  if (probingRegistry.value || !registryEntries.value.length || !isTauri()) return
+  probingRegistry.value = true
+  try {
+    const entries = [...registryEntries.value]
+    const results = await Promise.all(entries.map(entry => vaultWorkspace.probeVaultRoot(entry.rootPath)))
+    const nextMissing = new Set<string>()
+    entries.forEach((entry, index) => {
+      const result = results[index]
+      if (!result?.ok) {
+        nextMissing.add(entry.rootPath)
+      } else if (result.name && result.name !== entry.name) {
+        vaultWorkspace.renameRegisteredVault(entry.rootPath, result.name)
+      }
+    })
+    missingPaths.value = nextMissing
+    refreshRegistryList()
+  } finally {
+    probingRegistry.value = false
+  }
+}
+
 watch(
   () => vault.value?.rootPath,
   async path => {
-    // 库色以库内文件为准；读不到（还没写过）就沿用本机回退。
-    let stored: string | undefined
+    let storedColor: string | undefined
+    let appearance: Awaited<ReturnType<typeof readAppearanceFile>> = null
     if (path) {
       try {
-        stored = (await readAppearanceFile(path))?.vaultColor
+        appearance = await readAppearanceFile(path)
+        storedColor = appearance?.vaultColor
       } catch {
-        stored = undefined
+        storedColor = undefined
       }
     }
     if (path !== vault.value?.rootPath) return
-    setVaultColorFromVault(stored, path)
+    setVaultColorFromVault(storedColor, path)
+    setVaultBadgeFromVault(appearance, path)
     applyVaultColorForPath(path)
-    // The list is still "which library am I editing", so follow the open vault.
+    colorRevision.value += 1
     sync.vault.value = vault.value
-    void path
   },
   { immediate: true },
 )
 
-/** 设置页里的「打开库…」：选完文件夹直接进工作区。 */
-async function openVaultFromSettings() {
-  if (!isTauri()) {
-    banner.value = '请通过桌面应用打开本地文件夹'
-    return
-  }
-  try {
-    const opened = await vaultWorkspace.pickAndOpenVault()
-    if (opened) {
-      settingsVault.value = opened
-      onOpened(opened)
-    }
-  } catch (error) {
-    banner.value = error instanceof Error ? error.message : String(error)
-  }
-}
-
-/** 设置页库列表：把另一个库打开。未保存的笔记先落盘，保存失败就不换。 */
-async function switchVaultFromSettings(rootPath: string) {
-  const settings = settingsRef.value
-  if (workspaceRef.value && workspaceDirty.value) {
-    const saved = await workspaceRef.value.save()
-    if (!saved) {
-      settings?.reportSwitchFailure('当前笔记保存失败，暂不切换库')
-      return
+async function ensureSavedBeforeSwitch(): Promise<boolean> {
+  if (vault.value && workspaceDirty.value && workspaceRef.value) {
+    const ok = await workspaceRef.value.save()
+    if (!ok) {
+      banner.value = '当前笔记保存失败，暂不切换库'
+      return false
     }
   }
-  try {
-    // 设置页里换库只是换「正在看哪个库的设置」，不是进工作台：
-    // 不刷新最近顺序、不打乱库列表，也不改变当前工作区里的库。
-    const opened = await vaultWorkspace.openForSettings(rootPath)
-    settingsVault.value = opened
-    sync.vault.value = opened
-  } catch (error) {
-    settings?.reportSwitchFailure(error instanceof Error ? error.message : String(error))
-  }
-}
-
-
-
-/** 设置页里删掉了当前这个库的记录：工作区也退出它，回到库列表。 */
-function onVaultDeletedFromSettings(rootPath: string) {
-  if (vault.value?.rootPath === rootPath) {
-    closeVault()
-    return
-  }
-  settingsVault.value = null
-  void goWelcomeList()
-}
-
-/** 设置页里的「所有库」：回到库的列表，在那里挑一个。 */
-function showAllVaults() {
-  page.value = 'welcome'
+  return true
 }
 
 function onOpened(opened: OpenedVault) {
   vault.value = opened
   banner.value = null
+  const nextMissing = new Set(missingPaths.value)
+  nextMissing.delete(opened.rootPath)
+  missingPaths.value = nextMissing
+  refreshRegistryList()
+  void hydrateEntryAppearance(opened.rootPath)
   page.value = 'workspace'
 }
 
+async function switchToVault(rootPath: string): Promise<void> {
+  addMenuOpen.value = false
+  hoveredVaultId.value = null
+  if (vault.value?.rootPath === rootPath) {
+    page.value = 'workspace'
+    return
+  }
+  if (!isTauri()) {
+    banner.value = '请通过桌面应用打开本地文件夹'
+    return
+  }
+  if (!(await ensureSavedBeforeSwitch())) return
+  busy.value = true
+  banner.value = null
+  try {
+    const opened = await vaultWorkspace.openRecent(rootPath)
+    onOpened(opened)
+  } catch (error) {
+    const nextMissing = new Set(missingPaths.value)
+    nextMissing.add(rootPath)
+    missingPaths.value = nextMissing
+    banner.value = explain(error)
+  } finally {
+    busy.value = false
+  }
+}
+
 function closeVault() {
-  // Extensions are app-level: closing a vault only unbinds the data source.
   attachExtensionRuntimeVault(null)
   vault.value = null
   workspaceDirty.value = false
-  page.value = 'welcome'
+  refreshRegistryList()
+  page.value = registryEntries.value.length > 0 ? 'hub' : 'launch'
+}
+
+function openCreateDialog() {
+  addMenuOpen.value = false
+  createError.value = null
+  createOpen.value = true
+}
+
+async function submitCreate(payload: { name: string; colorId: string; badge: VaultBadgeConfig }) {
+  if (!isTauri()) {
+    createError.value = '请通过桌面应用（tauri dev / 安装包）打开，浏览器预览无法访问本地文件夹。'
+    return
+  }
+  if (!(await ensureSavedBeforeSwitch())) {
+    createOpen.value = false
+    return
+  }
+  createError.value = null
+  busy.value = true
+  try {
+    const opened = await vaultWorkspace.pickAndCreateVault(payload.name)
+    if (opened) {
+      setVaultColor(opened.rootPath, payload.colorId)
+      setVaultBadge(opened.rootPath, payload.badge)
+      await updateAppearanceFile(opened.rootPath, {
+        vaultColor: payload.colorId,
+        badgeType: payload.badge.badgeType,
+        badgeText: payload.badge.badgeText ?? '',
+        badgeIcon: payload.badge.badgeIcon,
+      }).catch(() => {
+        /* 写不进去时保留本机缓存 */
+      })
+      createOpen.value = false
+      onOpened(opened)
+    }
+  } catch (error) {
+    createError.value = explain(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function openExistingVault() {
+  addMenuOpen.value = false
+  if (!isTauri()) {
+    banner.value = '请通过桌面应用打开本地文件夹'
+    return
+  }
+  if (!(await ensureSavedBeforeSwitch())) return
+  busy.value = true
+  banner.value = null
+  try {
+    const opened = await vaultWorkspace.pickAndOpenVault()
+    if (opened) {
+      if (page.value === 'settings') settingsVault.value = opened
+      onOpened(opened)
+    }
+  } catch (error) {
+    banner.value = explain(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function openDefaultVault() {
+  addMenuOpen.value = false
+  if (!isTauri()) {
+    banner.value = '请通过桌面应用打开本地文件夹'
+    return
+  }
+  if (!(await ensureSavedBeforeSwitch())) return
+  busy.value = true
+  banner.value = null
+  try {
+    const opened = await vaultWorkspace.openDefaultVault()
+    onOpened(opened)
+  } catch (error) {
+    banner.value = explain(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+function openScanDialog() {
+  addMenuOpen.value = false
+  scanDialogOpen.value = true
+}
+
+function handleScanClose() {
+  scanDialogOpen.value = false
+  refreshRegistryList()
+  void hydrateAllAppearances(registryEntries.value)
+  void probeAllEntries()
+}
+
+async function handleOpenFromScan(rootPath: string) {
+  scanDialogOpen.value = false
+  await switchToVault(rootPath)
+}
+
+function openHub() {
+  addMenuOpen.value = false
+  if (!registryEntries.value.length) {
+    page.value = 'launch'
+    return
+  }
+  page.value = page.value === 'hub' && vault.value ? 'workspace' : 'hub'
+  if (page.value === 'hub') void probeAllEntries()
 }
 
 async function goSettings() {
+  addMenuOpen.value = false
+  if (page.value === 'settings') {
+    page.value = vault.value ? 'workspace' : registryEntries.value.length ? 'hub' : 'launch'
+    return
+  }
   if (page.value === 'workspace' && workspaceDirty.value && workspaceRef.value) {
     const ok = await workspaceRef.value.save()
     if (!ok) {
@@ -159,20 +392,90 @@ async function goSettings() {
   page.value = 'settings'
 }
 
-function goHome() {
-  page.value = vault.value ? 'workspace' : 'welcome'
+/** 设置页库列表：仅切换设置面板看的库，不打乱工作区与最近顺序。 */
+async function switchVaultFromSettings(rootPath: string) {
+  const settings = settingsRef.value
+  if (workspaceRef.value && workspaceDirty.value) {
+    const saved = await workspaceRef.value.save()
+    if (!saved) {
+      settings?.reportSwitchFailure('当前笔记保存失败，暂不切换库')
+      return
+    }
+  }
+  try {
+    const opened = await vaultWorkspace.openForSettings(rootPath)
+    settingsVault.value = opened
+    sync.vault.value = opened
+  } catch (error) {
+    settings?.reportSwitchFailure(explain(error))
+  }
 }
 
-function goWelcomeList() {
-  if (vault.value && workspaceDirty.value && workspaceRef.value) {
-    workspaceRef.value.requestClose()
-    return
-  }
-  if (vault.value) {
+function onVaultDeletedFromSettings(rootPath: string) {
+  if (vault.value?.rootPath === rootPath) {
     closeVault()
     return
   }
-  page.value = 'welcome'
+  settingsVault.value = null
+  refreshRegistryList()
+  page.value = registryEntries.value.length ? 'hub' : 'launch'
+}
+
+function togglePin(rootPath: string) {
+  const entry = registryEntries.value.find(item => item.rootPath === rootPath)
+  if (!entry) return
+  setVaultPinned(rootPath, !entry.pinned)
+  refreshRegistryList()
+}
+
+function toggleHidden(rootPath: string) {
+  const entry = registryEntries.value.find(item => item.rootPath === rootPath)
+  if (!entry) return
+  setVaultHidden(rootPath, !entry.hidden)
+  refreshRegistryList()
+}
+
+function handleUnregister(rootPath: string) {
+  unregisterVault(rootPath)
+  if (vault.value?.rootPath === rootPath) {
+    closeVault()
+    return
+  }
+  refreshRegistryList()
+  if (!registryEntries.value.length) page.value = 'launch'
+}
+
+function openAppearanceFor(entry: { rootPath: string; name: string }) {
+  appearanceTarget.value = entry
+}
+
+function handleAppearanceSaved(payload: { rootPath: string }) {
+  appearanceTarget.value = null
+  colorRevision.value += 1
+  if (vault.value?.rootPath === payload.rootPath) {
+    applyVaultColorForPath(payload.rootPath)
+  }
+}
+
+function railColor(rootPath: string): string {
+  void colorRevision.value
+  return resolveVaultColor(rootPath).color
+}
+
+function isRailSyncing(rootPath: string): boolean {
+  return sync.vault.value?.rootPath === rootPath && sync.syncing.value
+}
+
+function showTooltip(event: MouseEvent | FocusEvent, rootPath: string) {
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  const rect = target.getBoundingClientRect()
+  tooltipTop.value = Math.max(12, Math.min(window.innerHeight - 80, rect.top - 4))
+  hoveredVaultId.value = rootPath
+}
+
+function hideTooltip() {
+  hoveredVaultId.value = null
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -185,7 +488,6 @@ function dismissReauth() {
   account.dismissSessionExpired()
 }
 
-// 安装前先落盘：更新会重启应用，未保存的笔记必须先保存；保存失败就留在编辑状态。
 async function savePristine(): Promise<boolean> {
   if (!workspaceDirty.value || !workspaceRef.value) return true
   const saved = await workspaceRef.value.save()
@@ -208,80 +510,258 @@ const {
   closeUpdate,
   cancelUpdateDownload,
 } = useAppUpdate({
-  // 有库打开时先把升级提示收住；新版本先落到「关于本机」，或等退出工作区时再弹出。
   currentVault: () => (page.value === 'workspace' ? vault.value : null),
   savePristine,
 })
 
+const isMac = computed(() => detectShortcutPlatform() === 'mac')
 const settingsShortcut = computed(() => getFormattedShortcut('app.settings'))
+const quickSwitchShortcut = computed(() => modShortcut('⇧K'))
+
+function shortcutLabelFor(rootPath: string): string {
+  const num = railShortcutMap.value.get(rootPath)
+  return num ? modShortcut(String(num)) : ''
+}
 
 function onWindowKeydown(event: KeyboardEvent) {
   if (isRecordingShortcut() || event.isComposing) return
+
+  const primaryMod = isMac.value ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
+
+  if (primaryMod && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+    if (registryEntries.value.length > 0) {
+      event.preventDefault()
+      quickSwitcherOpen.value = true
+    }
+    return
+  }
+
+  if (primaryMod && !event.shiftKey && !event.altKey && /^[1-9]$/.test(event.key)) {
+    const index = Number(event.key) - 1
+    const target = railSections.value.all[index]
+    if (target) {
+      event.preventDefault()
+      void switchToVault(target.rootPath)
+    }
+    return
+  }
+
   if (page.value !== 'settings' && matchesShortcut(event, getShortcutChord('app.settings'))) {
     event.preventDefault()
     void goSettings()
+    return
+  }
+
+  if (
+    event.key === 'Escape' &&
+    !createOpen.value &&
+    !scanDialogOpen.value &&
+    !quickSwitcherOpen.value &&
+    !appearanceTarget.value
+  ) {
+    if (addMenuOpen.value) {
+      addMenuOpen.value = false
+      return
+    }
+    if ((page.value === 'hub' || page.value === 'settings') && vault.value) {
+      event.preventDefault()
+      page.value = 'workspace'
+    }
   }
 }
 
-onMounted(() => {
+function onDocumentClick(event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (addMenuOpen.value && !target?.closest('.rail-add-menu') && !target?.closest('.rail-add-btn')) {
+    addMenuOpen.value = false
+  }
+}
+
+onMounted(async () => {
   applyAppearance(loadAppearancePrefs())
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('keydown', onWindowKeydown)
+  document.addEventListener('click', onDocumentClick)
+
+  await Promise.all([hydrateVaultRegistry(), hydrateRecentVaults()])
+  refreshRegistryList()
+
+  if (!registryEntries.value.length) {
+    page.value = 'launch'
+    return
+  }
+
+  void hydrateAllAppearances(registryEntries.value)
+
+  // 自动打开上次使用的未隐藏库，跳过旧欢迎页直达工作区。
+  const preferred =
+    railSections.value.all[0] ??
+    [...registryEntries.value].sort((a, b) => b.openedAt.localeCompare(a.openedAt))[0]
+
+  if (preferred && isTauri()) {
+    try {
+      const opened = await vaultWorkspace.openRecent(preferred.rootPath)
+      onOpened(opened)
+      void probeAllEntries()
+      return
+    } catch {
+      const nextMissing = new Set(missingPaths.value)
+      nextMissing.add(preferred.rootPath)
+      missingPaths.value = nextMissing
+      page.value = 'hub'
+      void probeAllEntries()
+      return
+    }
+  }
+
+  page.value = 'hub'
 })
 
 onUnmounted(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('keydown', onWindowKeydown)
+  document.removeEventListener('click', onDocumentClick)
 })
 </script>
 
 <template>
-  <div class="shell" :class="{ 'is-workspace': page === 'workspace', 'is-welcome': page === 'welcome', 'is-settings': page === 'settings' }">
-    <aside class="app-ribbon" aria-label="快捷丝带">
-      <img class="ribbon-mark" src="./assets/brand-icon.png" width="26" height="26" alt="" />
-      <button
-        type="button"
-        class="ribbon-btn"
-        title="库"
-        :aria-current="page === 'welcome' ? 'page' : undefined"
-        @click="goWelcomeList"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h10" />
-        </svg>
-      </button>
-      <button
-        type="button"
-        class="ribbon-btn"
-        title="工作区"
-        :disabled="!vault"
-        :aria-current="page === 'workspace' ? 'page' : undefined"
-        @click="goHome"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h6v6h-6z" />
-        </svg>
-      </button>
-      <div class="ribbon-spacer" />
-      <button
-        type="button"
-        class="ribbon-btn"
-        :title="settingsShortcut ? `设置（${settingsShortcut}）` : '设置'"
-        :aria-current="page === 'settings' ? 'page' : undefined"
-        @click="goSettings"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <!-- Gear: cog outline with hub, stroke-only like the rest of the rail. -->
-          <path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.28 7.28 0 0 0-1.73-1l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65a7.28 7.28 0 0 0-1.73 1l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.09.73 1.73 1l.38 2.65c.04.24.25.42.49.42h4c.24 0 .46-.18.49-.42l.38-2.65a7.28 7.28 0 0 0 1.73-1l2.49 1a.5.5 0 0 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2" />
-        </svg>
-      </button>
-      <span
-        v-if="account.loggedIn.value"
-        class="ribbon-account"
-        :title="account.username.value || undefined"
-      >
-        {{ (account.profile.value?.nickName || account.username.value || '已登录').slice(0, 1) }}
-      </span>
+  <div
+    class="shell"
+    :class="{
+      'is-workspace': page === 'workspace',
+      'is-welcome': page === 'launch',
+      'is-hub': page === 'hub',
+      'is-settings': page === 'settings',
+    }"
+  >
+    <aside class="vault-rail" aria-label="库轨道">
+      <div class="rail-brand" title="V5Notes">
+        <img class="ribbon-mark" src="./assets/brand-icon.png" width="28" height="28" alt="" />
+      </div>
+
+      <nav v-if="registryEntries.length" class="rail-scroll" aria-label="已打开与置顶的库">
+        <div
+          v-for="entry in railSections.pinned"
+          :key="entry.rootPath"
+          class="rail-vault-wrap"
+          :class="{
+            active: page === 'workspace' && vault?.rootPath === entry.rootPath,
+            missing: missingPaths.has(entry.rootPath),
+          }"
+          :style="{ '--item-color': railColor(entry.rootPath) }"
+        >
+          <button
+            type="button"
+            class="rail-vault-btn"
+            :aria-label="entry.name"
+            :aria-current="page === 'workspace' && vault?.rootPath === entry.rootPath ? 'page' : undefined"
+            @click="switchToVault(entry.rootPath)"
+            @mouseenter="showTooltip($event, entry.rootPath)"
+            @focus="showTooltip($event, entry.rootPath)"
+            @mouseleave="hideTooltip"
+            @blur="hideTooltip"
+          >
+            <VaultBadge
+              :name="entry.name"
+              :color="railColor(entry.rootPath)"
+              :badge="resolveVaultBadge(entry.rootPath)"
+              size="rail"
+            />
+            <span v-if="missingPaths.has(entry.rootPath)" class="rail-status-dot missing" aria-hidden="true" />
+            <span v-else-if="isRailSyncing(entry.rootPath)" class="rail-status-dot syncing" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div v-if="railSections.pinned.length && railSections.recent.length" class="rail-divider" aria-hidden="true" />
+
+        <div
+          v-for="entry in railSections.recent"
+          :key="entry.rootPath"
+          class="rail-vault-wrap"
+          :class="{
+            active: page === 'workspace' && vault?.rootPath === entry.rootPath,
+            missing: missingPaths.has(entry.rootPath),
+          }"
+          :style="{ '--item-color': railColor(entry.rootPath) }"
+        >
+          <button
+            type="button"
+            class="rail-vault-btn"
+            :aria-label="entry.name"
+            :aria-current="page === 'workspace' && vault?.rootPath === entry.rootPath ? 'page' : undefined"
+            @click="switchToVault(entry.rootPath)"
+            @mouseenter="showTooltip($event, entry.rootPath)"
+            @focus="showTooltip($event, entry.rootPath)"
+            @mouseleave="hideTooltip"
+            @blur="hideTooltip"
+          >
+            <VaultBadge
+              :name="entry.name"
+              :color="railColor(entry.rootPath)"
+              :badge="resolveVaultBadge(entry.rootPath)"
+              size="rail"
+            />
+            <span v-if="missingPaths.has(entry.rootPath)" class="rail-status-dot missing" aria-hidden="true" />
+            <span v-else-if="isRailSyncing(entry.rootPath)" class="rail-status-dot syncing" aria-hidden="true" />
+          </button>
+        </div>
+      </nav>
+      <div v-else class="rail-spacer" />
+
+      <div class="rail-footer">
+        <button
+          v-if="registryEntries.length"
+          type="button"
+          class="ribbon-btn"
+          title="全部库总览"
+          aria-label="全部库总览"
+          :aria-current="page === 'hub' ? 'page' : undefined"
+          @click="openHub"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="ribbon-btn rail-add-btn"
+          :class="{ open: addMenuOpen }"
+          title="添加或打开库"
+          aria-label="添加或打开库"
+          aria-haspopup="menu"
+          :aria-expanded="addMenuOpen"
+          @click.stop="addMenuOpen = !addMenuOpen"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="ribbon-btn"
+          :title="settingsShortcut ? `设置（${settingsShortcut}）` : '设置'"
+          :aria-label="settingsShortcut ? `设置（${settingsShortcut}）` : '设置'"
+          :aria-current="page === 'settings' ? 'page' : undefined"
+          @click="goSettings"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.28 7.28 0 0 0-1.73-1l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65a7.28 7.28 0 0 0-1.73 1l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.09.73 1.73 1l.38 2.65c.04.24.25.42.49.42h4c.24 0 .46-.18.49-.42l.38-2.65a7.28 7.28 0 0 0 1.73-1l2.49 1a.5.5 0 0 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2" />
+          </svg>
+        </button>
+
+        <span
+          v-if="account.loggedIn.value"
+          class="ribbon-account"
+          :title="account.username.value || undefined"
+        >
+          {{ (account.profile.value?.nickName || account.username.value || '已登录').slice(0, 1) }}
+        </span>
+      </div>
     </aside>
 
     <div class="shell-body">
@@ -293,20 +773,40 @@ onUnmounted(() => {
       </p>
       <p v-else-if="banner" class="app-banner" role="status">{{ banner }}</p>
 
-      <main class="main" :class="{ 'main-fill': page === 'workspace' || page === 'welcome' || page === 'settings' }">
-        <WelcomeView v-if="page === 'welcome'" @opened="onOpened" />
-        <WorkspaceView
-          v-else-if="page === 'workspace' && vault"
-          ref="workspaceRef"
-          :vault="vault"
-          :sync="sync"
-          @close="closeVault"
-          @error="banner = $event"
-          @dirty-change="workspaceDirty = $event"
-          @settings="goSettings"
+      <main class="main main-fill">
+        <WelcomeView
+          v-if="page === 'launch'"
+          :busy="busy"
+          :error="banner"
+          @create="openCreateDialog"
+          @open-existing="openExistingVault"
+          @open-default="openDefaultVault"
+          @scan="openScanDialog"
         />
+
+        <VaultHubView
+          v-else-if="page === 'hub'"
+          :entries="registryEntries"
+          :active-vault="vault"
+          :sync-vault-path="sync.vault.value?.rootPath"
+          :sync-status="sync.syncing.value ? 'syncing' : (sync.syncStatus.value?.status ?? '')"
+          :missing-paths="missingPaths"
+          :probing="probingRegistry"
+          :color-revision="colorRevision"
+          @back="page = 'workspace'"
+          @create="openCreateDialog"
+          @open-existing="openExistingVault"
+          @scan="openScanDialog"
+          @reprobe="probeAllEntries"
+          @open-vault="switchToVault"
+          @toggle-pin="togglePin"
+          @toggle-hidden="toggleHidden"
+          @edit-appearance="openAppearanceFor"
+          @unregister="handleUnregister"
+        />
+
         <SettingsView
-          v-else
+          v-else-if="page === 'settings'"
           ref="settingsRef"
           :account="account"
           :vault="settingsVaultHandles"
@@ -317,13 +817,108 @@ onUnmounted(() => {
           :release-notes-available="releaseNotesAvailable"
           @check-update="requestUpdateCheck"
           @show-release-notes="showInstalledNotes"
-          @open-vault="openVaultFromSettings"
-          @open-registry="showAllVaults"
+          @open-vault="openExistingVault"
+          @open-registry="openHub"
           @switch-vault="switchVaultFromSettings"
           @delete-vault="onVaultDeletedFromSettings"
+          @appearance-changed="colorRevision += 1"
+        />
+
+        <WorkspaceView
+          v-if="vault"
+          v-show="page === 'workspace'"
+          :key="vault.rootPath"
+          ref="workspaceRef"
+          :vault="vault"
+          :sync="sync"
+          :registry-entries="registryEntries"
+          :missing-paths="missingPaths"
+          :color-revision="colorRevision"
+          :quick-switch-shortcut="quickSwitchShortcut"
+          @close="closeVault"
+          @error="banner = $event"
+          @dirty-change="workspaceDirty = $event"
+          @settings="goSettings"
+          @switch-vault="switchToVault"
+          @open-hub="openHub"
+          @create-vault="openCreateDialog"
+          @edit-appearance="openAppearanceFor({ rootPath: vault.rootPath, name: vault.name })"
+          @open-quick-switcher="quickSwitcherOpen = true"
         />
       </main>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="hoveredVault"
+        class="rail-tooltip show"
+        :style="{ top: `${tooltipTop}px` }"
+        role="tooltip"
+      >
+        <div class="rail-tt-head">
+          <span>{{ hoveredVault.name }}</span>
+          <span v-if="shortcutLabelFor(hoveredVault.rootPath)" class="rail-tt-kbd">
+            {{ shortcutLabelFor(hoveredVault.rootPath) }}
+          </span>
+        </div>
+        <div class="rail-tt-path">
+          {{ disambiguated.get(hoveredVault.rootPath) || hoveredVault.rootPath }}
+        </div>
+        <span v-if="missingPaths.has(hoveredVault.rootPath)" class="rail-tt-status missing">路径不存在</span>
+        <span v-else-if="isRailSyncing(hoveredVault.rootPath)" class="rail-tt-status syncing">同步中…</span>
+      </div>
+
+      <div
+        v-if="addMenuOpen"
+        class="rail-add-menu"
+        role="menu"
+        aria-label="添加库"
+      >
+        <button type="button" class="rail-add-item" role="menuitem" @click="openCreateDialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          <span>创建新库…</span>
+        </button>
+        <button type="button" class="rail-add-item" role="menuitem" @click="openExistingVault">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+          <span>打开已有文件夹…</span>
+        </button>
+        <button type="button" class="rail-add-item" role="menuitem" @click="openScanDialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <span>扫描目录找回…</span>
+        </button>
+      </div>
+    </Teleport>
+
+    <CreateVaultDialog
+      :open="createOpen"
+      :busy="busy"
+      :error="createError"
+      @cancel="createOpen = false"
+      @submit="submitCreate"
+    />
+
+    <VaultAppearanceDialog
+      :open="appearanceTarget !== null"
+      :root-path="appearanceTarget?.rootPath ?? ''"
+      :vault-name="appearanceTarget?.name ?? ''"
+      @cancel="appearanceTarget = null"
+      @saved="handleAppearanceSaved"
+    />
+
+    <VaultQuickSwitcher
+      :open="quickSwitcherOpen"
+      :entries="registryEntries"
+      :active-root-path="vault?.rootPath ?? null"
+      :missing-paths="missingPaths"
+      @close="quickSwitcherOpen = false"
+      @select="quickSwitcherOpen = false; switchToVault($event)"
+    />
+
+    <VaultRegistryDialog
+      :is-open="scanDialogOpen"
+      @cancel="handleScanClose"
+      @open-vault="handleOpenFromScan"
+    />
 
     <UpdateDialog
       v-if="updateState.visible"

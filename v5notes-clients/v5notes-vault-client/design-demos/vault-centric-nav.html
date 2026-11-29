@@ -1,0 +1,3648 @@
+<!doctype html>
+<html lang="zh-CN" data-color-mode="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>V5Notes Vault — 以库为核心交互原型</title>
+<style>
+  :root {
+    --bg: #f3efe4;
+    --panel: #fbf7ee;
+    --ink: #2a2924;
+    --muted: #7a7368;
+    --line: #d8d0c4;
+    --accent: #2f5b48;
+    --accent-hover: #244636;
+    --surface: #ebe4d4;
+    --danger: #8a3b2e;
+    --danger-bg: #f0e0da;
+    --vault: #8a3b2e;
+    --vault-on: #fffefa;
+    --bg-glow-a: #e8e2d4;
+    --bg-glow-b: #efe9db;
+    --rail: #efe9db;
+    --sidebar-bg: #efe9db;
+    --font-display: 'Noto Serif SC', 'Songti SC', 'Iowan Old Style', Georgia, serif;
+    --font-ui: 'DM Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+    --font-mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --rail-width: 48px;
+    --sidebar-width: 270px;
+    --proto-bar-h: 36px;
+    --shadow-pop: 0 16px 40px rgba(34, 30, 22, 0.16), 0 2px 6px rgba(34, 30, 22, 0.08);
+    --shadow-card: 0 4px 14px rgba(34, 30, 22, 0.06);
+  }
+
+  :root[data-color-mode='dark'] {
+    --bg: #1a221c;
+    --panel: #222b24;
+    --ink: #e6eee8;
+    --muted: #9aab9f;
+    --line: #344038;
+    --accent: #7fb59a;
+    --accent-hover: #9dccb4;
+    --surface: #2a342e;
+    --danger: #e0a090;
+    --danger-bg: #3a2a26;
+    --vault: #c4a882;
+    --vault-on: #1f1d18;
+    --bg-glow-a: #243028;
+    --bg-glow-b: #1e2822;
+    --rail: #1e2822;
+    --sidebar-bg: #1e2822;
+    --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.25);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--font-ui);
+    color: var(--ink);
+    background: var(--bg);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    padding: 0;
+  }
+  button:disabled { cursor: default; opacity: 0.48; }
+  input, select, textarea { font: inherit; color: inherit; }
+
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--ink) 22%, transparent);
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--ink) 38%, transparent);
+  }
+
+  /* ==================== Prototype Top Control Bar (Outside App Shell) ==================== */
+  .proto-bar {
+    height: var(--proto-bar-h);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: color-mix(in srgb, var(--ink) 8%, var(--bg));
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    user-select: none;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .proto-tag {
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    font-size: 11px;
+    padding-right: 6px;
+    border-right: 1px solid var(--line);
+  }
+  .proto-seg {
+    display: inline-flex;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .proto-seg button {
+    padding: 3px 9px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    transition: background 0.12s, color 0.12s;
+  }
+  .proto-seg button:hover { color: var(--ink); }
+  .proto-seg button.active {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+  .proto-spacer { flex: 1; }
+  .proto-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 11.5px;
+    font-weight: 500;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .proto-toggle:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .proto-toggle.on {
+    border-color: var(--vault);
+    background: color-mix(in srgb, var(--vault) 13%, var(--panel));
+    color: var(--ink);
+  }
+  .proto-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .proto-toggle.on .proto-dot { background: var(--vault); }
+  .proto-kbd-hint {
+    color: var(--muted);
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+  }
+
+  /* ==================== App Shell ==================== */
+  .app-shell {
+    height: calc(100vh - var(--proto-bar-h));
+    height: calc(100dvh - var(--proto-bar-h));
+    display: grid;
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
+    overflow: hidden;
+    position: relative;
+    background:
+      radial-gradient(1000px 440px at 10% -10%, var(--bg-glow-a) 0%, transparent 55%),
+      radial-gradient(800px 400px at 100% 0%, var(--bg-glow-b) 0%, transparent 50%),
+      var(--bg);
+  }
+
+  /* ==================== Left 48px Vault Rail ==================== */
+  .vault-rail {
+    width: var(--rail-width);
+    background: var(--rail);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0 10px;
+    min-height: 0;
+    position: relative;
+    z-index: 20;
+    user-select: none;
+  }
+  .rail-brand {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    margin-bottom: 10px;
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  }
+  .rail-brand img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .rail-brand-fallback {
+    font-weight: 800;
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: -0.04em;
+  }
+
+  .rail-scroll {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0 6px;
+    scrollbar-width: none;
+  }
+  .rail-scroll::-webkit-scrollbar { width: 0; height: 0; }
+
+  .rail-divider {
+    width: 22px;
+    height: 1px;
+    background: var(--line);
+    flex: 0 0 auto;
+    margin: 2px 0;
+  }
+
+  .rail-vault-wrap {
+    position: relative;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+  .rail-vault-wrap::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%) scaleY(0.3);
+    width: 3px;
+    height: 18px;
+    border-radius: 0 3px 3px 0;
+    background: var(--item-color, var(--vault));
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.16s ease, height 0.16s ease;
+  }
+  .rail-vault-wrap:hover::before {
+    opacity: 0.55;
+    transform: translateY(-50%) scaleY(0.7);
+  }
+  .rail-vault-wrap.active::before {
+    opacity: 1;
+    height: 22px;
+    transform: translateY(-50%) scaleY(1);
+  }
+
+  .rail-vault-btn {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    border-radius: 13px;
+    background: var(--item-color, var(--vault));
+    color: var(--item-on, #fffefa);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: -0.02em;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    transition: border-radius 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease, opacity 0.15s ease;
+  }
+  .rail-vault-btn:hover {
+    border-radius: 10px;
+    transform: translateY(-1px);
+  }
+  .rail-vault-wrap.active .rail-vault-btn {
+    border-radius: 9px;
+    box-shadow: 0 0 0 2px var(--rail), 0 0 0 3.5px var(--item-color, var(--vault));
+  }
+  .rail-vault-wrap.missing .rail-vault-btn {
+    opacity: 0.72;
+    filter: saturate(0.65);
+  }
+  .rail-vault-btn svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rail-badge-text {
+    line-height: 1;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .rail-badge-text.two {
+    font-size: 10.5px;
+    letter-spacing: -0.04em;
+  }
+
+  .rail-status-dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 2px solid var(--rail);
+  }
+  .rail-status-dot.missing { background: #c94a38; }
+  .rail-status-dot.syncing {
+    background: #5b8c72;
+    animation: pulse-dot 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.25); opacity: 0.6; }
+  }
+
+  .rail-footer {
+    flex: 0 0 auto;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    margin-top: 4px;
+  }
+
+  .rail-icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: background 0.12s, color 0.12s;
+  }
+  .rail-icon-btn:hover,
+  .rail-icon-btn[aria-current='page'],
+  .rail-icon-btn.open {
+    background: color-mix(in srgb, var(--accent) 13%, var(--rail));
+    color: var(--accent);
+  }
+  .rail-icon-btn svg {
+    width: 17px;
+    height: 17px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .rail-account {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    margin-top: 2px;
+  }
+
+  /* ==================== Floating Rail Tooltip ==================== */
+  .rail-tooltip {
+    position: fixed;
+    left: 56px;
+    z-index: 90;
+    pointer-events: none;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 11px;
+    box-shadow: var(--shadow-pop);
+    min-width: 164px;
+    max-width: 260px;
+    display: none;
+  }
+  .rail-tooltip.show { display: block; }
+  .rail-tt-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .rail-tt-kbd {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    background: var(--surface);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .rail-tt-path {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rail-tt-status {
+    margin-top: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .rail-tt-status.missing { background: var(--danger-bg); color: var(--danger); }
+  .rail-tt-status.syncing { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); color: var(--accent); }
+
+  /* ==================== Popover Menus (Add Vault & Header Quick Switch) ==================== */
+  .popover {
+    position: fixed;
+    z-index: 80;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    box-shadow: var(--shadow-pop);
+    padding: 6px;
+    display: none;
+  }
+  .popover.open { display: block; }
+
+  .add-menu {
+    left: 54px;
+    bottom: 64px;
+    width: 210px;
+  }
+  .menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    font-size: 13px;
+    text-align: left;
+    color: var(--ink);
+    transition: background 0.1s;
+  }
+  .menu-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .menu-item svg {
+    width: 15px;
+    height: 15px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+
+  /* ==================== Main Stage ==================== */
+  .stage {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ==================== 0-Vault First Launch View ==================== */
+  .launch-view {
+    height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 28px;
+    overflow: auto;
+  }
+  .launch-card {
+    width: min(440px, 100%);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 32px 28px 26px;
+    box-shadow: var(--shadow-card);
+  }
+  .launch-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+  .launch-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    display: grid;
+    place-items: center;
+  }
+  .launch-logo img { width: 100%; height: 100%; object-fit: cover; }
+  .launch-head h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .launch-actions {
+    display: grid;
+    gap: 10px;
+  }
+  .launch-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 13px 15px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    text-align: left;
+    transition: border-color 0.14s, transform 0.12s, background 0.14s;
+  }
+  .launch-btn:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    transform: translateY(-1px);
+  }
+  .launch-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fffefa;
+  }
+  .launch-btn.primary:hover { background: var(--accent-hover); }
+  .launch-btn svg {
+    width: 18px;
+    height: 18px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+  .launch-btn strong { font-size: 13.5px; font-weight: 650; display: block; }
+  .launch-btn span { font-size: 11.5px; opacity: 0.78; font-family: var(--font-mono); }
+  .launch-foot {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+    display: flex;
+    justify-content: center;
+  }
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+    padding: 4px 8px;
+    border-radius: 6px;
+  }
+  .text-link:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+
+  /* ==================== Workspace View ==================== */
+  .workspace {
+    height: 100%;
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    min-height: 0;
+  }
+  .workspace.sidebar-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+  .workspace.sidebar-collapsed .sidebar {
+    display: none;
+  }
+
+  .sidebar {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+  }
+
+  /* Vault Header Switcher */
+  .sidebar-vault-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 10px 8px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .vault-switcher-btn {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    text-align: left;
+    transition: background 0.12s;
+  }
+  .vault-switcher-btn:hover,
+  .vault-switcher-btn[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .vault-pill-badge {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--vault);
+    color: var(--vault-on);
+    display: grid;
+    place-items: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    flex: 0 0 auto;
+  }
+  .vault-pill-badge.two { font-size: 9.5px; letter-spacing: -0.04em; }
+  .vault-pill-badge svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .vault-switcher-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .vault-switcher-name {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.25;
+  }
+  .vault-switcher-sub {
+    display: block;
+    font-size: 10.5px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .vault-switcher-caret {
+    width: 14px;
+    height: 14px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+  .icon-btn-sm {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .icon-btn-sm:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+  .icon-btn-sm svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Quick-Switch Popover anchored under sidebar header */
+  .quick-popover {
+    top: calc(var(--proto-bar-h) + 52px);
+    left: calc(var(--rail-width) + 10px);
+    width: 292px;
+    max-height: min(460px, calc(100vh - 120px));
+    display: none;
+    flex-direction: column;
+    padding: 8px;
+  }
+  .quick-popover.open { display: flex; }
+
+  .qp-search {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    margin-bottom: 6px;
+  }
+  .qp-search:focus-within { border-color: var(--accent); }
+  .qp-search svg {
+    width: 14px;
+    height: 14px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.8;
+    flex: 0 0 auto;
+  }
+  .qp-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 12.5px;
+  }
+  .qp-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .qp-group-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    padding: 6px 8px 3px;
+  }
+  .qp-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 4px 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    text-align: left;
+  }
+  .qp-row:hover,
+  .qp-row.focused {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .qp-row.active {
+    background: color-mix(in srgb, var(--vault) 12%, transparent);
+  }
+  .qp-strip {
+    width: 4px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--row-color);
+  }
+  .qp-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--row-color);
+    color: var(--row-on);
+    display: grid;
+    place-items: center;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .qp-badge.two { font-size: 9px; }
+  .qp-badge svg {
+    width: 12px;
+    height: 12px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .qp-copy { min-width: 0; }
+  .qp-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .qp-path {
+    font-size: 10.5px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .qp-meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .qp-check { color: var(--vault); font-weight: 700; }
+  .qp-missing {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-weight: 600;
+  }
+  .qp-foot {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    display: grid;
+    gap: 2px;
+  }
+  .qp-foot-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .qp-foot-btn:hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    color: var(--ink);
+  }
+  .qp-foot-btn span { display: inline-flex; align-items: center; gap: 7px; }
+  .qp-foot-btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Sidebar Tree */
+  .sidebar-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px 6px;
+  }
+  .sidebar-section-label {
+    font-size: 11.5px;
+    font-weight: 650;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+  .sidebar-tool-icons { display: flex; gap: 2px; }
+
+  .tree-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 8px 12px;
+  }
+  .tree-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 13px;
+    text-align: left;
+    color: var(--ink);
+    transition: background 0.1s;
+  }
+  .tree-row:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .tree-row.active {
+    background: color-mix(in srgb, var(--vault) 14%, var(--panel));
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .tree-row svg {
+    width: 14px;
+    height: 14px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+  .tree-row.active svg { stroke: var(--vault); }
+  .tree-chevron {
+    width: 12px !important;
+    height: 12px !important;
+    transition: transform 0.14s ease;
+  }
+  .tree-chevron.open { transform: rotate(90deg); }
+  .tree-children { padding-left: 14px; }
+
+  .sidebar-footer {
+    padding: 8px 10px 10px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .trash-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .trash-btn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+  .trash-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Editor Pane */
+  .editor-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+  }
+  .editor-toolbar {
+    height: 46px;
+    padding: 0 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+  }
+  .editor-title-group {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .editor-title-group strong {
+    font-size: 14px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mode-chip {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    color: var(--muted);
+  }
+  .dirty-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--vault);
+    flex: 0 0 auto;
+  }
+  .toolbar-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--ink);
+  }
+  .toolbar-pill:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .toolbar-pill.primary {
+    background: var(--vault);
+    border-color: var(--vault);
+    color: var(--vault-on);
+  }
+  .toolbar-pill svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .editor-body-wrap {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  .editor-canvas {
+    min-width: 0;
+    overflow-y: auto;
+    padding: 34px clamp(24px, 6vw, 72px) 64px;
+  }
+  .editor-sheet {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+  .note-vault-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-bottom: 14px;
+    padding: 3px 9px 3px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--vault) 10%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--vault) 22%, var(--line));
+  }
+  .note-vault-crumb i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--vault);
+  }
+  .note-render h1 {
+    font-family: var(--font-display);
+    font-size: 26px;
+    margin: 0 0 14px;
+    line-height: 1.3;
+  }
+  .note-render p {
+    font-family: var(--font-display);
+    font-size: 15.5px;
+    line-height: 1.78;
+    margin: 0 0 14px;
+    color: var(--ink);
+  }
+  .note-render ul {
+    font-family: var(--font-display);
+    font-size: 15px;
+    line-height: 1.75;
+    padding-left: 20px;
+    margin: 0 0 14px;
+  }
+  .note-render blockquote {
+    margin: 14px 0;
+    padding: 8px 14px;
+    border-left: 3px solid var(--vault);
+    background: color-mix(in srgb, var(--vault) 7%, var(--bg));
+    border-radius: 0 8px 8px 0;
+    font-size: 14.5px;
+    color: var(--muted);
+  }
+  .note-textarea {
+    width: 100%;
+    min-height: 360px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px;
+    background: var(--bg);
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.7;
+    resize: vertical;
+    outline: none;
+  }
+  .note-textarea:focus { border-color: var(--vault); }
+
+  .outline-pane {
+    width: 220px;
+    border-left: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+    padding: 14px;
+    overflow-y: auto;
+    font-size: 12.5px;
+  }
+  .outline-pane.hidden { display: none; }
+  .outline-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 0 0 10px;
+  }
+  .outline-item {
+    padding: 4px 6px;
+    border-radius: 5px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .outline-item.h1 { color: var(--ink); font-weight: 600; }
+  .outline-item.h2 { padding-left: 14px; }
+
+  /* Missing Vault Recovery State inside Workspace */
+  .missing-stage {
+    height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 28px;
+  }
+  .missing-card {
+    width: min(460px, 100%);
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+    border-radius: 14px;
+    padding: 26px;
+    box-shadow: var(--shadow-card);
+  }
+  .missing-card h2 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .missing-path {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    margin: 10px 0 18px;
+    word-break: break-all;
+  }
+  .missing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* ==================== All Vaults Hub View ==================== */
+  .hub-view {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .hub-header {
+    padding: 20px 28px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    background: color-mix(in srgb, var(--panel) 65%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .hub-top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .hub-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hub-count {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .hub-top-spacer { flex: 1; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 12.5px;
+    font-weight: 600;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fffefa;
+  }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.danger {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fffefa;
+  }
+  .btn svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .hub-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .hub-search {
+    flex: 1;
+    min-width: 200px;
+    max-width: 300px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .hub-search:focus-within { border-color: var(--accent); }
+  .hub-search svg {
+    width: 14px;
+    height: 14px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.8;
+  }
+  .hub-search input {
+    flex: 1;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 12.5px;
+  }
+  .filter-pills {
+    display: inline-flex;
+    gap: 4px;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    padding: 3px;
+    border-radius: 8px;
+  }
+  .filter-pills button {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+  }
+  .filter-pills button.active {
+    background: var(--panel);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .hub-sort {
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 12px;
+    outline: none;
+  }
+
+  .hub-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 28px 36px;
+  }
+  .hub-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+    gap: 14px;
+  }
+  .vault-card {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--card-color) 24%, var(--line));
+    border-radius: 12px;
+    padding: 14px 14px 12px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    overflow: hidden;
+  }
+  .vault-card::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 4px;
+    border-radius: 0 4px 4px 0;
+    background: var(--card-color);
+  }
+  .vault-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--card-color);
+  }
+  .vault-card.active {
+    box-shadow: 0 0 0 1.5px var(--card-color), var(--shadow-card);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--card-color) 8%, var(--panel)) 0%, var(--panel) 55%);
+  }
+  .vault-card.missing {
+    border-style: dashed;
+    opacity: 0.88;
+  }
+
+  .vc-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .vc-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--card-color);
+    color: var(--card-on);
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 700;
+    flex: 0 0 auto;
+  }
+  .vc-badge.two { font-size: 10.5px; letter-spacing: -0.04em; }
+  .vc-badge svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .vc-title-wrap { flex: 1; min-width: 0; }
+  .vc-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .vc-name {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .vc-pill {
+    font-size: 10px;
+    font-weight: 650;
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+  .vc-pill.current {
+    background: color-mix(in srgb, var(--card-color) 18%, var(--panel));
+    color: var(--ink);
+  }
+  .vc-pill.cloud {
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    color: var(--accent);
+  }
+  .vc-pill.missing {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+  .vc-pill.hidden-rail {
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .vc-path {
+    margin-top: 3px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vc-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .vc-actions {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .vc-act {
+    width: 27px;
+    height: 27px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: background 0.1s, color 0.1s;
+  }
+  .vc-act:hover {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--ink);
+  }
+  .vc-act.pinned { color: var(--card-color); }
+  .vc-act svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .vc-open-text {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    color: var(--ink);
+  }
+  .vc-open-text:hover {
+    background: var(--card-color);
+    color: var(--card-on);
+  }
+
+  /* ==================== Settings Stub View ==================== */
+  .settings-view {
+    height: 100%;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .settings-side {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--line);
+    padding: 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .settings-side h2 {
+    margin: 0;
+    padding: 0 8px;
+    font-size: 16px;
+  }
+  .settings-nav-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    text-align: left;
+    color: var(--muted);
+  }
+  .settings-nav-btn:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
+  .settings-nav-btn.active {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  .settings-main {
+    overflow-y: auto;
+    padding: 28px 36px;
+  }
+  .settings-card {
+    max-width: 620px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px 22px;
+    display: grid;
+    gap: 16px;
+  }
+  .settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  }
+  .settings-row:first-child { padding-top: 0; border-top: 0; }
+
+  /* ==================== Modals (Appearance/Create & Cmd+Shift+K Switcher) ==================== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: rgba(20, 18, 14, 0.45);
+    backdrop-filter: blur(2px);
+    display: none;
+    place-items: center;
+    padding: 20px;
+  }
+  .modal-backdrop.open { display: grid; }
+  .modal-card {
+    width: min(460px, 100%);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-pop);
+    overflow: hidden;
+  }
+  .modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  }
+  .modal-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
+  .modal-body {
+    padding: 16px 20px;
+    display: grid;
+    gap: 16px;
+  }
+  .field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 650;
+    margin-bottom: 6px;
+    color: var(--ink);
+  }
+  .text-input {
+    width: 100%;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 13px;
+    outline: none;
+  }
+  .text-input:focus { border-color: var(--accent); }
+
+  /* Live Rail Preview inside Appearance/Create Modal */
+  .rail-preview-box {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+  }
+  .rail-preview-slot {
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+    background: var(--rail);
+    border: 1px solid var(--line);
+    display: grid;
+    place-items: center;
+    position: relative;
+  }
+  .rail-preview-slot::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 22px;
+    border-radius: 0 3px 3px 0;
+    background: var(--pv-color);
+  }
+  .rail-preview-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--pv-color);
+    color: var(--pv-on);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 13px;
+    box-shadow: 0 0 0 2px var(--rail), 0 0 0 3.5px var(--pv-color);
+  }
+  .rail-preview-badge.two { font-size: 10.5px; letter-spacing: -0.04em; }
+  .rail-preview-badge svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .swatch-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12px;
+    text-align: left;
+  }
+  .swatch-btn.active {
+    border-color: var(--swatch);
+    box-shadow: 0 0 0 1px var(--swatch);
+    background: color-mix(in srgb, var(--swatch) 12%, var(--panel));
+  }
+  .swatch-chip {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--swatch);
+    flex: 0 0 auto;
+  }
+
+  .icon-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+  }
+  .icon-pick-btn {
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    display: grid;
+    place-items: center;
+    color: var(--ink);
+  }
+  .icon-pick-btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .icon-pick-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fffefa;
+  }
+  .icon-pick-btn svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .modal-foot {
+    padding: 12px 20px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* Command Palette Vault Switcher */
+  .cmd-card {
+    width: min(480px, 100%);
+    align-self: start;
+    margin-top: 10vh;
+  }
+  .cmd-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cmd-input-wrap svg {
+    width: 16px;
+    height: 16px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.8;
+  }
+  .cmd-input-wrap input {
+    flex: 1;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 14px;
+  }
+  .cmd-list {
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 6px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 120;
+    background: var(--ink);
+    color: var(--panel);
+    font-size: 12.5px;
+    font-weight: 550;
+    padding: 9px 14px;
+    border-radius: 9px;
+    box-shadow: var(--shadow-pop);
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .toast.error {
+    background: var(--danger);
+    color: #fffefa;
+  }
+</style>
+</head>
+<body>
+  <!-- Prototype Top Control Bar (Outside App Shell) -->
+  <div class="proto-bar" aria-label="原型演示控制条">
+    <span class="proto-tag">交互原型</span>
+    <div class="proto-seg" role="group" aria-label="场景切换">
+      <button type="button" data-scenario="multi" class="active">多库态 (8库)</button>
+      <button type="button" data-scenario="single">单库态 (1库)</button>
+      <button type="button" data-scenario="empty">首次打开 (0库)</button>
+    </div>
+    <button type="button" class="proto-toggle" id="btn-theme">
+      <span class="proto-dot"></span>
+      <span id="theme-label">浅色模式</span>
+    </button>
+    <button type="button" class="proto-toggle" id="btn-dirty">
+      <span class="proto-dot"></span>
+      <span>模拟未保存</span>
+    </button>
+    <button type="button" class="proto-toggle" id="btn-save-fail">
+      <span class="proto-dot"></span>
+      <span>模拟保存失败</span>
+    </button>
+    <div class="proto-spacer"></div>
+    <span class="proto-kbd-hint">
+      切库 <kbd>⌘1..9</kbd> <kbd>⌘⇧K</kbd> · 返回 <kbd>Esc</kbd>
+    </span>
+  </div>
+
+  <!-- App Shell -->
+  <div class="app-shell" id="app-shell">
+    <!-- Left 48px Vault Rail -->
+    <aside class="vault-rail" aria-label="库轨道">
+      <div class="rail-brand" title="V5Notes">
+        <img src="../src/assets/brand-icon.png" alt="V5Notes" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+        <span class="rail-brand-fallback" style="display:none;">V5</span>
+      </div>
+
+      <div class="rail-scroll" id="rail-scroll" role="navigation" aria-label="已打开与置顶的库"></div>
+
+      <div class="rail-footer">
+        <button type="button" class="rail-icon-btn" id="rail-hub-btn" title="全部库总览" aria-label="全部库总览">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+          </svg>
+        </button>
+        <button type="button" class="rail-icon-btn" id="rail-add-btn" title="添加或打开库" aria-label="添加或打开库" aria-haspopup="menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <button type="button" class="rail-icon-btn" id="rail-settings-btn" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.28 7.28 0 0 0-1.73-1l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65a7.28 7.28 0 0 0-1.73 1l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.09.73 1.73 1l.38 2.65c.04.24.25.42.49.42h4c.24 0 .46-.18.49-.42l.38-2.65a7.28 7.28 0 0 0 1.73-1l2.49 1a.5.5 0 0 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2" />
+          </svg>
+        </button>
+        <span class="rail-account" title="账户：J">J</span>
+      </div>
+    </aside>
+
+    <!-- Main Stage -->
+    <main class="stage" id="stage"></main>
+  </div>
+
+  <!-- Floating Rail Tooltip -->
+  <div class="rail-tooltip" id="rail-tooltip" role="tooltip"></div>
+
+  <!-- Add Vault Menu -->
+  <div class="popover add-menu" id="add-menu" role="menu" aria-label="添加库">
+    <button type="button" class="menu-item" data-add-action="create">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
+      <span>创建新库…</span>
+    </button>
+    <button type="button" class="menu-item" data-add-action="open">
+      <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+      <span>打开已有文件夹…</span>
+    </button>
+    <button type="button" class="menu-item" data-add-action="scan">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+      <span>扫描目录找回…</span>
+    </button>
+  </div>
+
+  <!-- Sidebar Header Quick-Switch Popover -->
+  <div class="popover quick-popover" id="quick-popover" role="dialog" aria-label="快速切换库">
+    <div class="qp-search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+      <input type="text" id="qp-search-input" placeholder="筛选库名称或路径…" autocomplete="off" />
+    </div>
+    <div class="qp-list" id="qp-list"></div>
+    <div class="qp-foot" id="qp-foot"></div>
+  </div>
+
+  <!-- Create / Edit Vault Appearance Modal -->
+  <div class="modal-backdrop" id="vault-modal" role="dialog" aria-modal="true" aria-labelledby="vault-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="vault-modal-title">编辑库外观</h3>
+        <button type="button" class="icon-btn-sm" id="vault-modal-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="rail-preview-box">
+          <div class="rail-preview-slot" id="pv-slot">
+            <div class="rail-preview-badge" id="pv-badge">研</div>
+          </div>
+          <div>
+            <div style="font-size:13.5px;font-weight:650;" id="pv-name">研究库</div>
+            <div style="font-size:11.5px;color:var(--muted);font-family:var(--font-mono);" id="pv-path">~/Documents/V5Notes/research-vault</div>
+          </div>
+        </div>
+
+        <div id="modal-name-field">
+          <label class="field-label" for="vm-name">库名称</label>
+          <input type="text" id="vm-name" class="text-input" maxlength="100" placeholder="输入库名称" />
+        </div>
+
+        <div>
+          <span class="field-label">轨道短标 / 图标</span>
+          <div class="proto-seg" id="vm-badge-mode" style="margin-bottom:10px;">
+            <button type="button" data-bmode="auto">自动首字</button>
+            <button type="button" data-bmode="text">自定义短标 (1–2字)</button>
+            <button type="button" data-bmode="icon">极简图标</button>
+          </div>
+          <div id="vm-text-wrap" style="display:none;">
+            <input type="text" id="vm-badge-text" class="text-input" maxlength="2" placeholder="输入 1–2 个字符（如：研、AI）" />
+          </div>
+          <div class="icon-grid" id="vm-icon-grid" style="display:none;"></div>
+        </div>
+
+        <div>
+          <span class="field-label">节气库色</span>
+          <div class="swatch-grid" id="vm-swatch-grid"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="vault-modal-cancel">取消</button>
+        <button type="button" class="btn primary" id="vault-modal-save">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cmd+Shift+K Floating Quick Switcher Modal -->
+  <div class="modal-backdrop" id="cmd-modal" role="dialog" aria-modal="true" aria-label="快速切换库">
+    <div class="modal-card cmd-card">
+      <div class="cmd-input-wrap">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <input type="text" id="cmd-input" placeholder="输入库名或路径快速切换…" autocomplete="off" />
+        <kbd>Esc</kbd>
+      </div>
+      <div class="cmd-list" id="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const SOLAR_COLORS = [
+    { id: 'lichun', term: '立春', name: '缥碧', color: '#7d8f6e' },
+    { id: 'hanlu', term: '寒露', name: '竹青', color: '#8a3b2e' },
+    { id: 'yushui', term: '雨水', name: '天水', color: '#6a8a9a' },
+    { id: 'qiufen', term: '秋分', name: '缃叶', color: '#c4a882' },
+    { id: 'dongzhi', term: '冬至', name: '松花', color: '#4a5c48' },
+    { id: 'guyu', term: '谷雨', name: '艾绿', color: '#9aab8c' },
+  ];
+
+  const ICONS = {
+    book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+    code: '<path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/>',
+    flask: '<path d="M9 3h6M10 3v6l-5 8.5A1.5 1.5 0 0 0 6.3 20h11.4a1.5 1.5 0 0 0 1.3-2.5L14 9V3"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+    star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
+    briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    pen: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10ZM2 21c0-3 1.8-5.4 5-6"/>',
+    bulb: '<path d="M9 18h6M10 21h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.3 1 2.3h6c0-1 .3-1.7 1-2.3A7 7 0 0 0 12 2z"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/>',
+  };
+
+  function iconSvg(key) {
+    const body = ICONS[key] || ICONS.book;
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  }
+
+  function colorHex(colorId) {
+    return (SOLAR_COLORS.find(c => c.id === colorId) || SOLAR_COLORS[0]).color;
+  }
+
+  function vaultOnColor(hex) {
+    const clean = hex.replace('#', '');
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    const lin = v => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? '#fffefa' : '#1f1d18';
+  }
+
+  function makeNote(id, title, body) {
+    return { id, kind: 'note', name: title, content: body };
+  }
+
+  function initialMultiVaults() {
+    return [
+      {
+        id: 'v-research',
+        name: '研究库',
+        rootPath: '~/Documents/V5Notes/research-vault',
+        colorId: 'hanlu',
+        badgeType: 'text',
+        badgeText: '研',
+        badgeIcon: 'flask',
+        pinned: true,
+        hiddenInRail: false,
+        sync: 'cloud',
+        missing: false,
+        lastOpenedAt: '2 分钟前',
+        order: 1,
+        lastSelectedNoteId: 'n-res-1',
+        notes: [
+          {
+            id: 'f-res-1',
+            kind: 'dir',
+            name: '文献综述',
+            open: true,
+            children: [
+              makeNote('n-res-1', '多库导航模型调研', '# 多库导航模型调研\n\n本地库即工作区：用户打开客户端后直接落入最近库，不再经过静态欢迎页拦截。\n\n## 核心原则\n\n- 左侧 48px 轨道承载所有已置顶与常用库\n- 节气库色 + 1~2 字短标或极简图标形成稳定空间记忆\n- 切换库自动保存当前草稿，失败则原地停留\n\n> 「工作区」不是一个独立页面，而是当前激活库本身。'),
+              makeNote('n-res-2', '节气色彩对比度笔记', '# 节气色彩对比度笔记\n\n针对秋分（#c4a882）与谷雨（#9aab8c）等浅色库标，自动计算前景墨色以保障可读性。'),
+            ],
+          },
+          makeNote('n-res-3', '实验记录', '# 实验记录\n\n待整理下周评审材料与用户测试记录。'),
+        ],
+      },
+      {
+        id: 'v-work-notes',
+        name: 'notes',
+        rootPath: '~/Work/notes',
+        colorId: 'yushui',
+        badgeType: 'icon',
+        badgeText: '工',
+        badgeIcon: 'briefcase',
+        pinned: true,
+        hiddenInRail: false,
+        sync: 'cloud',
+        missing: false,
+        lastOpenedAt: '1 小时前',
+        order: 2,
+        lastSelectedNoteId: 'n-work-1',
+        notes: [
+          makeNote('n-work-1', 'Q4 架构演进', '# Q4 架构演进\n\n这个库与「个人随笔」同名（都叫 `notes`），悬停与快切列表中会自动显示差异路径 `Work/notes`。\n\n- 完成单窗口无损切库状态机\n- 接入 `.v5notes/appearance.json` 短标字段'),
+          makeNote('n-work-2', '周会纪要', '# 周会纪要\n\n确认了全部库总览支持筛选与置顶排序。'),
+        ],
+      },
+      {
+        id: 'v-personal-notes',
+        name: 'notes',
+        rootPath: '~/Personal/notes',
+        colorId: 'lichun',
+        badgeType: 'text',
+        badgeText: '私',
+        badgeIcon: 'leaf',
+        pinned: true,
+        hiddenInRail: false,
+        sync: 'local',
+        missing: false,
+        lastOpenedAt: '昨天',
+        order: 3,
+        lastSelectedNoteId: 'n-per-1',
+        notes: [
+          makeNote('n-per-1', '周末书单与咖啡', '# 周末书单与咖啡\n\n同名库 `Personal/notes`：在轨道上通过缥碧色 + 「私」字短标一眼区分。\n\n- 尝试浅烘埃塞俄比亚手冲\n- 读完《设计心理学》第三章'),
+        ],
+      },
+      {
+        id: 'v-arch',
+        name: '工程架构',
+        rootPath: '~/Projects/arch-docs',
+        colorId: 'dongzhi',
+        badgeType: 'icon',
+        badgeText: '架',
+        badgeIcon: 'code',
+        pinned: false,
+        hiddenInRail: false,
+        sync: 'syncing',
+        missing: false,
+        lastOpenedAt: '3 天前',
+        order: 4,
+        lastSelectedNoteId: 'n-arch-1',
+        notes: [
+          makeNote('n-arch-1', '同步引擎状态机', '# 同步引擎状态机\n\n正在演示同步中状态：左侧轨道右下角仅在同步中或路径失效时显示状态点，平时保持零干扰。'),
+        ],
+      },
+      {
+        id: 'v-reading',
+        name: '读书摘录',
+        rootPath: '~/Documents/reading-notes',
+        colorId: 'qiufen',
+        badgeType: 'icon',
+        badgeText: '读',
+        badgeIcon: 'book',
+        pinned: false,
+        hiddenInRail: false,
+        sync: 'cloud',
+        missing: false,
+        lastOpenedAt: '5 天前',
+        order: 5,
+        lastSelectedNoteId: 'n-read-1',
+        notes: [
+          makeNote('n-read-1', '信息建筑摘记', '# 信息建筑摘记\n\n空间稳定性让高频切换变得无需思考。'),
+        ],
+      },
+      {
+        id: 'v-lab',
+        name: '实验手账',
+        rootPath: '~/Lab/experiments',
+        colorId: 'guyu',
+        badgeType: 'icon',
+        badgeText: '实',
+        badgeIcon: 'bulb',
+        pinned: false,
+        hiddenInRail: false,
+        sync: 'local',
+        missing: false,
+        lastOpenedAt: '1 周前',
+        order: 6,
+        lastSelectedNoteId: 'n-lab-1',
+        notes: [
+          makeNote('n-lab-1', 'WebView 渲染性能', '# WebView 渲染性能\n\n测试大容量库目录树滚动帧率。'),
+        ],
+      },
+      {
+        id: 'v-weekly',
+        name: '日常周报',
+        rootPath: '~/Work/weekly',
+        colorId: 'lichun',
+        badgeType: 'text',
+        badgeText: '周',
+        badgeIcon: 'calendar',
+        pinned: false,
+        hiddenInRail: false,
+        sync: 'local',
+        missing: false,
+        lastOpenedAt: '2 周前',
+        order: 7,
+        lastSelectedNoteId: 'n-wk-1',
+        notes: [
+          makeNote('n-wk-1', '第 48 周小结', '# 第 48 周小结\n\n完成交互原型设计与验证。'),
+        ],
+      },
+      {
+        id: 'v-archive',
+        name: '归档旧库',
+        rootPath: '/Volumes/OldDisk/2023-vault',
+        colorId: 'qiufen',
+        badgeType: 'auto',
+        badgeText: '归',
+        badgeIcon: 'folder',
+        pinned: false,
+        hiddenInRail: false,
+        sync: 'local',
+        missing: true,
+        lastOpenedAt: '2 个月前',
+        order: 8,
+        lastSelectedNoteId: null,
+        notes: [],
+      },
+    ];
+  }
+
+  const state = {
+    scenario: 'multi',
+    vaults: initialMultiVaults(),
+    activeVaultId: 'v-research',
+    view: 'workspace', // 'launch' | 'workspace' | 'hub' | 'settings'
+    previousWorkspaceView: 'workspace',
+    sidebarOpen: true,
+    outlineOpen: true,
+    editorMode: 'preview', // 'preview' | 'edit'
+    dirty: false,
+    simulateSaveFail: false,
+    theme: 'light',
+    hubSearch: '',
+    hubFilter: 'all', // 'all' | 'pinned' | 'cloud' | 'missing'
+    hubSort: 'recent', // 'recent' | 'name'
+    settingsScope: 'vault', // 'global' | 'vault'
+    qpFocusIndex: 0,
+    cmdFocusIndex: 0,
+    modal: null, // { mode: 'edit' | 'create', vaultId?: string, name, badgeType, badgeText, badgeIcon, colorId }
+    toastTimer: null,
+  };
+
+  /* ==================== Disambiguated Path Helper ==================== */
+  function disambiguatedMap() {
+    const counts = new Map();
+    for (const v of state.vaults) {
+      counts.set(v.name, (counts.get(v.name) || 0) + 1);
+    }
+    const map = new Map();
+    for (const v of state.vaults) {
+      if ((counts.get(v.name) || 0) > 1) {
+        const parts = v.rootPath.replace(/\/+$/, '').split('/').filter(Boolean);
+        map.set(v.id, parts.slice(-2).join('/'));
+      } else {
+        map.set(v.id, '');
+      }
+    }
+    return map;
+  }
+
+  function badgeHtml(vault) {
+    if (vault.badgeType === 'icon') {
+      return { html: iconSvg(vault.badgeIcon || 'book'), isTwo: false };
+    }
+    let text = '';
+    if (vault.badgeType === 'text') {
+      text = (vault.badgeText || '').trim().slice(0, 2);
+    }
+    if (!text) {
+      text = Array.from(vault.name.trim())[0] || 'V';
+    }
+    const chars = Array.from(text);
+    const cls = chars.length > 1 ? 'two' : '';
+    return {
+      html: `<span class="rail-badge-text ${cls}">${escapeHtml(text)}</span>`,
+      isTwo: chars.length > 1,
+    };
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function railVaults() {
+    const visible = state.vaults.filter(v => !v.hiddenInRail);
+    const pinned = visible.filter(v => v.pinned).sort((a, b) => a.order - b.order);
+    const rest = visible.filter(v => !v.pinned).sort((a, b) => a.order - b.order);
+    return { pinned, rest, all: [...pinned, ...rest] };
+  }
+
+  function activeVault() {
+    return state.vaults.find(v => v.id === state.activeVaultId) || null;
+  }
+
+  function findNoteById(nodes, id) {
+    for (const node of nodes) {
+      if (node.kind === 'note' && node.id === id) return node;
+      if (node.kind === 'dir' && node.children) {
+        const found = findNoteById(node.children, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function applyThemeAndVaultColor() {
+    document.documentElement.setAttribute('data-color-mode', state.theme);
+    const av = activeVault();
+    const hex = av ? colorHex(av.colorId) : '#2f5b48';
+    document.documentElement.style.setProperty('--vault', hex);
+    document.documentElement.style.setProperty('--vault-on', vaultOnColor(hex));
+  }
+
+  function showToast(msg, isError = false) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `toast show${isError ? ' error' : ''}`;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      el.classList.remove('show');
+    }, 2400);
+  }
+
+  /* ==================== Dirty Guard & Vault Switching ==================== */
+  function commitDirtyIfPossible(reasonText) {
+    if (!state.dirty) return true;
+    if (state.simulateSaveFail) {
+      showToast('当前笔记保存失败，暂不切换库', true);
+      return false;
+    }
+    setDirty(false);
+    showToast(reasonText || '已自动保存并切换');
+    return true;
+  }
+
+  function setDirty(flag) {
+    state.dirty = flag;
+    const btn = document.getElementById('btn-dirty');
+    btn.classList.toggle('on', flag);
+  }
+
+  function switchVault(vaultId) {
+    const target = state.vaults.find(v => v.id === vaultId);
+    if (!target) return;
+    closePopovers();
+    if (state.activeVaultId === vaultId) {
+      state.view = 'workspace';
+      render();
+      return;
+    }
+    if (!commitDirtyIfPossible(`已自动保存并切至「${target.name}」`)) return;
+    state.activeVaultId = vaultId;
+    state.view = 'workspace';
+    state.editorMode = 'preview';
+    // Bump recency order for unpinned vaults
+    if (!target.pinned) {
+      const minUnpinned = Math.min(
+        ...state.vaults.filter(v => !v.pinned).map(v => v.order),
+        10,
+      );
+      target.order = minUnpinned - 1;
+      target.lastOpenedAt = '刚刚';
+    } else {
+      target.lastOpenedAt = '刚刚';
+    }
+    if (target.hiddenInRail) target.hiddenInRail = false;
+    render();
+  }
+
+  function switchScenario(scenario) {
+    state.scenario = scenario;
+    closePopovers();
+    closeModals();
+    setDirty(false);
+    if (scenario === 'multi') {
+      state.vaults = initialMultiVaults();
+      state.activeVaultId = 'v-research';
+      state.view = 'workspace';
+    } else if (scenario === 'single') {
+      state.vaults = [initialMultiVaults()[0]];
+      state.activeVaultId = 'v-research';
+      state.view = 'workspace';
+    } else {
+      state.vaults = [];
+      state.activeVaultId = null;
+      state.view = 'launch';
+    }
+    document.querySelectorAll('[data-scenario]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scenario === scenario);
+    });
+    render();
+  }
+
+  /* ==================== Markdown Lightweight Preview ==================== */
+  function renderMarkdownPreview(md) {
+    const lines = String(md || '').split('\n');
+    let html = '';
+    let inUl = false;
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        continue;
+      }
+      if (line.startsWith('# ')) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        html += `<h1>${escapeHtml(line.slice(2))}</h1>`;
+      } else if (line.startsWith('## ')) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        html += `<h2 style="font-family:var(--font-display);font-size:19px;margin:20px 0 8px;">${escapeHtml(line.slice(3))}</h2>`;
+      } else if (line.startsWith('> ')) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        html += `<blockquote>${escapeHtml(line.slice(2))}</blockquote>`;
+      } else if (line.startsWith('- ')) {
+        if (!inUl) { html += '<ul>'; inUl = true; }
+        html += `<li>${escapeHtml(line.slice(2))}</li>`;
+      } else {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        html += `<p>${escapeHtml(line)}</p>`;
+      }
+    }
+    if (inUl) html += '</ul>';
+    return html;
+  }
+
+  function extractOutline(md) {
+    const out = [];
+    for (const raw of String(md || '').split('\n')) {
+      const line = raw.trim();
+      if (line.startsWith('# ')) out.push({ level: 1, text: line.slice(2) });
+      else if (line.startsWith('## ')) out.push({ level: 2, text: line.slice(3) });
+    }
+    return out;
+  }
+
+  /* ==================== Render Rail ==================== */
+  function renderRail() {
+    const container = document.getElementById('rail-scroll');
+    const hubBtn = document.getElementById('rail-hub-btn');
+    const settingsBtn = document.getElementById('rail-settings-btn');
+    const hasVaults = state.vaults.length > 0;
+
+    hubBtn.style.display = hasVaults ? 'grid' : 'none';
+    hubBtn.setAttribute('aria-current', state.view === 'hub' ? 'page' : 'false');
+    settingsBtn.setAttribute('aria-current', state.view === 'settings' ? 'page' : 'false');
+
+    if (!hasVaults) {
+      container.innerHTML = '';
+      return;
+    }
+
+    const { pinned, rest, all } = railVaults();
+    const indexMap = new Map(all.map((v, i) => [v.id, i + 1]));
+
+    const makeItem = (v) => {
+      const isActive = v.id === state.activeVaultId && state.view === 'workspace';
+      const hex = colorHex(v.colorId);
+      const on = vaultOnColor(hex);
+      const b = badgeHtml(v);
+      const shortcutNum = indexMap.get(v.id);
+      const statusDot = v.missing
+        ? '<span class="rail-status-dot missing" aria-hidden="true"></span>'
+        : v.sync === 'syncing'
+          ? '<span class="rail-status-dot syncing" aria-hidden="true"></span>'
+          : '';
+      return `
+        <div class="rail-vault-wrap ${isActive ? 'active' : ''} ${v.missing ? 'missing' : ''}" style="--item-color:${hex};--item-on:${on};">
+          <button type="button" class="rail-vault-btn" data-rail-vault="${v.id}" data-shortcut="${shortcutNum <= 9 ? shortcutNum : ''}" aria-label="${escapeHtml(v.name)}" aria-current="${isActive ? 'page' : 'false'}">
+            ${b.html}
+            ${statusDot}
+          </button>
+        </div>
+      `;
+    };
+
+    let html = pinned.map(makeItem).join('');
+    if (pinned.length && rest.length) {
+      html += '<div class="rail-divider" aria-hidden="true"></div>';
+    }
+    html += rest.map(makeItem).join('');
+    container.innerHTML = html;
+
+    // Bind click & hover tooltip
+    container.querySelectorAll('[data-rail-vault]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        hideTooltip();
+        switchVault(btn.dataset.railVault);
+      });
+      btn.addEventListener('mouseenter', () => showTooltip(btn));
+      btn.addEventListener('focus', () => showTooltip(btn));
+      btn.addEventListener('mouseleave', hideTooltip);
+      btn.addEventListener('blur', hideTooltip);
+    });
+  }
+
+  function showTooltip(btn) {
+    const v = state.vaults.find(item => item.id === btn.dataset.railVault);
+    if (!v) return;
+    const disambig = disambiguatedMap().get(v.id);
+    const tt = document.getElementById('rail-tooltip');
+    const rect = btn.getBoundingClientRect();
+    const kbd = btn.dataset.shortcut ? `<span class="rail-tt-kbd">⌘${btn.dataset.shortcut}</span>` : '';
+    const statusBadge = v.missing
+      ? '<span class="rail-tt-status missing">路径不存在</span>'
+      : v.sync === 'syncing'
+        ? '<span class="rail-tt-status syncing">同步中…</span>'
+        : '';
+    tt.innerHTML = `
+      <div class="rail-tt-head">
+        <span>${escapeHtml(v.name)}</span>
+        ${kbd}
+      </div>
+      <div class="rail-tt-path">${escapeHtml(disambig || v.rootPath)}</div>
+      ${statusBadge}
+    `;
+    tt.style.top = `${Math.max(44, Math.min(window.innerHeight - 80, rect.top - 4))}px`;
+    tt.classList.add('show');
+  }
+
+  function hideTooltip() {
+    document.getElementById('rail-tooltip').classList.remove('show');
+  }
+
+  /* ==================== Render Stage Views ==================== */
+  function render() {
+    applyThemeAndVaultColor();
+    renderRail();
+    const stage = document.getElementById('stage');
+
+    if (state.view === 'launch' || state.vaults.length === 0) {
+      stage.innerHTML = renderLaunchView();
+      bindLaunchView();
+      return;
+    }
+    if (state.view === 'hub') {
+      stage.innerHTML = renderHubView();
+      bindHubView();
+      return;
+    }
+    if (state.view === 'settings') {
+      stage.innerHTML = renderSettingsView();
+      bindSettingsView();
+      return;
+    }
+    stage.innerHTML = renderWorkspaceView();
+    bindWorkspaceView();
+  }
+
+  function renderLaunchView() {
+    return `
+      <section class="launch-view" aria-label="首次打开">
+        <div class="launch-card">
+          <div class="launch-head">
+            <div class="launch-logo">
+              <img src="../src/assets/brand-icon.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+              <span style="display:none;font-weight:800;color:var(--accent);">V5</span>
+            </div>
+            <h1>V5Notes</h1>
+          </div>
+          <div class="launch-actions">
+            <button type="button" class="launch-btn primary" id="launch-create">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              <div>
+                <strong>创建新库</strong>
+                <span>选择位置、库色与短标</span>
+              </div>
+            </button>
+            <button type="button" class="launch-btn" id="launch-open">
+              <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <div>
+                <strong>打开已有文件夹</strong>
+                <span>包含 .v5notes/vault.json</span>
+              </div>
+            </button>
+            <button type="button" class="launch-btn" id="launch-default">
+              <svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+              <div>
+                <strong>使用默认库</strong>
+                <span>~/V5Notes/default-vault</span>
+              </div>
+            </button>
+          </div>
+          <div class="launch-foot">
+            <button type="button" class="text-link" id="launch-scan">
+              <svg width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              扫描本地目录找回已有库
+            </button>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindLaunchView() {
+    document.getElementById('launch-create').addEventListener('click', () => openCreateVaultModal());
+    document.getElementById('launch-open').addEventListener('click', () => simulateOpenFolder());
+    document.getElementById('launch-default').addEventListener('click', () => createQuickDefaultVault());
+    document.getElementById('launch-scan').addEventListener('click', () => simulateScanRecover());
+  }
+
+  function renderTreeNodes(nodes, selectedId) {
+    return nodes.map(node => {
+      if (node.kind === 'dir') {
+        const isOpen = node.open !== false;
+        return `
+          <div>
+            <button type="button" class="tree-row" data-toggle-dir="${node.id}">
+              <svg class="tree-chevron ${isOpen ? 'open' : ''}" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+              <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span>${escapeHtml(node.name)}</span>
+            </button>
+            ${isOpen ? `<div class="tree-children">${renderTreeNodes(node.children || [], selectedId)}</div>` : ''}
+          </div>
+        `;
+      }
+      return `
+        <button type="button" class="tree-row ${node.id === selectedId ? 'active' : ''}" data-open-note="${node.id}">
+          <span style="width:12px;flex:0 0 auto;"></span>
+          <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>
+          <span>${escapeHtml(node.name)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  function renderWorkspaceView() {
+    const v = activeVault();
+    if (!v) return renderLaunchView();
+
+    if (v.missing) {
+      return `
+        <section class="missing-stage" aria-label="库路径不可用">
+          <div class="missing-card">
+            <h2>
+              <span class="vault-pill-badge" style="background:${colorHex(v.colorId)};color:${vaultOnColor(colorHex(v.colorId))};">${badgeHtml(v).html}</span>
+              「${escapeHtml(v.name)}」路径不存在
+            </h2>
+            <div class="missing-path">${escapeHtml(v.rootPath)}</div>
+            <div class="missing-actions">
+              <button type="button" class="btn primary" id="relocate-vault-btn">重新定位目录…</button>
+              <button type="button" class="btn" id="open-hub-from-missing">全部库总览</button>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    const b = badgeHtml(v);
+    const disambig = disambiguatedMap().get(v.id);
+    const note = findNoteById(v.notes, v.lastSelectedNoteId) || findNoteById(v.notes, 'x') || (function firstNote(list) {
+      for (const item of list) {
+        if (item.kind === 'note') return item;
+        if (item.children) { const f = firstNote(item.children); if (f) return f; }
+      }
+      return null;
+    })(v.notes);
+    if (note && v.lastSelectedNoteId !== note.id) v.lastSelectedNoteId = note.id;
+
+    const outline = note ? extractOutline(note.content) : [];
+
+    return `
+      <div class="workspace ${state.sidebarOpen ? '' : 'sidebar-collapsed'}">
+        <aside class="sidebar" aria-label="库目录">
+          <div class="sidebar-vault-head">
+            <button type="button" class="vault-switcher-btn" id="vault-header-switcher" aria-haspopup="dialog" aria-expanded="false">
+              <span class="vault-pill-badge ${b.isTwo ? 'two' : ''}">${b.html}</span>
+              <span class="vault-switcher-meta">
+                <span class="vault-switcher-name">${escapeHtml(v.name)}</span>
+                ${disambig ? `<span class="vault-switcher-sub">${escapeHtml(disambig)}</span>` : ''}
+              </span>
+              <svg class="vault-switcher-caret" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <button type="button" class="icon-btn-sm" id="collapse-sidebar-btn" title="收起侧栏" aria-label="收起侧栏">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+            </button>
+          </div>
+
+          <div class="sidebar-tools">
+            <span class="sidebar-section-label">笔记</span>
+            <div class="sidebar-tool-icons">
+              <button type="button" class="icon-btn-sm" id="new-note-btn" title="新建笔记" aria-label="新建笔记">
+                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button type="button" class="icon-btn-sm" id="edit-vault-look-btn" title="编辑库外观与短标" aria-label="编辑库外观与短标">
+                <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="2.5"/><path d="M12 2a10 10 0 1 0 10 10c0-1.5-1.2-2.5-2.5-2.5H17a2 2 0 0 1-2-2V5.5A3.5 3.5 0 0 0 12 2Z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="tree-scroll">
+            ${v.notes.length ? renderTreeNodes(v.notes, note?.id) : '<p style="padding:16px 10px;font-size:12.5px;color:var(--muted);">库内还没有笔记</p>'}
+          </div>
+
+          <footer class="sidebar-footer">
+            <button type="button" class="trash-btn" id="trash-btn">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+              <span>回收站</span>
+            </button>
+          </footer>
+        </aside>
+
+        <section class="editor-pane">
+          <header class="editor-toolbar">
+            ${!state.sidebarOpen ? `
+              <button type="button" class="icon-btn-sm" id="expand-sidebar-btn" title="显示侧栏" aria-label="显示侧栏">
+                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+              </button>
+            ` : ''}
+            <div class="editor-title-group">
+              <strong>${note ? escapeHtml(note.name) : '未选择笔记'}</strong>
+              <span class="mode-chip">${state.editorMode === 'edit' ? '编辑中' : '预览中'}</span>
+              ${state.dirty ? '<span class="dirty-dot" title="有未保存更改"></span>' : ''}
+            </div>
+            <button type="button" class="toolbar-pill" id="cmd-palette-btn" title="快速切换库 (⌘⇧K)">
+              <svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>
+              <span>切换库</span>
+              <kbd>⌘⇧K</kbd>
+            </button>
+            ${note ? `
+              <button type="button" class="toolbar-pill ${state.editorMode === 'edit' ? 'primary' : ''}" id="toggle-edit-btn">
+                <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                <span>${state.editorMode === 'edit' ? '完成' : '编辑'}</span>
+              </button>
+            ` : ''}
+            <button type="button" class="icon-btn-sm" id="toggle-outline-btn" title="切换大纲" aria-label="切换大纲">
+              <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+            </button>
+          </header>
+
+          <div class="editor-body-wrap">
+            <div class="editor-canvas">
+              <div class="editor-sheet">
+                <div class="note-vault-crumb">
+                  <i></i>
+                  <span>${escapeHtml(v.name)}${disambig ? ` · ${escapeHtml(disambig)}` : ''}</span>
+                </div>
+                ${note ? (
+                  state.editorMode === 'edit'
+                    ? `<textarea class="note-textarea" id="note-editor-area" aria-label="编辑笔记">${escapeHtml(note.content)}</textarea>`
+                    : `<div class="note-render">${renderMarkdownPreview(note.content)}</div>`
+                ) : '<p style="color:var(--muted);">从左侧选择或新建一篇笔记</p>'}
+              </div>
+            </div>
+            <aside class="outline-pane ${state.outlineOpen ? '' : 'hidden'}" aria-label="大纲">
+              <p class="outline-title">大纲</p>
+              ${outline.length
+                ? outline.map(o => `<div class="outline-item h${o.level}">${escapeHtml(o.text)}</div>`).join('')
+                : '<p style="color:var(--muted);font-size:12px;">暂无标题</p>'
+              }
+            </aside>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+
+  function bindWorkspaceView() {
+    const v = activeVault();
+    if (!v) return;
+    if (v.missing) {
+      document.getElementById('relocate-vault-btn').addEventListener('click', () => {
+        v.missing = false;
+        v.rootPath = v.rootPath.replace('/Volumes/OldDisk', '~/Documents');
+        v.notes = [makeNote('n-rec-1', '已找回的笔记', '# 已找回的笔记\n\n目录重新定位成功，工作区立即恢复。')];
+        v.lastSelectedNoteId = 'n-rec-1';
+        showToast(`已重新定位「${v.name}」`);
+        render();
+      });
+      document.getElementById('open-hub-from-missing').addEventListener('click', () => {
+        state.view = 'hub';
+        render();
+      });
+      return;
+    }
+
+    const switcherBtn = document.getElementById('vault-header-switcher');
+    switcherBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      toggleQuickPopover();
+    });
+
+    const collapseBtn = document.getElementById('collapse-sidebar-btn');
+    if (collapseBtn) collapseBtn.addEventListener('click', () => { state.sidebarOpen = false; render(); });
+
+    const expandBtn = document.getElementById('expand-sidebar-btn');
+    if (expandBtn) expandBtn.addEventListener('click', () => { state.sidebarOpen = true; render(); });
+
+    document.getElementById('edit-vault-look-btn').addEventListener('click', () => openEditVaultModal(v.id));
+    document.getElementById('new-note-btn').addEventListener('click', () => {
+      const id = `n-${Date.now()}`;
+      const num = v.notes.length + 1;
+      v.notes.unshift(makeNote(id, `新建笔记 ${num}`, `# 新建笔记 ${num}\n\n在「${v.name}」中记录新想法。`));
+      v.lastSelectedNoteId = id;
+      state.editorMode = 'edit';
+      render();
+    });
+    document.getElementById('trash-btn').addEventListener('click', () => showToast('回收站为空（仅本机保留）'));
+    document.getElementById('cmd-palette-btn').addEventListener('click', () => openCmdModal());
+    document.getElementById('toggle-outline-btn').addEventListener('click', () => {
+      state.outlineOpen = !state.outlineOpen;
+      render();
+    });
+
+    const toggleEdit = document.getElementById('toggle-edit-btn');
+    if (toggleEdit) {
+      toggleEdit.addEventListener('click', () => {
+        if (state.editorMode === 'edit') {
+          if (state.dirty && state.simulateSaveFail) {
+            showToast('保存失败，仍留在编辑模式', true);
+            return;
+          }
+          setDirty(false);
+          state.editorMode = 'preview';
+        } else {
+          state.editorMode = 'edit';
+        }
+        render();
+      });
+    }
+
+    const area = document.getElementById('note-editor-area');
+    if (area) {
+      area.addEventListener('input', () => {
+        const note = findNoteById(v.notes, v.lastSelectedNoteId);
+        if (note) note.content = area.value;
+        setDirty(true);
+      });
+    }
+
+    document.querySelectorAll('[data-toggle-dir]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dir = v.notes.find(n => n.id === btn.dataset.toggleDir);
+        if (dir) { dir.open = dir.open === false; render(); }
+      });
+    });
+
+    document.querySelectorAll('[data-open-note]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (state.dirty && !commitDirtyIfPossible('已自动保存当前笔记')) return;
+        v.lastSelectedNoteId = btn.dataset.openNote;
+        state.editorMode = 'preview';
+        render();
+      });
+    });
+  }
+
+  /* ==================== All Vaults Hub View ==================== */
+  function renderHubView() {
+    const disambig = disambiguatedMap();
+    const q = state.hubSearch.trim().toLowerCase();
+    let list = state.vaults.filter(v => {
+      if (state.hubFilter === 'pinned' && !v.pinned) return false;
+      if (state.hubFilter === 'cloud' && v.sync === 'local') return false;
+      if (state.hubFilter === 'missing' && !v.missing) return false;
+      if (q && !v.name.toLowerCase().includes(q) && !v.rootPath.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (state.hubSort === 'name') {
+      list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+    } else {
+      list = [...list].sort((a, b) => (a.pinned === b.pinned ? a.order - b.order : a.pinned ? -1 : 1));
+    }
+
+    const av = activeVault();
+
+    return `
+      <section class="hub-view" aria-label="全部库总览">
+        <header class="hub-header">
+          <div class="hub-top">
+            <h1 class="hub-title">全部库 <span class="hub-count">${list.length} / ${state.vaults.length}</span></h1>
+            <div class="hub-top-spacer"></div>
+            ${av ? `
+              <button type="button" class="btn" id="hub-back-btn">
+                <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+                返回「${escapeHtml(av.name)}」
+              </button>
+            ` : ''}
+            <button type="button" class="btn" id="hub-scan-btn">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              扫描找回
+            </button>
+            <button type="button" class="btn primary" id="hub-create-btn">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              新建库
+            </button>
+          </div>
+          <div class="hub-toolbar">
+            <div class="hub-search">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input type="text" id="hub-search-input" value="${escapeHtml(state.hubSearch)}" placeholder="按库名或路径搜索…" />
+            </div>
+            <div class="filter-pills" role="group" aria-label="筛选">
+              <button type="button" data-hub-filter="all" class="${state.hubFilter === 'all' ? 'active' : ''}">全部</button>
+              <button type="button" data-hub-filter="pinned" class="${state.hubFilter === 'pinned' ? 'active' : ''}">已置顶</button>
+              <button type="button" data-hub-filter="cloud" class="${state.hubFilter === 'cloud' ? 'active' : ''}">云同步</button>
+              <button type="button" data-hub-filter="missing" class="${state.hubFilter === 'missing' ? 'active' : ''}">路径失效</button>
+            </div>
+            <select class="hub-sort" id="hub-sort-select" aria-label="排序">
+              <option value="recent" ${state.hubSort === 'recent' ? 'selected' : ''}>最近使用</option>
+              <option value="name" ${state.hubSort === 'name' ? 'selected' : ''}>按名称</option>
+            </select>
+          </div>
+        </header>
+
+        <div class="hub-body">
+          ${list.length ? `
+            <div class="hub-grid">
+              ${list.map(v => {
+                const hex = colorHex(v.colorId);
+                const on = vaultOnColor(hex);
+                const b = badgeHtml(v);
+                const isCur = v.id === state.activeVaultId;
+                const dPath = disambig.get(v.id);
+                return `
+                  <article class="vault-card ${isCur ? 'active' : ''} ${v.missing ? 'missing' : ''}" data-card-vault="${v.id}" style="--card-color:${hex};--card-on:${on};">
+                    <div class="vc-top">
+                      <div class="vc-badge ${b.isTwo ? 'two' : ''}">${b.html}</div>
+                      <div class="vc-title-wrap">
+                        <div class="vc-name-row">
+                          <span class="vc-name">${escapeHtml(v.name)}</span>
+                          ${isCur ? '<span class="vc-pill current">当前</span>' : ''}
+                          ${v.sync !== 'local' ? `<span class="vc-pill cloud">${v.sync === 'syncing' ? '同步中' : '云同步'}</span>` : ''}
+                          ${v.missing ? '<span class="vc-pill missing">路径不存在</span>' : ''}
+                          ${v.hiddenInRail ? '<span class="vc-pill hidden-rail">轨道已隐藏</span>' : ''}
+                        </div>
+                        <div class="vc-path" title="${escapeHtml(v.rootPath)}">${escapeHtml(dPath ? `${dPath} · ${v.rootPath}` : v.rootPath)}</div>
+                      </div>
+                    </div>
+                    <div class="vc-foot">
+                      <span>${escapeHtml(v.lastOpenedAt)}</span>
+                      <div class="vc-actions">
+                        <button type="button" class="vc-act ${v.pinned ? 'pinned' : ''}" data-pin-vault="${v.id}" title="${v.pinned ? '取消置顶' : '置顶到左侧轨道'}" aria-label="${v.pinned ? '取消置顶' : '置顶到左侧轨道'}">
+                          <svg viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" ${v.pinned ? 'fill="currentColor"' : ''}/></svg>
+                        </button>
+                        <button type="button" class="vc-act" data-edit-vault="${v.id}" title="外观与短标" aria-label="外观与短标">
+                          <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                        </button>
+                        <button type="button" class="vc-act" data-hide-vault="${v.id}" title="${v.hiddenInRail ? '在轨道显示' : '从轨道隐藏'}" aria-label="${v.hiddenInRail ? '在轨道显示' : '从轨道隐藏'}">
+                          <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>${v.hiddenInRail ? '<path d="m4 20 16-16"/>' : ''}</svg>
+                        </button>
+                        <button type="button" class="vc-open-text" data-open-card="${v.id}">${v.missing ? '处理' : isCur ? '回到工作区' : '进入'}</button>
+                      </div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : '<p style="color:var(--muted);font-size:13px;">没有符合条件的库。</p>'}
+        </div>
+      </section>
+    `;
+  }
+
+  function bindHubView() {
+    const back = document.getElementById('hub-back-btn');
+    if (back) back.addEventListener('click', () => { state.view = 'workspace'; render(); });
+
+    document.getElementById('hub-create-btn').addEventListener('click', () => openCreateVaultModal());
+    document.getElementById('hub-scan-btn').addEventListener('click', () => simulateScanRecover());
+
+    const searchInput = document.getElementById('hub-search-input');
+    searchInput.addEventListener('input', () => {
+      state.hubSearch = searchInput.value;
+      const pos = searchInput.selectionStart;
+      render();
+      const nextInput = document.getElementById('hub-search-input');
+      nextInput.focus();
+      nextInput.setSelectionRange(pos, pos);
+    });
+
+    document.querySelectorAll('[data-hub-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.hubFilter = btn.dataset.hubFilter;
+        render();
+      });
+    });
+
+    document.getElementById('hub-sort-select').addEventListener('change', e => {
+      state.hubSort = e.target.value;
+      render();
+    });
+
+    document.querySelectorAll('[data-card-vault]').forEach(card => {
+      card.addEventListener('click', e => {
+        if (e.target.closest('button')) return;
+        switchVault(card.dataset.cardVault);
+      });
+    });
+
+    document.querySelectorAll('[data-open-card]').forEach(btn => {
+      btn.addEventListener('click', () => switchVault(btn.dataset.openCard));
+    });
+
+    document.querySelectorAll('[data-pin-vault]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const v = state.vaults.find(item => item.id === btn.dataset.pinVault);
+        if (v) {
+          v.pinned = !v.pinned;
+          if (v.pinned) v.hiddenInRail = false;
+          showToast(v.pinned ? `已置顶「${v.name}」到轨道顶部` : `已取消置顶「${v.name}」`);
+          render();
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-edit-vault]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        openEditVaultModal(btn.dataset.editVault);
+      });
+    });
+
+    document.querySelectorAll('[data-hide-vault]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const v = state.vaults.find(item => item.id === btn.dataset.hideVault);
+        if (!v) return;
+        v.hiddenInRail = !v.hiddenInRail;
+        showToast(v.hiddenInRail ? `已从左侧轨道隐藏「${v.name}」` : `已在左侧轨道显示「${v.name}」`);
+        render();
+      });
+    });
+  }
+
+  /* ==================== Settings Stub View ==================== */
+  function renderSettingsView() {
+    const av = activeVault();
+    return `
+      <section class="settings-view" aria-label="设置">
+        <aside class="settings-side">
+          <h2>设置</h2>
+          <button type="button" class="settings-nav-btn ${state.settingsScope === 'global' ? 'active' : ''}" data-sscope="global">全局设置</button>
+          ${av ? `<button type="button" class="settings-nav-btn ${state.settingsScope === 'vault' ? 'active' : ''}" data-sscope="vault">当前库 · ${escapeHtml(av.name)}</button>` : ''}
+          <div style="flex:1;"></div>
+          ${av ? `<button type="button" class="btn" id="settings-back-btn">返回工作区</button>` : ''}
+        </aside>
+        <div class="settings-main">
+          <div class="settings-card">
+            ${state.settingsScope === 'vault' && av ? `
+              <div class="settings-row">
+                <div>
+                  <strong style="font-size:14px;">库外观与轨道短标</strong>
+                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(av.rootPath)}</div>
+                </div>
+                <button type="button" class="btn primary" id="settings-edit-look">修改外观与短标</button>
+              </div>
+              <div class="settings-row">
+                <div>
+                  <strong style="font-size:14px;">在左侧轨道置顶</strong>
+                </div>
+                <button type="button" class="btn" id="settings-toggle-pin">${av.pinned ? '已置顶' : '置顶到顶部'}</button>
+              </div>
+            ` : `
+              <div class="settings-row">
+                <div>
+                  <strong style="font-size:14px;">明暗外观</strong>
+                </div>
+                <button type="button" class="btn" id="settings-toggle-theme">${state.theme === 'dark' ? '切换浅色' : '切换深色'}</button>
+              </div>
+              <div class="settings-row">
+                <div>
+                  <strong style="font-size:14px;">多库快捷键</strong>
+                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">⌘1..⌘9 直切轨道库 · ⌘⇧K 搜索切库</div>
+                </div>
+              </div>
+            `}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  function bindSettingsView() {
+    document.querySelectorAll('[data-sscope]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.settingsScope = btn.dataset.sscope;
+        render();
+      });
+    });
+    const back = document.getElementById('settings-back-btn');
+    if (back) back.addEventListener('click', () => { state.view = 'workspace'; render(); });
+
+    const av = activeVault();
+    const editLook = document.getElementById('settings-edit-look');
+    if (editLook && av) editLook.addEventListener('click', () => openEditVaultModal(av.id));
+
+    const togglePin = document.getElementById('settings-toggle-pin');
+    if (togglePin && av) {
+      togglePin.addEventListener('click', () => {
+        av.pinned = !av.pinned;
+        render();
+      });
+    }
+    const toggleTheme = document.getElementById('settings-toggle-theme');
+    if (toggleTheme) toggleTheme.addEventListener('click', toggleColorMode);
+  }
+
+  /* ==================== Sidebar Header Quick-Switch Popover ==================== */
+  function toggleQuickPopover() {
+    const pop = document.getElementById('quick-popover');
+    const isOpen = pop.classList.contains('open');
+    closePopovers();
+    if (isOpen) return;
+
+    const btn = document.getElementById('vault-header-switcher');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    pop.classList.add('open');
+    const input = document.getElementById('qp-search-input');
+    input.value = '';
+    state.qpFocusIndex = 0;
+    renderQuickPopoverList('');
+    setTimeout(() => input.focus(), 10);
+  }
+
+  function renderQuickPopoverList(query) {
+    const q = query.trim().toLowerCase();
+    const disambig = disambiguatedMap();
+    const { all } = railVaults();
+    const hidden = state.vaults.filter(v => v.hiddenInRail);
+    const ordered = [...all, ...hidden];
+    const filtered = ordered.filter(v =>
+      !q || v.name.toLowerCase().includes(q) || v.rootPath.toLowerCase().includes(q),
+    );
+    if (state.qpFocusIndex >= filtered.length) state.qpFocusIndex = Math.max(0, filtered.length - 1);
+
+    const listEl = document.getElementById('qp-list');
+    const pinnedList = filtered.filter(v => v.pinned);
+    const otherList = filtered.filter(v => !v.pinned);
+
+    let flatIdx = 0;
+    const renderGroup = (label, items) => {
+      if (!items.length) return '';
+      let out = `<div class="qp-group-label">${label}</div>`;
+      for (const v of items) {
+        const idx = flatIdx++;
+        const hex = colorHex(v.colorId);
+        const on = vaultOnColor(hex);
+        const b = badgeHtml(v);
+        const isActive = v.id === state.activeVaultId;
+        const dPath = disambig.get(v.id);
+        out += `
+          <button type="button" class="qp-row ${isActive ? 'active' : ''} ${idx === state.qpFocusIndex ? 'focused' : ''}" data-qp-vault="${v.id}" style="--row-color:${hex};--row-on:${on};">
+            <span class="qp-strip"></span>
+            <span class="qp-badge ${b.isTwo ? 'two' : ''}">${b.html}</span>
+            <span class="qp-copy">
+              <span class="qp-name">${escapeHtml(v.name)}</span>
+              <span class="qp-path">${escapeHtml(dPath || v.rootPath)}</span>
+            </span>
+            <span class="qp-meta">
+              ${v.missing ? '<span class="qp-missing">失效</span>' : ''}
+              ${isActive ? '<span class="qp-check">✓</span>' : ''}
+            </span>
+          </button>
+        `;
+      }
+      return out;
+    };
+
+    listEl.innerHTML = filtered.length
+      ? renderGroup('已置顶', pinnedList) + renderGroup('其他库', otherList)
+      : '<p style="padding:12px;font-size:12px;color:var(--muted);margin:0;">没有匹配的库</p>';
+
+    listEl.querySelectorAll('[data-qp-vault]').forEach(row => {
+      row.addEventListener('click', () => switchVault(row.dataset.qpVault));
+    });
+
+    const av = activeVault();
+    const footEl = document.getElementById('qp-foot');
+    footEl.innerHTML = `
+      ${av ? `
+        <button type="button" class="qp-foot-btn" id="qp-edit-look">
+          <span>${iconSvg('pen')} 外观与短标…</span>
+        </button>
+      ` : ''}
+      <button type="button" class="qp-foot-btn" id="qp-create-btn">
+        <span><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> 新建库…</span>
+      </button>
+      <button type="button" class="qp-foot-btn" id="qp-all-btn">
+        <span><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg> 全部库总览</span>
+        <span>${state.vaults.length}</span>
+      </button>
+    `;
+    const editBtn = document.getElementById('qp-edit-look');
+    if (editBtn && av) editBtn.addEventListener('click', () => { closePopovers(); openEditVaultModal(av.id); });
+    document.getElementById('qp-create-btn').addEventListener('click', () => { closePopovers(); openCreateVaultModal(); });
+    document.getElementById('qp-all-btn').addEventListener('click', () => { closePopovers(); state.view = 'hub'; render(); });
+  }
+
+  /* ==================== Create / Edit Vault Appearance Modal ==================== */
+  function openCreateVaultModal() {
+    state.modal = {
+      mode: 'create',
+      name: '',
+      badgeType: 'auto',
+      badgeText: '',
+      badgeIcon: 'book',
+      colorId: 'lichun',
+    };
+    openVaultModalDom();
+  }
+
+  function openEditVaultModal(vaultId) {
+    const v = state.vaults.find(item => item.id === vaultId);
+    if (!v) return;
+    state.modal = {
+      mode: 'edit',
+      vaultId: v.id,
+      name: v.name,
+      badgeType: v.badgeType || 'auto',
+      badgeText: v.badgeText || '',
+      badgeIcon: v.badgeIcon || 'book',
+      colorId: v.colorId || 'lichun',
+    };
+    openVaultModalDom();
+  }
+
+  function openVaultModalDom() {
+    const m = state.modal;
+    const modalEl = document.getElementById('vault-modal');
+    document.getElementById('vault-modal-title').textContent = m.mode === 'create' ? '创建新库' : '库外观与短标';
+    document.getElementById('modal-name-field').style.display = 'block';
+    const nameInput = document.getElementById('vm-name');
+    nameInput.value = m.name;
+
+    const textInput = document.getElementById('vm-badge-text');
+    textInput.value = m.badgeText;
+
+    // Render swatches
+    const swatchGrid = document.getElementById('vm-swatch-grid');
+    swatchGrid.innerHTML = SOLAR_COLORS.map(s => `
+      <button type="button" class="swatch-btn ${m.colorId === s.id ? 'active' : ''}" data-pick-swatch="${s.id}" style="--swatch:${s.color};">
+        <span class="swatch-chip"></span>
+        <span>${s.term} · ${s.name}</span>
+      </button>
+    `).join('');
+    swatchGrid.querySelectorAll('[data-pick-swatch]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.modal.colorId = btn.dataset.pickSwatch;
+        swatchGrid.querySelectorAll('[data-pick-swatch]').forEach(b => b.classList.toggle('active', b === btn));
+        syncModalPreview();
+      });
+    });
+
+    // Render icons
+    const iconGrid = document.getElementById('vm-icon-grid');
+    iconGrid.innerHTML = Object.keys(ICONS).map(key => `
+      <button type="button" class="icon-pick-btn ${m.badgeIcon === key ? 'active' : ''}" data-pick-icon="${key}" aria-label="${key}">
+        ${iconSvg(key)}
+      </button>
+    `).join('');
+    iconGrid.querySelectorAll('[data-pick-icon]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.modal.badgeIcon = btn.dataset.pickIcon;
+        iconGrid.querySelectorAll('[data-pick-icon]').forEach(b => b.classList.toggle('active', b === btn));
+        syncModalPreview();
+      });
+    });
+
+    syncModalModeControls();
+    syncModalPreview();
+    modalEl.classList.add('open');
+    setTimeout(() => nameInput.focus(), 20);
+  }
+
+  function syncModalModeControls() {
+    const m = state.modal;
+    document.querySelectorAll('#vm-badge-mode button').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.bmode === m.badgeType);
+    });
+    document.getElementById('vm-text-wrap').style.display = m.badgeType === 'text' ? 'block' : 'none';
+    document.getElementById('vm-icon-grid').style.display = m.badgeType === 'icon' ? 'grid' : 'none';
+  }
+
+  function syncModalPreview() {
+    const m = state.modal;
+    if (!m) return;
+    const hex = colorHex(m.colorId);
+    const on = vaultOnColor(hex);
+    const slot = document.getElementById('pv-slot');
+    slot.style.setProperty('--pv-color', hex);
+    slot.style.setProperty('--pv-on', on);
+
+    const previewName = m.name.trim() || '新笔记库';
+    const b = badgeHtml({
+      name: previewName,
+      badgeType: m.badgeType,
+      badgeText: m.badgeText,
+      badgeIcon: m.badgeIcon,
+    });
+    const pvBadge = document.getElementById('pv-badge');
+    pvBadge.className = `rail-preview-badge ${b.isTwo ? 'two' : ''}`;
+    pvBadge.innerHTML = b.html;
+
+    document.getElementById('pv-name').textContent = previewName;
+    if (m.mode === 'edit') {
+      const v = state.vaults.find(item => item.id === m.vaultId);
+      document.getElementById('pv-path').textContent = v ? v.rootPath : '';
+    } else {
+      const slug = previewName.toLowerCase().replace(/\s+/g, '-') || 'new-vault';
+      document.getElementById('pv-path').textContent = `~/Documents/V5Notes/${slug}`;
+    }
+  }
+
+  function saveVaultModal() {
+    const m = state.modal;
+    if (!m) return;
+    const trimmed = m.name.trim();
+    if (!trimmed) {
+      showToast('请填写库名称', true);
+      return;
+    }
+    if (m.mode === 'create') {
+      const id = `v-${Date.now()}`;
+      const slug = trimmed.toLowerCase().replace(/\s+/g, '-') || 'vault';
+      const newVault = {
+        id,
+        name: trimmed,
+        rootPath: `~/Documents/V5Notes/${slug}`,
+        colorId: m.colorId,
+        badgeType: m.badgeType,
+        badgeText: Array.from(m.badgeText.trim()).slice(0, 2).join(''),
+        badgeIcon: m.badgeIcon,
+        pinned: false,
+        hiddenInRail: false,
+        sync: 'local',
+        missing: false,
+        lastOpenedAt: '刚刚',
+        order: 0,
+        lastSelectedNoteId: `n-${id}-1`,
+        notes: [
+          makeNote(`n-${id}-1`, '欢迎使用', `# ${trimmed}\n\n已创建库骨架与 \`.v5notes/appearance.json\`。\n\n你可以在左侧轨道随时点击切换不同的库。`),
+        ],
+      };
+      if (!commitDirtyIfPossible(`已保存并进入新库「${trimmed}」`)) return;
+      state.vaults.unshift(newVault);
+      state.activeVaultId = id;
+      state.view = 'workspace';
+      state.editorMode = 'preview';
+      closeModals();
+      showToast(`已创建并打开「${trimmed}」`);
+      render();
+      return;
+    }
+
+    const target = state.vaults.find(item => item.id === m.vaultId);
+    if (target) {
+      target.name = trimmed;
+      target.colorId = m.colorId;
+      target.badgeType = m.badgeType;
+      target.badgeText = Array.from(m.badgeText.trim()).slice(0, 2).join('');
+      target.badgeIcon = m.badgeIcon;
+      showToast(`已更新「${target.name}」外观`);
+    }
+    closeModals();
+    render();
+  }
+
+  /* ==================== Cmd+Shift+K Modal ==================== */
+  function openCmdModal() {
+    if (!state.vaults.length) return;
+    closePopovers();
+    const modal = document.getElementById('cmd-modal');
+    const input = document.getElementById('cmd-input');
+    input.value = '';
+    state.cmdFocusIndex = 0;
+    renderCmdList('');
+    modal.classList.add('open');
+    setTimeout(() => input.focus(), 15);
+  }
+
+  function renderCmdList(query) {
+    const q = query.trim().toLowerCase();
+    const disambig = disambiguatedMap();
+    const items = state.vaults.filter(v =>
+      !q || v.name.toLowerCase().includes(q) || v.rootPath.toLowerCase().includes(q),
+    );
+    if (state.cmdFocusIndex >= items.length) state.cmdFocusIndex = Math.max(0, items.length - 1);
+
+    const listEl = document.getElementById('cmd-list');
+    listEl.innerHTML = items.length
+      ? items.map((v, idx) => {
+          const hex = colorHex(v.colorId);
+          const on = vaultOnColor(hex);
+          const b = badgeHtml(v);
+          const dPath = disambig.get(v.id);
+          const isCur = v.id === state.activeVaultId;
+          return `
+            <button type="button" class="qp-row ${isCur ? 'active' : ''} ${idx === state.cmdFocusIndex ? 'focused' : ''}" data-cmd-vault="${v.id}" style="--row-color:${hex};--row-on:${on};">
+              <span class="qp-strip"></span>
+              <span class="qp-badge ${b.isTwo ? 'two' : ''}">${b.html}</span>
+              <span class="qp-copy">
+                <span class="qp-name">${escapeHtml(v.name)}</span>
+                <span class="qp-path">${escapeHtml(dPath || v.rootPath)}</span>
+              </span>
+              <span class="qp-meta">
+                ${v.missing ? '<span class="qp-missing">失效</span>' : ''}
+                ${isCur ? '<span class="qp-check">当前</span>' : ''}
+              </span>
+            </button>
+          `;
+        }).join('')
+      : '<p style="padding:14px;font-size:12.5px;color:var(--muted);margin:0;">没有找到匹配的库</p>';
+
+    listEl.querySelectorAll('[data-cmd-vault]').forEach(row => {
+      row.addEventListener('click', () => {
+        closeModals();
+        switchVault(row.dataset.cmdVault);
+      });
+    });
+  }
+
+  /* ==================== Helpers for Demo Actions ==================== */
+  function createQuickDefaultVault() {
+    const id = `v-def-${Date.now()}`;
+    state.vaults.unshift({
+      id,
+      name: '默认库',
+      rootPath: '~/V5Notes/default-vault',
+      colorId: 'lichun',
+      badgeType: 'text',
+      badgeText: '默',
+      badgeIcon: 'book',
+      pinned: true,
+      hiddenInRail: false,
+      sync: 'local',
+      missing: false,
+      lastOpenedAt: '刚刚',
+      order: 1,
+      lastSelectedNoteId: `n-${id}`,
+      notes: [makeNote(`n-${id}`, '开始写作', '# 开始写作\n\n已打开默认库，工作区直接就绪。')],
+    });
+    state.activeVaultId = id;
+    state.view = 'workspace';
+    showToast('已打开默认库');
+    render();
+  }
+
+  function simulateOpenFolder() {
+    const id = `v-open-${Date.now()}`;
+    const num = state.vaults.length + 1;
+    state.vaults.unshift({
+      id,
+      name: `项目库 ${num}`,
+      rootPath: `~/Projects/vault-${num}`,
+      colorId: SOLAR_COLORS[num % SOLAR_COLORS.length].id,
+      badgeType: 'icon',
+      badgeText: '项',
+      badgeIcon: 'folder',
+      pinned: false,
+      hiddenInRail: false,
+      sync: 'local',
+      missing: false,
+      lastOpenedAt: '刚刚',
+      order: -num,
+      lastSelectedNoteId: `n-${id}`,
+      notes: [makeNote(`n-${id}`, 'README', `# 项目库 ${num}\n\n读取本地 \`.v5notes/appearance.json\` 库色并直接进入工作区。`)],
+    });
+    state.activeVaultId = id;
+    state.view = 'workspace';
+    showToast(`已打开「项目库 ${num}」`);
+    render();
+  }
+
+  function simulateScanRecover() {
+    if (state.vaults.some(v => v.id === 'v-recovered')) {
+      showToast('目录下没有更多未登记的库');
+      return;
+    }
+    const id = 'v-recovered';
+    state.vaults.push({
+      id,
+      name: '旅行日记',
+      rootPath: '~/Documents/Backup/travel-vault',
+      colorId: 'yushui',
+      badgeType: 'icon',
+      badgeText: '旅',
+      badgeIcon: 'compass',
+      pinned: false,
+      hiddenInRail: false,
+      sync: 'local',
+      missing: false,
+      lastOpenedAt: '已找回',
+      order: 20,
+      lastSelectedNoteId: 'n-trv-1',
+      notes: [makeNote('n-trv-1', '京都行程', '# 京都行程\n\n从本地目录扫描找回的库。')],
+    });
+    if (state.view === 'launch') {
+      state.activeVaultId = id;
+      state.view = 'workspace';
+    } else {
+      state.view = 'hub';
+    }
+    showToast('扫描找到并登记「旅行日记」');
+    render();
+  }
+
+  function closePopovers() {
+    document.getElementById('add-menu').classList.remove('open');
+    document.getElementById('rail-add-btn').classList.remove('open');
+    document.getElementById('rail-add-btn').setAttribute('aria-expanded', 'false');
+
+    document.getElementById('quick-popover').classList.remove('open');
+    const hdr = document.getElementById('vault-header-switcher');
+    if (hdr) hdr.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeModals() {
+    document.getElementById('vault-modal').classList.remove('open');
+    document.getElementById('cmd-modal').classList.remove('open');
+    state.modal = null;
+  }
+
+  function toggleColorMode() {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    const btn = document.getElementById('btn-theme');
+    btn.classList.toggle('on', state.theme === 'dark');
+    document.getElementById('theme-label').textContent = state.theme === 'dark' ? '深色模式' : '浅色模式';
+    applyThemeAndVaultColor();
+    if (state.view === 'settings') render();
+  }
+
+  /* ==================== Global Event Wiring ==================== */
+  document.querySelectorAll('[data-scenario]').forEach(btn => {
+    btn.addEventListener('click', () => switchScenario(btn.dataset.scenario));
+  });
+
+  document.getElementById('btn-theme').addEventListener('click', toggleColorMode);
+
+  document.getElementById('btn-dirty').addEventListener('click', () => {
+    if (!activeVault() || state.view !== 'workspace') {
+      showToast('请先进入一个库的工作区', true);
+      return;
+    }
+    setDirty(!state.dirty);
+    render();
+  });
+
+  document.getElementById('btn-save-fail').addEventListener('click', e => {
+    state.simulateSaveFail = !state.simulateSaveFail;
+    e.currentTarget.classList.toggle('on', state.simulateSaveFail);
+  });
+
+  document.getElementById('rail-hub-btn').addEventListener('click', () => {
+    closePopovers();
+    state.view = state.view === 'hub' && activeVault() ? 'workspace' : 'hub';
+    render();
+  });
+
+  document.getElementById('rail-add-btn').addEventListener('click', e => {
+    e.stopPropagation();
+    const menu = document.getElementById('add-menu');
+    const isOpen = menu.classList.contains('open');
+    closePopovers();
+    if (!isOpen) {
+      menu.classList.add('open');
+      e.currentTarget.classList.add('open');
+      e.currentTarget.setAttribute('aria-expanded', 'true');
+    }
+  });
+
+  document.getElementById('rail-settings-btn').addEventListener('click', () => {
+    closePopovers();
+    if (state.view === 'settings') {
+      state.view = activeVault() ? 'workspace' : 'launch';
+    } else {
+      state.settingsScope = activeVault() ? 'vault' : 'global';
+      state.view = 'settings';
+    }
+    render();
+  });
+
+  document.querySelectorAll('[data-add-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      closePopovers();
+      const act = btn.dataset.addAction;
+      if (act === 'create') openCreateVaultModal();
+      else if (act === 'open') simulateOpenFolder();
+      else if (act === 'scan') simulateScanRecover();
+    });
+  });
+
+  // Quick-switch popover keyboard & filter
+  const qpInput = document.getElementById('qp-search-input');
+  qpInput.addEventListener('input', () => {
+    state.qpFocusIndex = 0;
+    renderQuickPopoverList(qpInput.value);
+  });
+  qpInput.addEventListener('keydown', e => {
+    const rows = document.querySelectorAll('#qp-list [data-qp-vault]');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.qpFocusIndex = (state.qpFocusIndex + 1) % Math.max(1, rows.length);
+      renderQuickPopoverList(qpInput.value);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.qpFocusIndex = (state.qpFocusIndex - 1 + rows.length) % Math.max(1, rows.length);
+      renderQuickPopoverList(qpInput.value);
+    } else if (e.key === 'Enter' && rows[state.qpFocusIndex]) {
+      e.preventDefault();
+      switchVault(rows[state.qpFocusIndex].dataset.qpVault);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closePopovers();
+    }
+  });
+
+  // Cmd+Shift+K modal keyboard & filter
+  const cmdInput = document.getElementById('cmd-input');
+  cmdInput.addEventListener('input', () => {
+    state.cmdFocusIndex = 0;
+    renderCmdList(cmdInput.value);
+  });
+  cmdInput.addEventListener('keydown', e => {
+    const rows = document.querySelectorAll('#cmd-list [data-cmd-vault]');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.cmdFocusIndex = (state.cmdFocusIndex + 1) % Math.max(1, rows.length);
+      renderCmdList(cmdInput.value);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.cmdFocusIndex = (state.cmdFocusIndex - 1 + rows.length) % Math.max(1, rows.length);
+      renderCmdList(cmdInput.value);
+    } else if (e.key === 'Enter' && rows[state.cmdFocusIndex]) {
+      e.preventDefault();
+      const id = rows[state.cmdFocusIndex].dataset.cmdVault;
+      closeModals();
+      switchVault(id);
+    }
+  });
+
+  // Modal controls
+  document.getElementById('vm-name').addEventListener('input', e => {
+    if (state.modal) {
+      state.modal.name = e.target.value;
+      syncModalPreview();
+    }
+  });
+  document.getElementById('vm-badge-text').addEventListener('input', e => {
+    if (state.modal) {
+      const clamped = Array.from(e.target.value).slice(0, 2).join('');
+      if (e.target.value !== clamped) e.target.value = clamped;
+      state.modal.badgeText = clamped;
+      syncModalPreview();
+    }
+  });
+  document.querySelectorAll('#vm-badge-mode button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!state.modal) return;
+      state.modal.badgeType = btn.dataset.bmode;
+      syncModalModeControls();
+      syncModalPreview();
+    });
+  });
+  document.getElementById('vault-modal-close').addEventListener('click', closeModals);
+  document.getElementById('vault-modal-cancel').addEventListener('click', closeModals);
+  document.getElementById('vault-modal-save').addEventListener('click', saveVaultModal);
+  document.getElementById('vault-modal').addEventListener('click', e => {
+    if (e.target.id === 'vault-modal') closeModals();
+  });
+  document.getElementById('cmd-modal').addEventListener('click', e => {
+    if (e.target.id === 'cmd-modal') closeModals();
+  });
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('.popover') && !e.target.closest('#rail-add-btn') && !e.target.closest('#vault-header-switcher')) {
+      closePopovers();
+    }
+  });
+
+  // Global keyboard shortcuts: Cmd/Ctrl+1..9, Cmd/Ctrl+Shift+K, Esc
+  document.addEventListener('keydown', e => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      openCmdModal();
+      return;
+    }
+    if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+      const idx = Number(e.key) - 1;
+      const { all } = railVaults();
+      if (all[idx]) {
+        e.preventDefault();
+        switchVault(all[idx].id);
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (document.getElementById('vault-modal').classList.contains('open') || document.getElementById('cmd-modal').classList.contains('open')) {
+        e.preventDefault();
+        closeModals();
+        return;
+      }
+      if (document.getElementById('quick-popover').classList.contains('open') || document.getElementById('add-menu').classList.contains('open')) {
+        e.preventDefault();
+        closePopovers();
+        return;
+      }
+      if ((state.view === 'hub' || state.view === 'settings') && activeVault()) {
+        e.preventDefault();
+        state.view = 'workspace';
+        render();
+      }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

@@ -15,6 +15,9 @@ import {
 import { scanForVaults, type ScannedVault } from '../vault/scanner'
 import { vaultWorkspace, type VaultProbeResult } from '../vault/workspace'
 import type { VaultRegistryEntry } from '../vault/types'
+import { resolveVaultColor } from '../appearance/vaultColors'
+import { resolveVaultBadge } from '../appearance/vaultBadge'
+import VaultBadge from './VaultBadge.vue'
 
 // NOTE: the prop is `isOpen`, never `open`: this module imports Tauri's dialog
 // `open` at top level, and script-setup bindings enter the template scope —
@@ -42,11 +45,21 @@ const busyPath = ref<string | null>(null)
 
 // Scan phase lives inside the same dialog: idle -> scanning -> results.
 const scanPhase = ref<'idle' | 'scanning' | 'results'>('idle')
-const scanned = ref<(ScannedVault & { selected: boolean })[]>([])
+const scanned = ref<(ScannedVault & { selected: boolean; alreadyKnown: boolean })[]>([])
 const scanError = ref<string | null>(null)
 const scanCancel = { cancelled: false }
 
-let lastScanDir: string | null = null
+const lastScanDir = ref<string | null>(null)
+
+const selectedCount = computed(() => scanned.value.filter(item => item.selected).length)
+const allSelected = computed(
+  () => scanned.value.length > 0 && selectedCount.value === scanned.value.length,
+)
+
+function toggleSelectAll() {
+  const next = !allSelected.value
+  scanned.value = scanned.value.map(item => ({ ...item, selected: next }))
+}
 
 const sourceLabel = (entry: VaultRegistryEntry): string => {
   if (entry.source === 'created') return '本应用创建'
@@ -99,13 +112,14 @@ async function runScan(dir: string) {
   scanPhase.value = 'scanning'
   scanned.value = []
   scanError.value = null
-  lastScanDir = dir
+  lastScanDir.value = dir
   try {
     const found = await scanForVaults(dir, { signal: scanCancel })
     if (scanCancel.cancelled) return
     const known = new Set(listVaultRegistry().map(item => item.rootPath))
     scanned.value = found.map(vault => ({
       ...vault,
+      alreadyKnown: known.has(vault.rootPath),
       selected: !known.has(vault.rootPath),
     }))
     scanPhase.value = 'results'
@@ -126,7 +140,7 @@ async function startScan() {
     multiple: false,
     recursive: true,
     title: '选择要扫描的目录（在其中查找库）',
-    defaultPath: lastScanDir ?? undefined,
+    defaultPath: lastScanDir.value ?? undefined,
   })
   if (!dir || Array.isArray(dir)) return
   await runScan(dir)
@@ -145,7 +159,7 @@ function backFromResults() {
 
 /** Re-run the previous scan without re-picking a folder. */
 function rescanSameDir() {
-  if (lastScanDir) void runScan(lastScanDir)
+  if (lastScanDir.value) void runScan(lastScanDir.value)
 }
 
 async function addSelected() {
@@ -303,34 +317,74 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
         <!-- ============ 扫描结果 ============ -->
         <template v-else>
-          <h2 id="vault-registry-title">扫描结果<span class="vr-count">{{ scanned.length }}</span></h2>
-          <p v-if="scanError" class="field-error" role="alert">{{ scanError }}</p>
-          <p v-else class="modal-lede">勾选要登记的库。「已在列表中」的默认不勾选。</p>
+          <div class="va-head vr-results-head">
+            <h2 id="vault-registry-title">扫描结果<span class="vr-count">{{ scanned.length }}</span></h2>
+            <button type="button" class="va-close" aria-label="关闭" @click="emit('cancel')">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
+          </div>
 
-          <ul v-if="scanned.length" class="vr-list">
-            <li v-for="(vault, index) in scanned" :key="vault.rootPath" class="vr-check">
-              <input
-                :id="`vr-scan-${index}`"
-                v-model="vault.selected"
-                type="checkbox"
-              />
-              <label :for="`vr-scan-${index}`">
-                <strong>{{ vault.name }}</strong>
-                <span>{{ vault.rootPath }}</span>
+          <p v-if="scanError" class="field-error" role="alert">{{ scanError }}</p>
+          <div v-else class="vr-scan-bar">
+            <span class="vr-scan-dir" :title="lastScanDir ?? undefined">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              </svg>
+              <span>{{ lastScanDir }}</span>
+            </span>
+            <button
+              v-if="scanned.length"
+              type="button"
+              class="vr-select-all"
+              @click="toggleSelectAll"
+            >
+              {{ allSelected ? '取消全选' : '全选' }}
+            </button>
+          </div>
+
+          <ul v-if="scanned.length" class="vr-list vr-scan-list" aria-label="扫描到的库">
+            <li
+              v-for="(vault, index) in scanned"
+              :key="vault.rootPath"
+              class="vr-check"
+              :class="{ selected: vault.selected, known: vault.alreadyKnown }"
+              :style="{ '--row-color': resolveVaultColor(vault.rootPath).color }"
+            >
+              <label :for="`vr-scan-${index}`" class="vr-check-label">
+                <input
+                  :id="`vr-scan-${index}`"
+                  v-model="vault.selected"
+                  type="checkbox"
+                />
+                <VaultBadge
+                  :name="vault.name"
+                  :color="resolveVaultColor(vault.rootPath).color"
+                  :badge="resolveVaultBadge(vault.rootPath)"
+                  size="sm"
+                />
+                <span class="vr-check-copy">
+                  <span class="vr-check-title">
+                    <strong>{{ vault.name }}</strong>
+                    <em v-if="vault.alreadyKnown" class="vr-known-tag">已在列表</em>
+                  </span>
+                  <span class="vr-check-path" :title="vault.rootPath">{{ vault.rootPath }}</span>
+                </span>
               </label>
             </li>
           </ul>
 
-          <div class="modal-actions">
-            <button type="button" class="ghost" @click="backFromResults">返回</button>
-            <button type="button" class="ghost" @click="rescanSameDir">重新扫描该目录</button>
+          <div class="vr-results-foot">
+            <div class="vr-results-foot-left">
+              <button type="button" class="hub-btn" @click="backFromResults">返回</button>
+              <button type="button" class="hub-btn" @click="rescanSameDir">重新扫描</button>
+            </div>
             <button
               type="button"
-              class="primary"
-              :disabled="!scanned.some(item => item.selected)"
+              class="hub-btn primary"
+              :disabled="selectedCount === 0"
               @click="addSelected"
             >
-              添加所选（{{ scanned.filter(item => item.selected).length }}）
+              添加所选（{{ selectedCount }}）
             </button>
           </div>
         </template>

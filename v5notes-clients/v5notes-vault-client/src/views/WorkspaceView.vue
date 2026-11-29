@@ -2,11 +2,11 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { listMatches, type FindOptions, type OutlineEntry } from '@v5md/core'
 import type { EditorSession } from '@v5notes/vault-plugin-api'
-import brandIcon from '../assets/brand-icon.png'
 import AttachmentPickerDialog from '../components/AttachmentPickerDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorModeDock from '../components/EditorModeDock.vue'
 import EditorPalette from '../components/EditorPalette.vue'
+import VaultBadge from '../components/VaultBadge.vue'
 import {
   DEFAULT_FONT_SIZE,
   buildEditorCommands,
@@ -60,7 +60,7 @@ import {
 } from '../vault/attachments'
 import { vaultSearch, type SearchHit } from '../vault/search'
 import { emptyTrash, listTrash, moveToTrash, restoreFromTrash, type TrashEntry } from '../vault/trash'
-import type { OpenedVault, VaultTreeNode } from '../vault/types'
+import type { OpenedVault, VaultRegistryEntry, VaultTreeNode } from '../vault/types'
 import { vaultFs } from '../vault/vaultFs'
 import { watchVaultRoot } from '../vault/watcher'
 import {
@@ -69,6 +69,7 @@ import {
   type AppearancePrefs,
 } from '../appearance/themes'
 import { applyVaultColorForPath, resolveVaultColor, type VaultColorSwatch } from '../appearance/vaultColors'
+import { disambiguateVaultPaths, resolveVaultBadge } from '../appearance/vaultBadge'
 import {
   docKindsRevision,
   getActiveEditorProvider,
@@ -102,6 +103,10 @@ import { writeTextFile } from '@tauri-apps/plugin-fs'
 const props = defineProps<{
   vault: OpenedVault
   sync?: SyncCoordinatorHandles | null
+  registryEntries?: readonly VaultRegistryEntry[]
+  missingPaths?: ReadonlySet<string>
+  colorRevision?: number
+  quickSwitchShortcut?: string
 }>()
 
 const emit = defineEmits<{
@@ -109,6 +114,11 @@ const emit = defineEmits<{
   error: [message: string]
   dirtyChange: [dirty: boolean]
   settings: []
+  'switch-vault': [rootPath: string]
+  'open-hub': []
+  'create-vault': []
+  'edit-appearance': []
+  'open-quick-switcher': []
 }>()
 
 const tree = ref<VaultTreeNode[]>([])
@@ -124,6 +134,9 @@ const sidebarOpen = ref(true)
 const SIDEBAR_WIDTH_KEY = 'v5notes.vault.sidebar-width.v1'
 const sidebarWidth = ref(readSidebarWidth())
 const resizingSidebar = ref(false)
+const OUTLINE_WIDTH_KEY = 'v5notes.vault.outline-width.v1'
+const outlineWidth = ref(readOutlineWidth())
+const resizingOutline = ref(false)
 const externalNotice = ref<string | null>(null)
 /* ---------- 附件选择对话框（编辑器工具栏「图片 / 视频 / 音频」入口） ---------- */
 const attachmentPickerRef = ref<InstanceType<typeof AttachmentPickerDialog> | null>(null)
@@ -191,6 +204,63 @@ function keyboardResizeSidebar(event: KeyboardEvent): void {
   } else if (event.key === 'ArrowRight') {
     sidebarWidth.value = clampSidebarWidth(sidebarWidth.value + step)
     persistSidebarWidth()
+    event.preventDefault()
+  }
+}
+
+function clampOutlineWidth(width: number): number {
+  return Math.max(220, Math.min(520, Math.round(width)))
+}
+
+function readOutlineWidth(): number {
+  try {
+    const raw = localStorage.getItem(OUTLINE_WIDTH_KEY)
+    if (!raw) return 268
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) ? clampOutlineWidth(parsed) : 268
+  } catch {
+    return 268
+  }
+}
+
+function persistOutlineWidth(): void {
+  try {
+    localStorage.setItem(OUTLINE_WIDTH_KEY, String(outlineWidth.value))
+  } catch {
+    /* ignore */
+  }
+}
+
+function resizeOutlineStart(event: PointerEvent): void {
+  if (window.innerWidth <= 1000) return
+  resizingOutline.value = true
+  const startX = event.clientX
+  const startWidth = outlineWidth.value
+  const move = (moveEvent: PointerEvent) => {
+    if (!resizingOutline.value) return
+    outlineWidth.value = clampOutlineWidth(startWidth + (startX - moveEvent.clientX))
+  }
+  const stop = () => {
+    resizingOutline.value = false
+    persistOutlineWidth()
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop, { once: true })
+  event.preventDefault()
+}
+
+function keyboardResizeOutline(event: KeyboardEvent): void {
+  if (window.innerWidth <= 1000) return
+  const step = event.shiftKey ? 24 : 12
+  if (event.key === 'ArrowLeft') {
+    outlineWidth.value = clampOutlineWidth(outlineWidth.value + step)
+    persistOutlineWidth()
+    event.preventDefault()
+  } else if (event.key === 'ArrowRight') {
+    outlineWidth.value = clampOutlineWidth(outlineWidth.value - step)
+    persistOutlineWidth()
     event.preventDefault()
   }
 }
@@ -644,8 +714,120 @@ const confirmDialog = ref<{
 } | null>(null)
 
 const dirty = computed(() => selectedPath.value != null && content.value !== savedContent.value)
-const vaultColor = computed<VaultColorSwatch>(() => resolveVaultColor(props.vault.rootPath))
-const vaultInitial = computed(() => (props.vault.name || 'V').slice(0, 1).toUpperCase())
+const vaultColor = computed<VaultColorSwatch>(() => {
+  void props.colorRevision
+  return resolveVaultColor(props.vault.rootPath)
+})
+const vaultBadge = computed(() => {
+  void props.colorRevision
+  return resolveVaultBadge(props.vault.rootPath)
+})
+const disambiguatedVaults = computed(() => disambiguateVaultPaths(props.registryEntries ?? []))
+const vaultSubPath = computed(() => disambiguatedVaults.value.get(props.vault.rootPath) ?? '')
+
+const vaultPopoverOpen = ref(false)
+const vaultSearchQuery = ref('')
+const vaultFocusIndex = ref(0)
+const vaultSearchInput = ref<HTMLInputElement | null>(null)
+
+const filteredQuickVaults = computed(() => {
+  const entries = props.registryEntries ?? []
+  const q = vaultSearchQuery.value.trim().toLowerCase()
+  const ordered = [
+    ...entries.filter(entry => entry.pinned),
+    ...entries.filter(entry => !entry.pinned),
+  ]
+  if (!q) return ordered
+  return ordered.filter(
+    entry => entry.name.toLowerCase().includes(q) || entry.rootPath.toLowerCase().includes(q),
+  )
+})
+
+const quickVaultPinned = computed(() => filteredQuickVaults.value.filter(entry => entry.pinned))
+const quickVaultOther = computed(() => filteredQuickVaults.value.filter(entry => !entry.pinned))
+
+async function toggleVaultPopover() {
+  vaultPopoverOpen.value = !vaultPopoverOpen.value
+  if (!vaultPopoverOpen.value) return
+  vaultSearchQuery.value = ''
+  vaultFocusIndex.value = 0
+  await nextTick()
+  vaultSearchInput.value?.focus()
+}
+
+function selectQuickVault(rootPath: string) {
+  vaultPopoverOpen.value = false
+  emit('switch-vault', rootPath)
+}
+
+function onQuickVaultKeydown(event: KeyboardEvent) {
+  const list = [...quickVaultPinned.value, ...quickVaultOther.value]
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (list.length) vaultFocusIndex.value = (vaultFocusIndex.value + 1) % list.length
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (list.length) vaultFocusIndex.value = (vaultFocusIndex.value - 1 + list.length) % list.length
+  } else if (event.key === 'Enter') {
+    const chosen = list[vaultFocusIndex.value]
+    if (chosen) {
+      event.preventDefault()
+      selectQuickVault(chosen.rootPath)
+    }
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    vaultPopoverOpen.value = false
+  }
+}
+
+function quickColor(rootPath: string): string {
+  void props.colorRevision
+  return resolveVaultColor(rootPath).color
+}
+
+const LAST_NOTE_KEY = 'v5notes.vault.last-note.v1'
+
+function readLastNotePath(rootPath: string): string | null {
+  try {
+    const raw = localStorage.getItem(LAST_NOTE_KEY)
+    if (!raw) return null
+    const map = JSON.parse(raw) as Record<string, string>
+    return typeof map?.[rootPath] === 'string' ? map[rootPath] : null
+  } catch {
+    return null
+  }
+}
+
+function saveLastNotePath(rootPath: string, path: string): void {
+  try {
+    const raw = localStorage.getItem(LAST_NOTE_KEY)
+    const map = raw ? (JSON.parse(raw) as Record<string, string>) : {}
+    map[rootPath] = path
+    localStorage.setItem(LAST_NOTE_KEY, JSON.stringify(map))
+  } catch {
+    /* ignore */
+  }
+}
+
+function findNoteByPath(nodes: VaultTreeNode[], notePath: string): VaultTreeNode | null {
+  for (const node of nodes) {
+    if (node.kind === 'note' && node.path === notePath) return node
+    if (node.children) {
+      const hit = findNoteByPath(node.children, notePath)
+      if (hit) return hit
+    }
+  }
+  return null
+}
+
+async function restoreLastNote() {
+  if (selectedPath.value) return
+  const savedPath = readLastNotePath(props.vault.rootPath)
+  if (!savedPath) return
+  const hit = findNoteByPath(tree.value, savedPath)
+  if (hit) await openNote(hit)
+}
+
 const noteTitle = computed(() => {
   if (!selectedPath.value) return ''
   const name = selectedPath.value.split('/').pop() ?? selectedPath.value
@@ -717,10 +899,9 @@ function destroyEditorSession() {
 }
 
 async function ensureEditorMounted() {
-  await nextTick()
-  const el = editorMountEl.value
   const path = selectedPath.value
-  if (!el || !path) {
+  if (!path) {
+    editorUnavailable.value = false
     destroyEditorSession()
     return
   }
@@ -728,6 +909,12 @@ async function ensureEditorMounted() {
   const provider = kind ? getActiveEditorProvider(kind.id) : null
   editorUnavailable.value = !provider
   if (!provider) {
+    destroyEditorSession()
+    return
+  }
+  await nextTick()
+  const el = editorMountEl.value
+  if (!el) {
     destroyEditorSession()
     return
   }
@@ -1066,6 +1253,13 @@ function onDocumentPointer(event: PointerEvent) {
   if (createMenuOpen.value && !target?.closest('.create-menu')) {
     createMenuOpen.value = false
   }
+  if (
+    vaultPopoverOpen.value &&
+    !target?.closest('.vault-quick-popover') &&
+    !target?.closest('.vault-switcher-btn')
+  ) {
+    vaultPopoverOpen.value = false
+  }
   if (!sidebarMenuOpen.value) return
   if (target?.closest('.sidebar-menu') || target?.closest('.sidebar-menu-btn')) return
   sidebarMenuOpen.value = false
@@ -1135,6 +1329,7 @@ async function openNote(node: VaultTreeNode) {
   try {
     const text = await vaultFs.readText(props.vault.rootPath, node.path)
     selectedPath.value = node.path
+    saveLastNotePath(props.vault.rootPath, node.path)
     content.value = text
     savedContent.value = text
     editorMode.value = 'preview'
@@ -1759,6 +1954,7 @@ watch(
     findQuery.value = ''
     findHits.value = []
     await refreshTree()
+    await restoreLastNote()
     await setupWatcher()
   },
 )
@@ -1827,6 +2023,7 @@ onMounted(async () => {
     if (!getPluginHost()) await startExtensionRuntime(props.vault.rootPath)
     refreshRibbons()
     pluginCommands.value = listHostCommands()
+    await restoreLastNote()
     if (selectedPath.value) void ensureEditorMounted()
     const prefs = loadAppearancePrefs()
     applyAppearance(prefs)
@@ -1905,13 +2102,33 @@ defineExpose({
 <template>
   <div
     class="workspace"
-    :class="{ 'sidebar-collapsed': !sidebarOpen, 'is-resizing': resizingSidebar }"
-    :style="{ '--sidebar-width': `${sidebarWidth}px` }"
+    :class="{ 'sidebar-collapsed': !sidebarOpen, 'is-resizing': resizingSidebar || resizingOutline }"
+    :style="{ '--sidebar-width': `${sidebarWidth}px`, '--ws-outline-width': `${outlineWidth}px` }"
   >
     <aside v-show="sidebarOpen" class="sidebar" aria-label="库目录">
-      <div class="sidebar-brand">
-        <img class="brand-mark" :src="brandIcon" width="31" height="31" alt="" />
-        <strong>V5Notes</strong>
+      <div class="sidebar-vault-head">
+        <button
+          type="button"
+          class="vault-switcher-btn"
+          :title="vault.rootPath"
+          aria-haspopup="dialog"
+          :aria-expanded="vaultPopoverOpen"
+          @click.stop="toggleVaultPopover"
+        >
+          <VaultBadge
+            :name="vault.name"
+            :color="vaultColor.color"
+            :badge="vaultBadge"
+            size="sm"
+          />
+          <span class="vault-switcher-meta">
+            <span class="vault-switcher-name">{{ vault.name }}</span>
+            <span v-if="vaultSubPath" class="vault-switcher-sub">{{ vaultSubPath }}</span>
+          </span>
+          <svg class="vault-switcher-caret" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
         <button
           type="button"
           class="sidebar-close"
@@ -1924,6 +2141,145 @@ defineExpose({
             <path d="M8 4v12" />
           </svg>
         </button>
+
+        <div
+          v-if="vaultPopoverOpen"
+          class="vault-quick-popover"
+          role="dialog"
+          aria-label="快速切换库"
+          @click.stop
+        >
+          <div class="qp-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              ref="vaultSearchInput"
+              v-model="vaultSearchQuery"
+              type="text"
+              placeholder="筛选库名称或路径…"
+              autocomplete="off"
+              @input="vaultFocusIndex = 0"
+              @keydown="onQuickVaultKeydown"
+            />
+          </div>
+
+          <div class="qp-list">
+            <template v-if="quickVaultPinned.length">
+              <div class="qp-group-label">已置顶</div>
+              <button
+                v-for="(entry, idx) in quickVaultPinned"
+                :key="entry.rootPath"
+                type="button"
+                class="qp-row"
+                :class="{
+                  active: entry.rootPath === vault.rootPath,
+                  focused: idx === vaultFocusIndex,
+                }"
+                :style="{ '--row-color': quickColor(entry.rootPath) }"
+                @mouseenter="vaultFocusIndex = idx"
+                @click="selectQuickVault(entry.rootPath)"
+              >
+                <span class="qp-strip" aria-hidden="true" />
+                <VaultBadge
+                  :name="entry.name"
+                  :color="quickColor(entry.rootPath)"
+                  :badge="resolveVaultBadge(entry.rootPath)"
+                  size="sm"
+                />
+                <span class="qp-copy">
+                  <span class="qp-name">{{ entry.name }}</span>
+                  <span class="qp-path">{{ disambiguatedVaults.get(entry.rootPath) || entry.rootPath }}</span>
+                </span>
+                <span class="qp-meta">
+                  <span v-if="missingPaths?.has(entry.rootPath)" class="qp-missing">失效</span>
+                  <span v-if="entry.rootPath === vault.rootPath" class="qp-check">✓</span>
+                </span>
+              </button>
+            </template>
+
+            <template v-if="quickVaultOther.length">
+              <div class="qp-group-label">其他库</div>
+              <button
+                v-for="(entry, idx) in quickVaultOther"
+                :key="entry.rootPath"
+                type="button"
+                class="qp-row"
+                :class="{
+                  active: entry.rootPath === vault.rootPath,
+                  focused: quickVaultPinned.length + idx === vaultFocusIndex,
+                }"
+                :style="{ '--row-color': quickColor(entry.rootPath) }"
+                @mouseenter="vaultFocusIndex = quickVaultPinned.length + idx"
+                @click="selectQuickVault(entry.rootPath)"
+              >
+                <span class="qp-strip" aria-hidden="true" />
+                <VaultBadge
+                  :name="entry.name"
+                  :color="quickColor(entry.rootPath)"
+                  :badge="resolveVaultBadge(entry.rootPath)"
+                  size="sm"
+                />
+                <span class="qp-copy">
+                  <span class="qp-name">{{ entry.name }}</span>
+                  <span class="qp-path">{{ disambiguatedVaults.get(entry.rootPath) || entry.rootPath }}</span>
+                </span>
+                <span class="qp-meta">
+                  <span v-if="missingPaths?.has(entry.rootPath)" class="qp-missing">失效</span>
+                  <span v-if="entry.rootPath === vault.rootPath" class="qp-check">✓</span>
+                </span>
+              </button>
+            </template>
+
+            <p v-if="!quickVaultPinned.length && !quickVaultOther.length" class="qp-empty">
+              没有匹配的库
+            </p>
+          </div>
+
+          <div class="qp-foot">
+            <button
+              type="button"
+              class="qp-foot-btn"
+              @click="vaultPopoverOpen = false; emit('edit-appearance')"
+            >
+              <span>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+                </svg>
+                外观与短标…
+              </span>
+            </button>
+            <button
+              type="button"
+              class="qp-foot-btn"
+              @click="vaultPopoverOpen = false; emit('create-vault')"
+            >
+              <span>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                新建库…
+              </span>
+            </button>
+            <button
+              type="button"
+              class="qp-foot-btn"
+              @click="vaultPopoverOpen = false; emit('open-hub')"
+            >
+              <span>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+                  <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+                  <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+                  <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+                </svg>
+                全部库总览
+              </span>
+              <span class="qp-count">{{ registryEntries?.length ?? 0 }}</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="sidebar-head">
@@ -2211,12 +2567,6 @@ defineExpose({
           </svg>
           <span>回收站</span>
         </button>
-        <div class="footer-row">
-          <div class="vault-identity" :title="vault.rootPath">
-            <span class="vault-avatar" :style="{ background: vaultColor.color }" aria-hidden="true">{{ vaultInitial }}</span>
-            <span class="vault-name">{{ vault.name }}</span>
-          </div>
-        </div>
       </footer>
       <div
         class="sidebar-resize"
@@ -2435,6 +2785,18 @@ defineExpose({
       </div>
 
       <aside v-show="outlineOpen && !!selectedPath" class="outline-sidebar" aria-label="大纲与查找">
+        <div
+          class="outline-resize"
+          role="separator"
+          aria-label="调整大纲与查找宽度"
+          aria-orientation="vertical"
+          :aria-valuemin="220"
+          :aria-valuemax="520"
+          :aria-valuenow="outlineWidth"
+          tabindex="0"
+          @pointerdown="resizeOutlineStart"
+          @keydown="keyboardResizeOutline"
+        />
         <header class="outline-header">
           <div class="outline-tabs" role="tablist" aria-label="侧栏视图">
             <button

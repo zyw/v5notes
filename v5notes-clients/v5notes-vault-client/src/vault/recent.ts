@@ -152,6 +152,7 @@ function normalizeRegistry(parsed: unknown): VaultRegistryEntry[] {
         createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
         source,
         hidden: item.hidden === true,
+        pinned: item.pinned === true,
       }
     })
     .slice(0, MAX_REGISTRY)
@@ -219,6 +220,7 @@ export async function hydrateVaultRegistry(): Promise<VaultRegistryEntry[]> {
         createdAt: prev.createdAt < entry.createdAt ? prev.createdAt : entry.createdAt,
         source: prev.source === 'created' || entry.source === 'created' ? 'created' : entry.source,
         hidden: prev.hidden && entry.hidden,
+        pinned: prev.openedAt > entry.openedAt ? prev.pinned : entry.pinned,
         openedAt: prev.openedAt > entry.openedAt ? prev.openedAt : entry.openedAt,
       })
     }
@@ -252,6 +254,7 @@ export function registerVault(
         name: entry.name,
         openedAt: now,
         hidden: keepHidden ? existing.hidden : false,
+        pinned: existing.pinned === true,
         source: source === 'created' ? 'created' : existing.source === 'created' ? 'created' : source,
       }
     : {
@@ -261,6 +264,7 @@ export function registerVault(
         createdAt: entry.createdAt ?? now,
         source,
         hidden: false,
+        pinned: false,
       }
   const rest = listVaultRegistry().filter(item => item.rootPath !== entry.rootPath)
   syncRegistryCache([next, ...rest])
@@ -268,7 +272,17 @@ export function registerVault(
 
 export function setVaultHidden(rootPath: string, hidden: boolean): void {
   syncRegistryCache(
-    listVaultRegistry().map(item => (item.rootPath === rootPath ? { ...item, hidden } : item)),
+    listVaultRegistry().map(item =>
+      item.rootPath === rootPath ? { ...item, hidden, ...(hidden ? { pinned: false } : {}) } : item,
+    ),
+  )
+}
+
+export function setVaultPinned(rootPath: string, pinned: boolean): void {
+  syncRegistryCache(
+    listVaultRegistry().map(item =>
+      item.rootPath === rootPath ? { ...item, pinned, ...(pinned ? { hidden: false } : {}) } : item,
+    ),
   )
 }
 

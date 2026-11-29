@@ -91,6 +91,8 @@ const emit = defineEmits<{
   'delete-vault': [rootPath: string]
   /** Requests the 所有库 registry panel; the shell owns opening a vault. */
   'open-registry': []
+  /** Notifies the shell that a vault's color or appearance changed. */
+  'appearance-changed': []
 }>()
 
 const prefs = ref<AppearancePrefs>(loadAppearancePrefs())
@@ -199,6 +201,7 @@ async function loadListedVaultColors(paths: string[]): Promise<void> {
     }),
   )
   colorRowVersion.value += 1
+  emit('appearance-changed')
 }
 
 /** Sidebar stripes read this so a color change or a fresh disk read repaints them. */
@@ -432,6 +435,7 @@ function pickVaultColor(id: string) {
   vaultSwatch.value = setVaultColor(path, id)
   // 列表里这个库的色条跟着走：setVaultColor 已按库记下，这里只需让模板重算。
   colorRowVersion.value += 1
+  emit('appearance-changed')
   // 库色跟着库走：写进库内的 .v5notes/appearance.json，换台机器打开仍是这个颜色。
   void updateAppearanceFile(path, { vaultColor: vaultSwatch.value.id }).catch((error) => {
     colorError.value = error instanceof Error ? error.message : String(error)

@@ -4,6 +4,7 @@ import {
   listVaultRegistry,
   registerVault,
   setVaultHidden,
+  setVaultPinned,
   unregisterVault,
 } from './recent'
 
@@ -67,5 +68,19 @@ describe('vault registry', () => {
     setVaultHidden('/vaults/e', true)
     const raw = JSON.parse(localStorage.getItem(KEY)!) as { rootPath: string; hidden: boolean }[]
     expect(raw.find(item => item.rootPath === '/vaults/e')?.hidden).toBe(true)
+  })
+
+  it('pins a vault and unhides it when pinned', () => {
+    registerVault({ rootPath: '/vaults/pin', name: 'Pin' }, 'created')
+    setVaultHidden('/vaults/pin', true)
+    expect(listVaultRegistry().find(item => item.rootPath === '/vaults/pin')?.hidden).toBe(true)
+
+    setVaultPinned('/vaults/pin', true)
+    const entry = listVaultRegistry().find(item => item.rootPath === '/vaults/pin')
+    expect(entry?.pinned).toBe(true)
+    expect(entry?.hidden).toBe(false)
+
+    setVaultPinned('/vaults/pin', false)
+    expect(listVaultRegistry().find(item => item.rootPath === '/vaults/pin')?.pinned).toBe(false)
   })
 })

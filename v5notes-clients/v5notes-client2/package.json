@@ -32,5 +32,8 @@
     "vite": "^6.0.0",
     "vitest": "^3.2.0",
     "vue-tsc": "^2.2.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }
