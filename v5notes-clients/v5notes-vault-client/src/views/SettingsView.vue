@@ -42,6 +42,8 @@ import {
   setAutostartEnabled,
   syncTrayColorMode,
 } from '../desktop/traySettings'
+import { loadCreateWelcomeNotePref, saveCreateWelcomeNotePref } from '../vault/welcomePref'
+import { loadDefaultOutlineOpenPref, saveDefaultOutlineOpenPref } from '../models/workspacePrefs'
 import {
   getPluginHost,
   getThemeHost,
@@ -343,6 +345,18 @@ const autostartLoading = ref(isTauri())
 const autostartReady = ref(false)
 const autostartBusy = ref(false)
 const autostartError = ref('')
+const createWelcomeNote = ref(loadCreateWelcomeNotePref())
+const defaultOutlineOpen = ref(loadDefaultOutlineOpenPref())
+
+function toggleCreateWelcomeNote(): void {
+  createWelcomeNote.value = !createWelcomeNote.value
+  saveCreateWelcomeNotePref(createWelcomeNote.value)
+}
+
+function toggleDefaultOutlineOpen(): void {
+  defaultOutlineOpen.value = !defaultOutlineOpen.value
+  saveDefaultOutlineOpenPref(defaultOutlineOpen.value)
+}
 
 let unlistenAutostart: UnlistenFn | null = null
 
@@ -990,7 +1004,7 @@ watch(publishDraft, () => {
         </button>
         <div v-show="globalOpen" id="side-global-items" class="side-items" role="group" aria-label="全局设置">
           <button type="button" class="side-nav-item" :class="{ on: scope === 'global' }" @click="goGlobalSection('g-account')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.4"/><path d="M3.6 13c.4-2.4 2.2-3.8 4.4-3.8s4 1.4 4.4 3.8"/></svg>账户</button>
-          <a v-if="autostartSupported" class="side-nav-item" href="#g-general" @click.prevent="goGlobalSection('g-general')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg>常规</a>
+          <a class="side-nav-item" href="#g-general" @click.prevent="goGlobalSection('g-general')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg>常规</a>
           <a class="side-nav-item" href="#g-appearance" @click.prevent="goGlobalSection('g-appearance')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1"/><path d="M6 13h4M8 10.4V13"/></svg>主题与明暗</a>
           <a class="side-nav-item" href="#g-shortcuts" @click.prevent="goGlobalSection('g-shortcuts')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="1.4"/><path d="M4.5 6.8h1M7.5 6.8h1M10.5 6.8h1M5.2 9.4h5.6"/></svg>快捷键</a>
           <a class="side-nav-item" href="#g-plugins" @click.prevent="goGlobalSection('g-plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 3.2h3.6v2.4H12v3.6h-2.2v2.4H6.2v-2.4H4V5.6h2.2z"/></svg>插件与安全</a>
@@ -1048,13 +1062,13 @@ watch(publishDraft, () => {
               </div>
             </section>
 
-            <section v-if="autostartSupported" class="panel" id="g-general" aria-labelledby="g-general-title">
+            <section class="panel" id="g-general" aria-labelledby="g-general-title">
               <div class="p-head">
                 <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg></span>
                 <h3 id="g-general-title">常规</h3>
               </div>
               <div class="p-body">
-                <div class="book-pref-row">
+                <div v-if="autostartSupported" class="book-pref-row">
                   <div class="book-pref-copy">
                     <strong>开机启动</strong>
                   </div>
@@ -1069,7 +1083,35 @@ watch(publishDraft, () => {
                     @click="toggleAutostart"
                   ><span></span></button>
                 </div>
-                <p v-if="autostartError" class="book-small book-danger-text" role="alert">{{ autostartError }}</p>
+                <p v-if="autostartSupported && autostartError" class="book-small book-danger-text" role="alert">{{ autostartError }}</p>
+                <div class="book-pref-row">
+                  <div class="book-pref-copy">
+                    <strong>新建库时自动创建欢迎笔记</strong>
+                  </div>
+                  <button
+                    class="book-switch"
+                    :class="{ on: createWelcomeNote }"
+                    type="button"
+                    role="switch"
+                    :aria-checked="createWelcomeNote"
+                    aria-label="新建库时自动创建欢迎笔记"
+                    @click="toggleCreateWelcomeNote"
+                  ><span></span></button>
+                </div>
+                <div class="book-pref-row">
+                  <div class="book-pref-copy">
+                    <strong>默认打开右侧大纲栏</strong>
+                  </div>
+                  <button
+                    class="book-switch"
+                    :class="{ on: defaultOutlineOpen }"
+                    type="button"
+                    role="switch"
+                    :aria-checked="defaultOutlineOpen"
+                    aria-label="默认打开右侧大纲栏"
+                    @click="toggleDefaultOutlineOpen"
+                  ><span></span></button>
+                </div>
               </div>
             </section>
 
@@ -2164,6 +2206,12 @@ a.side-nav-item:visited { color: var(--muted); }
 .book-subhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .book-subhead strong { font-size: 10px; letter-spacing: 0.04em; color: var(--muted); }
 .book-pref-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.book-pref-row + .book-pref-row,
+.book-pref-row + .book-small + .book-pref-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
 .book-pref-copy { display: block; min-width: 0; }
 .book-pref-copy strong { display: block; font-size: 11px; font-weight: 600; }
 .book-pref-copy span { display: block; margin-top: 2px; font-size: 10px; line-height: 1.5; color: var(--muted); }

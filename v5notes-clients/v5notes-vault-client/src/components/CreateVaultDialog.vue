@@ -9,6 +9,7 @@ import {
   type VaultBadgeType,
 } from '../appearance/vaultBadge'
 import VaultBadge from './VaultBadge.vue'
+import { loadCreateWelcomeNotePref } from '../vault/welcomePref'
 
 const props = defineProps<{
   open: boolean
@@ -18,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   cancel: []
-  submit: [payload: { name: string; colorId: string; badge: VaultBadgeConfig }]
+  submit: [payload: { name: string; colorId: string; badge: VaultBadgeConfig; welcomeNote: boolean }]
 }>()
 
 const name = ref('MyVault')
@@ -26,6 +27,7 @@ const colorId = ref(getPendingWelcomeColor().id)
 const badgeType = ref<VaultBadgeType>('auto')
 const badgeText = ref('')
 const badgeIcon = ref<VaultBadgeIconId>('book')
+const welcomeNote = ref(loadCreateWelcomeNotePref())
 const inputRef = ref<HTMLInputElement | null>(null)
 
 watch(
@@ -37,6 +39,7 @@ watch(
       badgeType.value = 'auto'
       badgeText.value = ''
       badgeIcon.value = 'book'
+      welcomeNote.value = loadCreateWelcomeNotePref()
       await nextTick()
       inputRef.value?.focus()
       inputRef.value?.select()
@@ -79,7 +82,7 @@ function submit() {
     ...(badgeType.value === 'text' ? { badgeText: clampBadgeText(badgeText.value) } : {}),
     ...(badgeType.value === 'icon' ? { badgeIcon: badgeIcon.value } : {}),
   }
-  emit('submit', { name: name.value, colorId: colorId.value, badge })
+  emit('submit', { name: name.value, colorId: colorId.value, badge, welcomeNote: welcomeNote.value })
 }
 </script>
 
@@ -178,6 +181,20 @@ function submit() {
               <span>{{ swatch.term }} · {{ swatch.name }}</span>
             </button>
           </div>
+        </div>
+
+        <div class="va-toggle-row">
+          <span class="va-label">创建欢迎笔记</span>
+          <button
+            class="va-switch"
+            :class="{ on: welcomeNote }"
+            type="button"
+            role="switch"
+            :aria-checked="welcomeNote"
+            aria-label="创建欢迎笔记"
+            :disabled="busy"
+            @click="welcomeNote = !welcomeNote"
+          ><span></span></button>
         </div>
 
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>

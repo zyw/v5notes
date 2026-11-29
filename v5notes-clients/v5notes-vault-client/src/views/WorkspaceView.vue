@@ -63,6 +63,7 @@ import { emptyTrash, listTrash, moveToTrash, restoreFromTrash, type TrashEntry }
 import type { OpenedVault, VaultRegistryEntry, VaultTreeNode } from '../vault/types'
 import { vaultFs } from '../vault/vaultFs'
 import { watchVaultRoot } from '../vault/watcher'
+import { DEFAULT_OUTLINE_OPEN_EVENT, loadDefaultOutlineOpenPref } from '../models/workspacePrefs'
 import {
   applyAppearance,
   loadAppearancePrefs,
@@ -422,7 +423,7 @@ const editorMountEl = ref<HTMLElement | null>(null)
 const editorSession = shallowRef<EditorSession | null>(null)
 let mountedEditorId: string | null = null
 let applyingFromEditor = false
-const outlineOpen = ref(true)
+const outlineOpen = ref(loadDefaultOutlineOpenPref())
 const outlineTab = ref<'outline' | 'find'>('outline')
 const outlineEntries = ref<OutlineEntry[]>([])
 const findQuery = ref('')
@@ -1982,8 +1983,17 @@ const appearanceObserver = typeof MutationObserver === 'undefined'
   ? null
   : new MutationObserver(() => syncAppScheme())
 
+function onDefaultOutlineOpenChanged(event: Event) {
+  const enabled = Boolean((event as CustomEvent<boolean>).detail)
+  outlineOpen.value = enabled && !(narrowOutlineQuery?.matches ?? false)
+  if (outlineOpen.value) {
+    outlineTab.value = 'outline'
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener(DEFAULT_OUTLINE_OPEN_EVENT, onDefaultOutlineOpenChanged)
   appearanceObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] })
   narrowQuery = window.matchMedia('(max-width: 800px)')
   if (narrowQuery.matches) sidebarOpen.value = false
@@ -2038,6 +2048,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener(DEFAULT_OUTLINE_OPEN_EVENT, onDefaultOutlineOpenChanged)
   appearanceObserver?.disconnect()
   document.removeEventListener('pointerdown', onDocumentPointer, true)
   narrowQuery?.removeEventListener('change', onNarrowChange)

@@ -29,6 +29,7 @@ import {
 } from './skeleton'
 import type { OpenedVault, RecentVaultEntry } from './types'
 import { vaultFs, vaultRootName } from './vaultFs'
+import { loadCreateWelcomeNotePref } from './welcomePref'
 
 async function writeJson(absPath: string, value: unknown): Promise<void> {
   await writeTextFile(absPath, `${JSON.stringify(value, null, 2)}\n`)
@@ -188,7 +189,7 @@ async function probeVaultRoot(rootPath: string): Promise<VaultProbeResult> {
 }
 
 export interface VaultWorkspace {
-  pickAndCreateVault(name: string): Promise<OpenedVault | null>
+  pickAndCreateVault(name: string, options?: { welcomeNote?: boolean }): Promise<OpenedVault | null>
   pickAndOpenVault(): Promise<OpenedVault | null>
   openDefaultVault(): Promise<OpenedVault>
   openRecent(rootPath: string): Promise<OpenedVault>
@@ -208,8 +209,9 @@ export interface VaultWorkspace {
 }
 
 export const vaultWorkspace: VaultWorkspace = {
-  async pickAndCreateVault(rawName: string) {
+  async pickAndCreateVault(rawName: string, options?: { welcomeNote?: boolean }) {
     const name = normalizeVaultName(rawName)
+    const welcomeNote = options?.welcomeNote ?? loadCreateWelcomeNotePref()
     const parent = await open({
       directory: true,
       multiple: false,
@@ -236,7 +238,7 @@ export const vaultWorkspace: VaultWorkspace = {
         createdRoot = true
       }
       await scopeVaultRoot(rootPath, { required: true })
-      const config = await ensureSkeleton(rootPath, name)
+      const config = await ensureSkeleton(rootPath, name, { welcomeNote })
       const opened: OpenedVault = { rootPath, name: config.name, config }
       rememberRecentVault({ rootPath, name: opened.name })
       registerVault({ rootPath, name: opened.name, createdAt: config.createdAt }, 'created')
@@ -272,7 +274,7 @@ export const vaultWorkspace: VaultWorkspace = {
     const hasMeta = await vaultFs.exists(rootPath, VAULT_JSON_REL)
     const config = hasMeta
       ? await readVaultConfig(rootPath)
-      : await ensureSkeleton(rootPath, '默认库')
+      : await ensureSkeleton(rootPath, '默认库', { welcomeNote: loadCreateWelcomeNotePref() })
     const opened: OpenedVault = { rootPath, name: config.name, config }
     rememberRecentVault({ rootPath, name: opened.name })
     registerVault({ rootPath, name: opened.name, createdAt: config.createdAt }, 'opened')

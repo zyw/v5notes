@@ -1,5 +1,6 @@
 import type { VaultJson } from '../models/vault'
 import { VAULT_JSON_SCHEMA_VERSION } from '../models/vault'
+import welcomeNoteTemplate from './welcome-note.md?raw'
 
 export const V5NOTES_DIR = '.v5notes'
 export const VAULT_JSON_REL = `${V5NOTES_DIR}/vault.json`
@@ -54,14 +55,5 @@ export function buildEmptySyncState(): { schemaVersion: 1; files: Record<string,
 }
 
 export function buildWelcomeNoteMarkdown(vaultName: string): string {
-  return `# 欢迎使用 ${vaultName}
-
-这是你的本地 Vault。笔记正文就是库里的 \`.md\` 文件。
-
-- 左侧树浏览目录与笔记
-- 打开笔记后默认为预览；点「编辑」可改，再点「完成」回到预览
-- 尚未登录、尚未同步——本阶段零网络
-
-请勿把库放进网盘同步目录后再开官方 Sync。
-`
+  return welcomeNoteTemplate.replace(/\{\{vaultName\}\}/g, vaultName)
 }

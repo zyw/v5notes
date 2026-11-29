@@ -282,7 +282,7 @@ function openCreateDialog() {
   createOpen.value = true
 }
 
-async function submitCreate(payload: { name: string; colorId: string; badge: VaultBadgeConfig }) {
+async function submitCreate(payload: { name: string; colorId: string; badge: VaultBadgeConfig; welcomeNote: boolean }) {
   if (!isTauri()) {
     createError.value = '请通过桌面应用（tauri dev / 安装包）打开，浏览器预览无法访问本地文件夹。'
     return
@@ -294,7 +294,7 @@ async function submitCreate(payload: { name: string; colorId: string; badge: Vau
   createError.value = null
   busy.value = true
   try {
-    const opened = await vaultWorkspace.pickAndCreateVault(payload.name)
+    const opened = await vaultWorkspace.pickAndCreateVault(payload.name, { welcomeNote: payload.welcomeNote })
     if (opened) {
       setVaultColor(opened.rootPath, payload.colorId)
       setVaultBadge(opened.rootPath, payload.badge)
