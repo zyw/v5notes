@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import AccountPanel from '../components/AccountPanel.vue'
 import ShortcutsPanel from '../components/ShortcutsPanel.vue'
 import brandIcon from '../assets/brand-icon.png'
@@ -34,6 +36,12 @@ import { docKindById } from '../vault/docKinds'
 import { loadSafeMode } from '../plugin-host/safeMode'
 import { importExtensionZip, listImportedExtensions, removeImportedExtension } from '../catalog'
 import { open } from '@tauri-apps/plugin-dialog'
+import {
+  getAutostartEnabled,
+  isAutostartSupported,
+  setAutostartEnabled,
+  syncTrayColorMode,
+} from '../desktop/traySettings'
 import {
   getPluginHost,
   getThemeHost,
@@ -311,7 +319,11 @@ function activateVault(row: { rootPath: string; active: boolean; missing?: boole
   }, 15000)
 }
 
-onBeforeUnmount(stopSwitchTimer)
+onBeforeUnmount(() => {
+  stopSwitchTimer()
+  unlistenAutostart?.()
+  unlistenAutostart = null
+})
 
 function clearSwitching(): void {
   stopSwitchTimer()
@@ -325,7 +337,56 @@ function reportSwitchFailure(message: string): void {
   switchError.value = message
 }
 
-defineExpose({ clearSwitching, reportSwitchFailure })
+const autostartSupported = ref(false)
+const autostartEnabled = ref(false)
+const autostartLoading = ref(isTauri())
+const autostartReady = ref(false)
+const autostartBusy = ref(false)
+const autostartError = ref('')
+
+let unlistenAutostart: UnlistenFn | null = null
+
+async function loadAutostart(): Promise<void> {
+  if (!isTauri()) {
+    autostartSupported.value = false
+    autostartLoading.value = false
+    return
+  }
+  autostartLoading.value = true
+  autostartError.value = ''
+  try {
+    autostartSupported.value = await isAutostartSupported()
+    if (autostartSupported.value) {
+      autostartEnabled.value = await getAutostartEnabled()
+      autostartReady.value = true
+    }
+  } catch (error) {
+    autostartError.value = error instanceof Error ? error.message : '读取开机启动状态失败'
+  } finally {
+    autostartLoading.value = false
+  }
+}
+
+async function toggleAutostart(): Promise<void> {
+  if (!autostartReady.value || autostartBusy.value) return
+  const next = !autostartEnabled.value
+  autostartBusy.value = true
+  autostartError.value = ''
+  try {
+    await setAutostartEnabled(next)
+    autostartEnabled.value = next
+  } catch (error) {
+    autostartError.value = error instanceof Error ? error.message : '更新开机启动失败'
+  } finally {
+    autostartBusy.value = false
+  }
+}
+
+function refreshAppearance(): void {
+  refreshExtensionState()
+}
+
+defineExpose({ clearSwitching, reportSwitchFailure, refreshAppearance })
 
 /**
  * 删除库 = 从这台机器上删掉这条库记录，不碰磁盘上的笔记。
@@ -736,9 +797,11 @@ async function setColorMode(colorMode: ColorMode) {
   if (th) {
     await th.setColorMode(colorMode)
     refreshExtensionState()
+    void syncTrayColorMode(colorMode)
     return
   }
   await commitLocal({ ...prefs.value, colorMode })
+  void syncTrayColorMode(colorMode)
 }
 
 async function toggleSafeMode() {
@@ -858,6 +921,16 @@ async function ensureExtensionRuntime(): Promise<void> {
 onMounted(async () => {
   // 第三方登录开关存在服务端，后台改完后不重启也要生效；失败时按关闭处理。
   void props.account.probeAuthFeatures()
+  void loadAutostart()
+  if (isTauri()) {
+    unlistenAutostart = await listen<boolean>('autostart-changed', (event) => {
+      if (typeof event.payload === 'boolean') {
+        autostartEnabled.value = event.payload
+        autostartReady.value = true
+        autostartError.value = ''
+      }
+    })
+  }
   await hydrateRows()
   await ensureExtensionRuntime()
   refreshExtensionState()
@@ -917,6 +990,7 @@ watch(publishDraft, () => {
         </button>
         <div v-show="globalOpen" id="side-global-items" class="side-items" role="group" aria-label="全局设置">
           <button type="button" class="side-nav-item" :class="{ on: scope === 'global' }" @click="goGlobalSection('g-account')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.4"/><path d="M3.6 13c.4-2.4 2.2-3.8 4.4-3.8s4 1.4 4.4 3.8"/></svg>账户</button>
+          <a v-if="autostartSupported" class="side-nav-item" href="#g-general" @click.prevent="goGlobalSection('g-general')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg>常规</a>
           <a class="side-nav-item" href="#g-appearance" @click.prevent="goGlobalSection('g-appearance')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1"/><path d="M6 13h4M8 10.4V13"/></svg>主题与明暗</a>
           <a class="side-nav-item" href="#g-shortcuts" @click.prevent="goGlobalSection('g-shortcuts')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="1.4"/><path d="M4.5 6.8h1M7.5 6.8h1M10.5 6.8h1M5.2 9.4h5.6"/></svg>快捷键</a>
           <a class="side-nav-item" href="#g-plugins" @click.prevent="goGlobalSection('g-plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 3.2h3.6v2.4H12v3.6h-2.2v2.4H6.2v-2.4H4V5.6h2.2z"/></svg>插件与安全</a>
@@ -971,6 +1045,31 @@ watch(publishDraft, () => {
               </div>
               <div class="p-body">
                 <AccountPanel :account="account" :vault="vault" :sync="sync" mode="account" />
+              </div>
+            </section>
+
+            <section v-if="autostartSupported" class="panel" id="g-general" aria-labelledby="g-general-title">
+              <div class="p-head">
+                <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg></span>
+                <h3 id="g-general-title">常规</h3>
+              </div>
+              <div class="p-body">
+                <div class="book-pref-row">
+                  <div class="book-pref-copy">
+                    <strong>开机启动</strong>
+                  </div>
+                  <button
+                    class="book-switch"
+                    :class="{ on: autostartEnabled }"
+                    type="button"
+                    role="switch"
+                    :aria-checked="autostartEnabled"
+                    :disabled="autostartLoading || autostartBusy || !autostartReady"
+                    aria-label="开机启动"
+                    @click="toggleAutostart"
+                  ><span></span></button>
+                </div>
+                <p v-if="autostartError" class="book-small book-danger-text" role="alert">{{ autostartError }}</p>
               </div>
             </section>
 
@@ -2075,6 +2174,7 @@ a.side-nav-item:visited { color: var(--muted); }
   height: 19px;
   flex: 0 0 34px;
   border-radius: 99px;
+  cursor: pointer;
   background: color-mix(in srgb, var(--line) 80%, var(--muted));
   box-shadow: inset 0 1px 2px color-mix(in srgb, #000 10%, transparent);
   transition: background 0.16s ease;

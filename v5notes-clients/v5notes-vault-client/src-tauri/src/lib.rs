@@ -8,7 +8,7 @@ use std::sync::Mutex;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::{
     image::Image,
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     Emitter,
 };
@@ -18,6 +18,8 @@ use tauri::{
 ))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::Manager;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_fs::FsExt;
 
 /// 内置的更新清单地址。Vault 用自己的 vault-latest.json，与 Cloud 的
@@ -525,6 +527,101 @@ fn show_main_window_cmd(app: tauri::AppHandle) {
     let _ = app;
 }
 
+fn normalize_color_mode(mode: &str) -> Option<&'static str> {
+    match mode.trim() {
+        "system" => Some("system"),
+        "light" => Some("light"),
+        "dark" => Some("dark"),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+struct TrayMenuHandles {
+    autostart: CheckMenuItem<tauri::Wry>,
+    mode_system: CheckMenuItem<tauri::Wry>,
+    mode_light: CheckMenuItem<tauri::Wry>,
+    mode_dark: CheckMenuItem<tauri::Wry>,
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+impl TrayMenuHandles {
+    fn set_autostart_checked(&self, enabled: bool) {
+        let _ = self.autostart.set_checked(enabled);
+    }
+
+    fn set_color_mode(&self, mode: &str) {
+        let _ = self.mode_system.set_checked(mode == "system");
+        let _ = self.mode_light.set_checked(mode == "light");
+        let _ = self.mode_dark.set_checked(mode == "dark");
+    }
+}
+
+#[tauri::command]
+fn autostart_is_supported() -> bool {
+    !cfg!(any(target_os = "android", target_os = "ios"))
+}
+
+#[tauri::command]
+fn autostart_is_enabled(app: tauri::AppHandle) -> Result<bool, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        app.autolaunch()
+            .is_enabled()
+            .map_err(|error| error.to_string())
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn set_autostart_enabled(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let autolaunch = app.autolaunch();
+        let result = if enabled {
+            autolaunch.enable()
+        } else {
+            autolaunch.disable()
+        };
+        result.map_err(|error| error.to_string())?;
+        if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+            handles.set_autostart_checked(enabled);
+        }
+        let _ = app.emit_to("main", "autostart-changed", enabled);
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, enabled);
+        Err("此平台不支持开机启动".into())
+    }
+}
+
+#[tauri::command]
+fn sync_tray_color_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let canonical = normalize_color_mode(&mode)
+            .ok_or_else(|| format!("不支持的色模式: {mode}"))?;
+        if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+            handles.set_color_mode(canonical);
+        }
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, mode);
+        Ok(())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -533,6 +630,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("v5notes-vault")
+                .build(),
+        )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
@@ -555,14 +657,46 @@ pub fn run() {
             app_update_close,
             app_update_cancel,
             exit_app,
-            show_main_window_cmd
+            show_main_window_cmd,
+            autostart_is_supported,
+            autostart_is_enabled,
+            set_autostart_enabled,
+            sync_tray_color_mode
         ])
         .setup(|app| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
+                let sep1 = PredefinedMenuItem::separator(app)?;
+                let mode_system = CheckMenuItem::with_id(app, "color-mode-system", "跟随系统", true, true, None::<&str>)?;
+                let mode_light = CheckMenuItem::with_id(app, "color-mode-light", "浅色", true, false, None::<&str>)?;
+                let mode_dark = CheckMenuItem::with_id(app, "color-mode-dark", "深色", true, false, None::<&str>)?;
+                let appearance_sub = Submenu::with_id_and_items(
+                    app,
+                    "appearance",
+                    "外观",
+                    true,
+                    &[&mode_system, &mode_light, &mode_dark],
+                )?;
+                let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
+                let autostart = CheckMenuItem::with_id(app, "autostart", "开机启动", true, autostart_enabled, None::<&str>)?;
+                let check_update = MenuItem::with_id(app, "check-update", "检查更新…", true, None::<&str>)?;
+                let open_settings = MenuItem::with_id(app, "open-settings", "打开设置…", true, None::<&str>)?;
+                let sep2 = PredefinedMenuItem::separator(app)?;
                 let quit = MenuItem::with_id(app, "quit", "退出 V5Notes Vault", true, None::<&str>)?;
-                let menu = Menu::with_items(app, &[&show, &quit])?;
+                let menu = Menu::with_items(
+                    app,
+                    &[
+                        &show,
+                        &sep1,
+                        &appearance_sub,
+                        &autostart,
+                        &check_update,
+                        &open_settings,
+                        &sep2,
+                        &quit,
+                    ],
+                )?;
 
                 // macOS menu bar uses a template mono glyph; Windows/Linux need a colored icon.
                 #[cfg(target_os = "macos")]
@@ -578,6 +712,42 @@ pub fn run() {
                     .show_menu_on_left_click(cfg!(target_os = "macos"))
                     .on_menu_event(|app, event| match event.id().as_ref() {
                         "show" => show_main_window(app),
+                        id @ ("color-mode-system" | "color-mode-light" | "color-mode-dark") => {
+                            let mode = match id {
+                                "color-mode-light" => "light",
+                                "color-mode-dark" => "dark",
+                                _ => "system",
+                            };
+                            if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+                                handles.set_color_mode(mode);
+                            }
+                            let _ = app.emit_to("main", "tray-color-mode-changed", mode);
+                        }
+                        "autostart" => {
+                            let autolaunch = app.autolaunch();
+                            let current = autolaunch.is_enabled().unwrap_or(false);
+                            let target = !current;
+                            let ok = if target {
+                                autolaunch.enable().is_ok()
+                            } else {
+                                autolaunch.disable().is_ok()
+                            };
+                            let final_state = if ok { target } else { current };
+                            if let Some(handles) = app.try_state::<TrayMenuHandles>() {
+                                handles.set_autostart_checked(final_state);
+                            }
+                            if ok {
+                                let _ = app.emit_to("main", "autostart-changed", final_state);
+                            }
+                        }
+                        "check-update" => {
+                            show_main_window(app);
+                            let _ = app.emit_to("main", "tray-check-update", ());
+                        }
+                        "open-settings" => {
+                            show_main_window(app);
+                            let _ = app.emit_to("main", "tray-open-settings", ());
+                        }
                         "quit" => {
                             if app.emit_to("main", "app-exit-requested", ()).is_err() {
                                 app.exit(0);
@@ -605,6 +775,12 @@ pub fn run() {
                         let _ = (tray, event);
                     })
                     .build(app)?;
+                app.manage(TrayMenuHandles {
+                    autostart,
+                    mode_system,
+                    mode_light,
+                    mode_dark,
+                });
                 app.manage(tray);
                 app.manage(HeldUpdate::default());
                 #[cfg(target_os = "macos")]
@@ -803,5 +979,19 @@ mod update_tests {
         assert_eq!(https_update_feed("https://"), None);
         assert_eq!(https_update_feed("https://example.com/a b.json"), None);
         assert_eq!(https_update_feed("https://example.com/\u{7}"), None);
+    }
+}
+
+#[cfg(test)]
+mod tray_settings_tests {
+    use super::normalize_color_mode;
+
+    #[test]
+    fn normalizes_supported_color_modes() {
+        assert_eq!(normalize_color_mode("system"), Some("system"));
+        assert_eq!(normalize_color_mode(" light "), Some("light"));
+        assert_eq!(normalize_color_mode("dark"), Some("dark"));
+        assert_eq!(normalize_color_mode("auto"), None);
+        assert_eq!(normalize_color_mode(""), None);
     }
 }

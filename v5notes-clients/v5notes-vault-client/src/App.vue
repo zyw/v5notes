@@ -39,8 +39,9 @@ import {
   unregisterVault,
 } from './vault/recent'
 import { vaultWorkspace } from './vault/workspace'
-import { attachExtensionRuntimeVault } from './extension/runtime'
+import { attachExtensionRuntimeVault, getThemeHost } from './extension/runtime'
 import { useAppUpdate } from './update'
+import { applyColorModeChange, isValidColorMode, syncTrayColorMode } from './desktop/traySettings'
 import {
   VAULT_SLOT_CHORD_PREFIX,
   formatVaultSlotShortcut,
@@ -80,6 +81,7 @@ const sysStatusTop = ref(10)
 const settingsRef = ref<{
   clearSwitching: () => void
   reportSwitchFailure: (message: string) => void
+  refreshAppearance: () => void
 } | null>(null)
 const workspaceRef = ref<{
   isDirty: () => boolean
@@ -388,6 +390,19 @@ async function goSettings() {
     page.value = vault.value ? 'workspace' : registryEntries.value.length ? 'hub' : 'launch'
     return
   }
+  if (page.value === 'workspace' && workspaceDirty.value && workspaceRef.value) {
+    const ok = await workspaceRef.value.save()
+    if (!ok) {
+      banner.value = '请先保存当前笔记再进入设置'
+      return
+    }
+  }
+  page.value = 'settings'
+}
+
+async function openSettingsFromTray() {
+  addMenuOpen.value = false
+  if (page.value === 'settings') return
   if (page.value === 'workspace' && workspaceDirty.value && workspaceRef.value) {
     const ok = await workspaceRef.value.save()
     if (!ok) {
@@ -707,9 +722,14 @@ function onDocumentClick(event: MouseEvent) {
 }
 
 let unlistenTrayExit: UnlistenFn | null = null
+let unlistenTrayOpenSettings: UnlistenFn | null = null
+let unlistenTrayCheckUpdate: UnlistenFn | null = null
+let unlistenTrayColorMode: UnlistenFn | null = null
 
 onMounted(async () => {
-  applyAppearance(loadAppearancePrefs())
+  const initialAppearance = loadAppearancePrefs()
+  applyAppearance(initialAppearance)
+  void syncTrayColorMode(initialAppearance.colorMode)
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
@@ -725,6 +745,17 @@ onMounted(async () => {
         }
       }
       await invoke('exit_app')
+    })
+    unlistenTrayOpenSettings = await listen('tray-open-settings', () => {
+      void openSettingsFromTray()
+    })
+    unlistenTrayCheckUpdate = await listen('tray-check-update', () => {
+      void requestUpdateCheck()
+    })
+    unlistenTrayColorMode = await listen<string>('tray-color-mode-changed', async (event) => {
+      if (!isValidColorMode(event.payload)) return
+      await applyColorModeChange(event.payload, getThemeHost())
+      settingsRef.value?.refreshAppearance()
     })
   }
 
@@ -765,6 +796,12 @@ onMounted(async () => {
 onUnmounted(() => {
   unlistenTrayExit?.()
   unlistenTrayExit = null
+  unlistenTrayOpenSettings?.()
+  unlistenTrayOpenSettings = null
+  unlistenTrayCheckUpdate?.()
+  unlistenTrayCheckUpdate = null
+  unlistenTrayColorMode?.()
+  unlistenTrayColorMode = null
   window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('keydown', onWindowKeydown)
   document.removeEventListener('click', onDocumentClick)
