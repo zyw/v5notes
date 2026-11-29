@@ -471,11 +471,29 @@ fn update_host_os() -> &'static str {
     }
 }
 
+/// Restores the macOS Dock icon from the bundled icns. Needed at startup and
+/// after switching ActivationPolicy from Accessory back to Regular, when macOS
+/// otherwise resets the Dock tile to the generic `exec` binary icon in dev mode.
+#[cfg(target_os = "macos")]
+fn apply_macos_dock_icon() {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let mtm = unsafe { MainThreadMarker::new_unchecked() };
+    let app = NSApplication::sharedApplication(mtm);
+    let data = NSData::with_bytes(include_bytes!("../icons/icon.icns"));
+    if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
+        unsafe { app.setApplicationIconImage(Some(&icon)) };
+    }
+}
+
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn show_main_window(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     {
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+        let _ = app.run_on_main_thread(apply_macos_dock_icon);
         let _ = app.show();
     }
     if let Some(window) = app.get_webview_window("main") {
@@ -589,6 +607,8 @@ pub fn run() {
                     .build(app)?;
                 app.manage(tray);
                 app.manage(HeldUpdate::default());
+                #[cfg(target_os = "macos")]
+                apply_macos_dock_icon();
             }
             // Linux / Windows debug builds can register the scheme at runtime.
             // macOS registers via the packaged Info.plist after install/bundle.

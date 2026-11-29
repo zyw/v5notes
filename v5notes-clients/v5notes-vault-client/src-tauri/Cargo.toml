@@ -27,3 +27,9 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # 在线升级：updater 校验并安装签名更新包，process 负责安装后重启。
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
+
+# macOS: setApplicationIconImage keeps the Dock icon intact at launch and after Accessory -> Regular transitions.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage"] }
+objc2-foundation = { version = "0.3", features = ["NSData"] }
