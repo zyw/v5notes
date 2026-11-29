@@ -74,6 +74,8 @@ const appearanceTarget = ref<{ rootPath: string; name: string } | null>(null)
 
 const hoveredVaultId = ref<string | null>(null)
 const tooltipTop = ref(0)
+const sysStatusOpen = ref(false)
+const sysStatusTop = ref(10)
 
 const settingsRef = ref<{
   clearSwitching: () => void
@@ -473,6 +475,7 @@ function isRailSyncing(rootPath: string): boolean {
 function showTooltip(event: MouseEvent | FocusEvent, rootPath: string) {
   const target = event.currentTarget as HTMLElement | null
   if (!target) return
+  sysStatusOpen.value = false
   const rect = target.getBoundingClientRect()
   tooltipTop.value = Math.max(12, Math.min(window.innerHeight - 80, rect.top - 4))
   hoveredVaultId.value = rootPath
@@ -480,6 +483,19 @@ function showTooltip(event: MouseEvent | FocusEvent, rootPath: string) {
 
 function hideTooltip() {
   hoveredVaultId.value = null
+}
+
+function showSysStatus(event: MouseEvent | FocusEvent) {
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  hoveredVaultId.value = null
+  const rect = target.getBoundingClientRect()
+  sysStatusTop.value = Math.max(10, Math.min(window.innerHeight - 220, rect.top))
+  sysStatusOpen.value = true
+}
+
+function hideSysStatus() {
+  sysStatusOpen.value = false
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -521,6 +537,105 @@ const {
 const settingsShortcut = computed(() => getFormattedShortcut('app.settings'))
 const quickSwitchShortcut = computed(() => getFormattedShortcut('vault.quickSwitch'))
 const hubShortcut = computed(() => getFormattedShortcut('vault.hub'))
+
+const systemStatus = computed(() => {
+  void sysStatusOpen.value
+  void colorRevision.value
+
+  const statusObj = sync.syncStatus.value
+  const syncCode = statusObj?.status ?? null
+  const isSyncing =
+    sync.syncing.value || syncCode === 'syncing' || syncCode === 'binding' || syncCode === 'retrying'
+  const syncError = syncCode === 'error' || syncCode === 'over-quota' || syncCode === 'conflict'
+  const missingCount = missingPaths.value.size
+
+  let pillClass: 'ok' | 'syncing' | 'warning' = 'ok'
+  let pillText = '运行正常'
+  if (isSyncing) {
+    pillClass = 'syncing'
+    pillText = '同步中'
+  } else if (account.sessionExpired.value) {
+    pillClass = 'warning'
+    pillText = '登录过期'
+  } else if (syncError) {
+    pillClass = 'warning'
+    pillText = '同步异常'
+  } else if (missingCount > 0) {
+    pillClass = 'warning'
+    pillText = `${missingCount} 个库异常`
+  }
+
+  let syncLabel = account.loggedIn.value ? '未开启云同步' : '仅本地运行'
+  let syncWarn = false
+  if (sync.syncing.value || syncCode === 'syncing') {
+    syncLabel = '正在同步…'
+  } else if (syncCode === 'binding') {
+    syncLabel = '正在绑定云端库…'
+  } else if (syncCode === 'retrying') {
+    syncLabel = '等待重试同步'
+  } else if (syncCode === 'offline') {
+    syncLabel = '离线（已暂停同步）'
+  } else if (syncCode === 'conflict') {
+    syncLabel = `存在冲突（${statusObj?.conflictPaths.length ?? 0}）`
+    syncWarn = true
+  } else if (syncCode === 'over-quota') {
+    syncLabel = '云端空间已满'
+    syncWarn = true
+  } else if (syncCode === 'error') {
+    syncLabel = '同步出错'
+    syncWarn = true
+  } else if (syncCode === 'idle') {
+    syncLabel = statusObj?.cloudVaultId ? '已开启云同步' : '未绑定云端库'
+  }
+
+  let accountLabel = '未登录'
+  let accountWarn = false
+  if (account.sessionExpired.value) {
+    accountLabel = '登录已过期'
+    accountWarn = true
+  } else if (account.loggedIn.value) {
+    accountLabel = `已登录 · ${account.profile.value?.nickName || account.username.value || '用户'}`
+  }
+
+  const totalVaults = registryEntries.value.length
+  let vaultLabel = '尚未添加库'
+  let vaultWarn = false
+  if (totalVaults > 0) {
+    if (missingCount > 0) {
+      vaultLabel = `${totalVaults} 个库（${missingCount} 缺失）`
+      vaultWarn = true
+    } else {
+      vaultLabel = vault.value ? `${totalVaults} 个库 · 当前 ${vault.value.name}` : `${totalVaults} 个库`
+    }
+  }
+
+  const runtimeLabel = isTauri() ? '托盘常驻 · 单实例' : '浏览器预览'
+  const footLeft = offeredVersion.value
+    ? `发现新版本 v${offeredVersion.value}`
+    : vault.value
+      ? '本地文件监听正常'
+      : '就绪'
+  const footRight =
+    typeof document !== 'undefined' && document.documentElement.dataset.colorMode === 'dark'
+      ? '深色外观'
+      : '浅色外观'
+
+  return {
+    version: currentVersion.value ? `v${currentVersion.value}` : 'v2.1.0',
+    pillClass,
+    pillText,
+    syncLabel,
+    syncWarn,
+    accountLabel,
+    accountWarn,
+    vaultLabel,
+    vaultWarn,
+    runtimeLabel,
+    dirty: workspaceDirty.value,
+    footLeft,
+    footRight,
+  }
+})
 
 function shortcutLabelFor(rootPath: string): string {
   const num = railShortcutMap.value.get(rootPath)
@@ -667,8 +782,17 @@ onUnmounted(() => {
     }"
   >
     <aside class="vault-rail" aria-label="库轨道">
-      <div class="rail-brand" title="V5Notes">
-        <img class="ribbon-mark" src="./assets/brand-icon.png" width="28" height="28" alt="" />
+      <div
+        class="rail-brand"
+        tabindex="0"
+        aria-label="V5Notes Vault 系统状态"
+        aria-describedby="sys-status-card"
+        @mouseenter="showSysStatus"
+        @focus="showSysStatus"
+        @mouseleave="hideSysStatus"
+        @blur="hideSysStatus"
+      >
+        <img class="ribbon-mark" src="./assets/brand-icon.png" width="34" height="34" alt="" />
       </div>
 
       <nav v-if="registryEntries.length" class="rail-scroll" aria-label="已打开与置顶的库">
@@ -881,6 +1005,51 @@ onUnmounted(() => {
     </div>
 
     <Teleport to="body">
+      <div
+        v-if="sysStatusOpen"
+        id="sys-status-card"
+        class="sys-status-card show"
+        :style="{ top: `${sysStatusTop}px` }"
+        role="tooltip"
+      >
+        <div class="sys-st-head">
+          <div class="sys-st-brand">
+            <span class="sys-st-title">V5Notes Vault</span>
+            <span class="sys-st-ver">{{ systemStatus.version }}</span>
+          </div>
+          <span class="sys-st-pill" :class="systemStatus.pillClass">
+            <span class="sys-st-dot" aria-hidden="true" />
+            <span>{{ systemStatus.pillText }}</span>
+          </span>
+        </div>
+        <div class="sys-st-rows">
+          <div class="sys-st-row">
+            <span class="sys-st-label">云同步</span>
+            <span class="sys-st-val" :class="{ warn: systemStatus.syncWarn }">{{ systemStatus.syncLabel }}</span>
+          </div>
+          <div class="sys-st-row">
+            <span class="sys-st-label">账户</span>
+            <span class="sys-st-val" :class="{ warn: systemStatus.accountWarn }">{{ systemStatus.accountLabel }}</span>
+          </div>
+          <div class="sys-st-row">
+            <span class="sys-st-label">本地库</span>
+            <span class="sys-st-val" :class="{ warn: systemStatus.vaultWarn }">{{ systemStatus.vaultLabel }}</span>
+          </div>
+          <div class="sys-st-row">
+            <span class="sys-st-label">后台驻留</span>
+            <span class="sys-st-val">{{ systemStatus.runtimeLabel }}</span>
+          </div>
+          <div v-if="systemStatus.dirty" class="sys-st-row">
+            <span class="sys-st-label">编辑状态</span>
+            <span class="sys-st-val warn">有未保存更改</span>
+          </div>
+        </div>
+        <div class="sys-st-foot">
+          <span>{{ systemStatus.footLeft }}</span>
+          <span>{{ systemStatus.footRight }}</span>
+        </div>
+      </div>
+
       <div
         v-if="hoveredVault"
         class="rail-tooltip show"

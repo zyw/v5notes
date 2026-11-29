@@ -206,15 +206,23 @@
     user-select: none;
   }
   .rail-brand {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
     overflow: hidden;
     display: grid;
     place-items: center;
     flex: 0 0 auto;
     margin-bottom: 10px;
     background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    cursor: default;
+    transition: transform 0.14s ease, box-shadow 0.16s ease;
+  }
+  .rail-brand:hover,
+  .rail-brand:focus-visible {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    outline: none;
   }
   .rail-brand img {
     width: 100%;
@@ -451,6 +459,114 @@
   }
   .rail-tt-status.missing { background: var(--danger-bg); color: var(--danger); }
   .rail-tt-status.syncing { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); color: var(--accent); }
+
+  /* ==================== Floating System Status Card ==================== */
+  .sys-status-card {
+    position: fixed;
+    left: 56px;
+    z-index: 95;
+    pointer-events: none;
+    width: 248px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 11px 12px;
+    box-shadow: var(--shadow-pop);
+    display: none;
+  }
+  .sys-status-card.show { display: block; }
+  .sys-st-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sys-st-brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .sys-st-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .sys-st-ver {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    background: var(--surface);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .sys-st-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .sys-st-pill.ok {
+    background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+    color: var(--accent);
+  }
+  .sys-st-pill.syncing {
+    background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+    color: var(--accent);
+  }
+  .sys-st-pill.warning {
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+  .sys-st-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .sys-st-pill.syncing .sys-st-dot {
+    animation: rail-pulse 1.4s ease-in-out infinite;
+  }
+  .sys-st-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 0;
+  }
+  .sys-st-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11.5px;
+  }
+  .sys-st-label {
+    color: var(--muted);
+  }
+  .sys-st-val {
+    color: var(--ink);
+    font-weight: 550;
+    text-align: right;
+  }
+  .sys-st-val.warn {
+    color: var(--danger);
+  }
+  .sys-st-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+    font-size: 10.5px;
+    color: var(--muted);
+  }
 
   /* ==================== Popover Menus (Add Vault & Header Quick Switch) ==================== */
   .popover {
@@ -1806,7 +1922,7 @@
   <div class="app-shell" id="app-shell">
     <!-- Left 48px Vault Rail -->
     <aside class="vault-rail" aria-label="库轨道">
-      <div class="rail-brand" title="V5Notes">
+      <div class="rail-brand" id="rail-brand" tabindex="0" aria-label="V5Notes Vault 系统状态" aria-describedby="sys-status-card">
         <img src="../src/assets/brand-icon.png" alt="V5Notes" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
         <span class="rail-brand-fallback" style="display:none;">V5</span>
       </div>
@@ -1842,6 +1958,9 @@
 
   <!-- Floating Rail Tooltip -->
   <div class="rail-tooltip" id="rail-tooltip" role="tooltip"></div>
+
+  <!-- Floating System Status Card -->
+  <div class="sys-status-card" id="sys-status-card" role="tooltip"></div>
 
   <!-- Add Vault Menu -->
   <div class="popover add-menu" id="add-menu" role="menu" aria-label="添加库">
@@ -2431,6 +2550,7 @@
   }
 
   function showTooltip(btn) {
+    hideSystemStatus();
     const v = state.vaults.find(item => item.id === btn.dataset.railVault);
     if (!v) return;
     const disambig = disambiguatedMap().get(v.id);
@@ -2456,6 +2576,99 @@
 
   function hideTooltip() {
     document.getElementById('rail-tooltip').classList.remove('show');
+  }
+
+  function countTreeNotes(nodes) {
+    if (!Array.isArray(nodes)) return 0;
+    let total = 0;
+    for (const node of nodes) {
+      if (node.kind === 'dir') {
+        total += countTreeNotes(node.children);
+      } else {
+        total += 1;
+      }
+    }
+    return total;
+  }
+
+  function showSystemStatus(anchor) {
+    hideTooltip();
+    const card = document.getElementById('sys-status-card');
+    if (!card || !anchor) return;
+    const totalVaults = state.vaults.length;
+    const totalNotes = state.vaults.reduce((sum, v) => sum + countTreeNotes(v.notes), 0);
+    const missingCount = state.vaults.filter(v => v.missing).length;
+    const syncingCount = state.vaults.filter(v => v.sync === 'syncing').length;
+    const cloudCount = state.vaults.filter(v => v.sync === 'cloud' || v.sync === 'syncing').length;
+
+    let pillClass = 'ok';
+    let pillText = '运行正常';
+    if (syncingCount > 0) {
+      pillClass = 'syncing';
+      pillText = `同步中 (${syncingCount})`;
+    } else if (missingCount > 0) {
+      pillClass = 'warning';
+      pillText = `${missingCount} 个库异常`;
+    }
+
+    const syncLabel = syncingCount > 0
+      ? `正在同步 ${syncingCount} 个库`
+      : cloudCount > 0
+        ? `已开启 · ${cloudCount} 个云端库`
+        : '仅本地运行';
+
+    const vaultSummary = missingCount > 0
+      ? `${totalVaults} 个库 · ${totalNotes} 篇（${missingCount} 缺失）`
+      : `${totalVaults} 个库 · ${totalNotes} 篇笔记`;
+
+    const dirtyRow = state.dirty
+      ? `<div class="sys-st-row"><span class="sys-st-label">编辑状态</span><span class="sys-st-val warn">有未保存更改</span></div>`
+      : '';
+
+    const themeLabel = state.theme === 'dark' ? '深色外观' : '浅色外观';
+    const rect = anchor.getBoundingClientRect();
+
+    card.innerHTML = `
+      <div class="sys-st-head">
+        <div class="sys-st-brand">
+          <span class="sys-st-title">V5Notes Vault</span>
+          <span class="sys-st-ver">v2.1.0</span>
+        </div>
+        <span class="sys-st-pill ${pillClass}">
+          <span class="sys-st-dot" aria-hidden="true"></span>
+          <span>${pillText}</span>
+        </span>
+      </div>
+      <div class="sys-st-rows">
+        <div class="sys-st-row">
+          <span class="sys-st-label">云同步</span>
+          <span class="sys-st-val">${syncLabel}</span>
+        </div>
+        <div class="sys-st-row">
+          <span class="sys-st-label">账户</span>
+          <span class="sys-st-val">已登录 · J</span>
+        </div>
+        <div class="sys-st-row">
+          <span class="sys-st-label">本地库</span>
+          <span class="sys-st-val${missingCount > 0 ? ' warn' : ''}">${vaultSummary}</span>
+        </div>
+        <div class="sys-st-row">
+          <span class="sys-st-label">后台驻留</span>
+          <span class="sys-st-val">托盘常驻 · 单实例</span>
+        </div>
+        ${dirtyRow}
+      </div>
+      <div class="sys-st-foot">
+        <span>本地文件监听正常</span>
+        <span>${themeLabel}</span>
+      </div>
+    `;
+    card.style.top = `${Math.max(44, Math.min(window.innerHeight - 210, rect.top))}px`;
+    card.classList.add('show');
+  }
+
+  function hideSystemStatus() {
+    document.getElementById('sys-status-card')?.classList.remove('show');
   }
 
   /* ==================== Render Stage Views ==================== */
@@ -3477,6 +3690,14 @@
     state.simulateSaveFail = !state.simulateSaveFail;
     e.currentTarget.classList.toggle('on', state.simulateSaveFail);
   });
+
+  const railBrand = document.getElementById('rail-brand');
+  if (railBrand) {
+    railBrand.addEventListener('mouseenter', () => showSystemStatus(railBrand));
+    railBrand.addEventListener('mouseleave', hideSystemStatus);
+    railBrand.addEventListener('focus', () => showSystemStatus(railBrand));
+    railBrand.addEventListener('blur', hideSystemStatus);
+  }
 
   document.getElementById('rail-hub-btn').addEventListener('click', () => {
     closePopovers();
