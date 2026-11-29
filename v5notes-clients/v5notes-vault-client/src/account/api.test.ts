@@ -48,4 +48,57 @@ describe('createAccountApi', () => {
     )
     await expect(api.socialAuthUrl('gitee')).resolves.toContain('gitee.com')
   })
+
+  it('requests email verification code with scene=register', async () => {
+    const transport = vi.fn(async (url: string) => {
+      expect(String(url)).toContain('/resource/email/code?')
+      expect(String(url)).toContain('email=alice%40example.com')
+      expect(String(url)).toContain('scene=register')
+      return new Response(JSON.stringify({ code: 200, data: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    const api = createAccountApi(
+      () => ({ server: 'https://example.test', clientId: 'vault-client', token: '', refreshToken: '' }),
+      () => {},
+      transport as unknown as typeof fetch,
+    )
+    await expect(api.sendRegisterCode('alice@example.com')).resolves.toBeNull()
+    expect(transport).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends encrypted email register payload to /auth/client/register', async () => {
+    const transport = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(String(url)).toBe('https://example.test/auth/client/register')
+      expect(init?.method).toBe('POST')
+      const headers = init?.headers as Record<string, string>
+      expect(headers['encrypt-key']).toBe('k')
+      const payload = JSON.parse(String(init?.body ?? '{}')) as {
+        email?: string
+        password?: string
+        emailCode?: string
+      }
+      expect(payload).toEqual({
+        email: 'alice@example.com',
+        password: 'Abcd123#',
+        emailCode: '482910',
+      })
+      return new Response(JSON.stringify({ code: 200, data: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    const api = createAccountApi(
+      () => ({ server: 'https://example.test', clientId: 'vault-client', token: '', refreshToken: '' }),
+      () => {},
+      transport as unknown as typeof fetch,
+    )
+    await expect(api.register({
+      email: 'alice@example.com',
+      password: 'Abcd123#',
+      emailCode: '482910',
+    })).resolves.toBeNull()
+    expect(transport).toHaveBeenCalledTimes(1)
+  })
 })

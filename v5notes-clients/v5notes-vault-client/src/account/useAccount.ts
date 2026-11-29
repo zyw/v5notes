@@ -1,7 +1,13 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { createAccountApi, probeServer, type UserProfile } from './api'
-import { fieldErrorText, validateLoginAccount, validatePassword } from './authValidation'
+import {
+  fieldErrorText,
+  validateEmail,
+  validateEmailCode,
+  validateLoginAccount,
+  validatePassword,
+} from './authValidation'
 import { DEFAULT_CLIENT_ID, DUAL_PRODUCT_LINE, OFFICIAL_SERVER, STORAGE_KEYS } from './constants'
 import { openExternalUrl } from './openExternal'
 import type { AccountPlan } from './quota'
@@ -41,6 +47,10 @@ export function useAccount() {
   const useOfficialServer = ref(stored.official)
   const customServer = ref(stored.official ? '' : stored.server)
 
+  const authMode = ref<'login' | 'register'>('login')
+  const registerEnabled = ref(false)
+  const email = ref('')
+  const emailCode = ref('')
   const username = ref(readUsername())
   const password = ref('')
   const token = ref('')
@@ -49,7 +59,13 @@ export function useAccount() {
   const busy = ref(false)
   const error = ref('')
   const fieldAccountError = ref('')
+  const fieldEmailError = ref('')
   const fieldPasswordError = ref('')
+  const fieldEmailCodeError = ref('')
+  const codeBusy = ref(false)
+  const codeWait = ref(0)
+  const codeSentTo = ref('')
+  const enteringAfterRegister = ref(false)
   const sessionExpired = ref(false)
   const socialLoginEnabled = ref(false)
   /** 上一次开关探测是否失败（断网 / 服务未启动）；用于在设置页给出手动重试入口。 */
@@ -59,6 +75,7 @@ export function useAccount() {
   const loggedIn = computed(() => Boolean(token.value))
 
   let unlistenDeepLink: (() => void) | undefined
+  let codeTimer: ReturnType<typeof setInterval> | undefined
 
   const api = createAccountApi(
     () => ({
@@ -116,20 +133,49 @@ export function useAccount() {
     }
   }
 
+  function stopCodeCountdown() {
+    if (codeTimer !== undefined) {
+      clearInterval(codeTimer)
+      codeTimer = undefined
+    }
+    codeWait.value = 0
+  }
+
+  function startCodeCountdown(seconds = 120) {
+    stopCodeCountdown()
+    codeWait.value = seconds
+    codeTimer = setInterval(() => {
+      codeWait.value -= 1
+      if (codeWait.value <= 0) stopCodeCountdown()
+    }, 1000)
+  }
+
+  function clearAuthErrors() {
+    error.value = ''
+    fieldAccountError.value = ''
+    fieldEmailError.value = ''
+    fieldPasswordError.value = ''
+    fieldEmailCodeError.value = ''
+  }
+
   /**
-   * 探测第三方登录开关。开关在服务端参数里随时会变，打开设置页时需重探；
-   * 请求失败（断网、服务未启动）一律按关闭处理，不展示第三方入口。
+   * 探测第三方登录与客户端注册开关。开关在服务端参数里随时会变，打开设置页或切服务器时需重探；
+   * 单个请求失败一律按关闭处理。
    */
   async function probeAuthFeatures(): Promise<boolean> {
-    try {
-      socialLoginEnabled.value = await api.thirdPartyLoginEnabled()
-      socialProbeFailed.value = false
-      return true
-    } catch {
-      socialLoginEnabled.value = false
-      socialProbeFailed.value = true
-      return false
+    const [socialResult, registerResult] = await Promise.allSettled([
+      api.thirdPartyLoginEnabled(),
+      api.registerEnabled(),
+    ])
+    socialLoginEnabled.value = socialResult.status === 'fulfilled' ? socialResult.value : false
+    registerEnabled.value = registerResult.status === 'fulfilled' ? registerResult.value : false
+    const anySucceeded = socialResult.status === 'fulfilled' || registerResult.status === 'fulfilled'
+    socialProbeFailed.value = !anySucceeded
+    if (!registerEnabled.value && authMode.value === 'register') {
+      authMode.value = 'login'
+      clearAuthErrors()
     }
+    return anySucceeded
   }
 
   async function saveServer(next: ServerSettings) {
@@ -141,10 +187,52 @@ export function useAccount() {
     useOfficialServer.value = normalized.official
     customServer.value = normalized.official ? '' : normalized.server
     writeServerSettings(normalized)
+    stopCodeCountdown()
+    codeSentTo.value = ''
+    void probeAuthFeatures()
   }
 
   async function probeServerSafe(address: string) {
     await probeServer(address, { clientId })
+  }
+
+  function showRegister() {
+    if (!registerEnabled.value) return
+    if (!email.value && username.value.includes('@')) {
+      email.value = username.value.trim()
+    }
+    enteringAfterRegister.value = false
+    clearAuthErrors()
+    authMode.value = 'register'
+  }
+
+  function showLogin(prefillEmail?: string) {
+    if (prefillEmail?.trim()) {
+      username.value = prefillEmail.trim()
+    }
+    enteringAfterRegister.value = false
+    clearAuthErrors()
+    authMode.value = 'login'
+  }
+
+  async function sendRegisterCode(): Promise<boolean> {
+    fieldEmailError.value = fieldErrorText(validateEmail(email.value))
+    if (fieldEmailError.value) return false
+    error.value = ''
+    codeBusy.value = true
+    try {
+      await probeServerSafe(server.value)
+      const targetEmail = email.value.trim()
+      await api.sendRegisterCode(targetEmail)
+      codeSentTo.value = targetEmail
+      startCodeCountdown(120)
+      return true
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : '发送验证码失败'
+      return false
+    } finally {
+      codeBusy.value = false
+    }
   }
 
   async function login(): Promise<boolean> {
@@ -167,7 +255,54 @@ export function useAccount() {
     }
   }
 
+  async function register(): Promise<boolean> {
+    fieldEmailError.value = fieldErrorText(validateEmail(email.value))
+    fieldPasswordError.value = fieldErrorText(validatePassword(password.value, 'register'))
+    fieldEmailCodeError.value = fieldErrorText(validateEmailCode(emailCode.value))
+    if (fieldEmailError.value || fieldPasswordError.value || fieldEmailCodeError.value) return false
+
+    busy.value = true
+    error.value = ''
+    enteringAfterRegister.value = false
+    const accountEmail = email.value.trim()
+    const rawPassword = password.value
+    try {
+      await probeServerSafe(server.value)
+      await api.register({
+        email: accountEmail,
+        password: rawPassword,
+        emailCode: emailCode.value.trim(),
+      })
+      username.value = accountEmail
+      emailCode.value = ''
+      codeSentTo.value = ''
+      stopCodeCountdown()
+      enteringAfterRegister.value = true
+      authMode.value = 'login'
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : '注册失败'
+      busy.value = false
+      enteringAfterRegister.value = false
+      return false
+    }
+
+    try {
+      const result = await api.login(accountEmail, rawPassword)
+      await applyLoginResult(result, accountEmail)
+      await refreshProfileAndPlan()
+      return true
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : '登录失败'
+      return false
+    } finally {
+      enteringAfterRegister.value = false
+      busy.value = false
+    }
+  }
+
   async function logout() {
+    stopCodeCountdown()
+    codeSentTo.value = ''
     token.value = ''
     refreshToken.value = ''
     password.value = ''
@@ -272,7 +407,10 @@ export function useAccount() {
   }
 
   onMounted(() => { void bootstrap() })
-  onUnmounted(() => { unlistenDeepLink?.() })
+  onUnmounted(() => {
+    unlistenDeepLink?.()
+    stopCodeCountdown()
+  })
 
   return {
     dualProductLine: DUAL_PRODUCT_LINE,
@@ -280,6 +418,10 @@ export function useAccount() {
     server,
     useOfficialServer,
     customServer,
+    authMode,
+    registerEnabled,
+    email,
+    emailCode,
     username,
     password,
     token,
@@ -287,7 +429,13 @@ export function useAccount() {
     busy,
     error,
     fieldAccountError,
+    fieldEmailError,
     fieldPasswordError,
+    fieldEmailCodeError,
+    codeBusy,
+    codeWait,
+    codeSentTo,
+    enteringAfterRegister,
     sessionExpired,
     socialLoginEnabled,
     socialProbeFailed,
@@ -295,6 +443,11 @@ export function useAccount() {
     profile,
     plan,
     formatBytes,
+    clearAuthErrors,
+    showRegister,
+    showLogin,
+    sendRegisterCode,
+    register,
     login,
     logout,
     startSocialLogin,

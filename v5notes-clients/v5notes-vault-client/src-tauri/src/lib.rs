@@ -5,6 +5,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::Mutex;
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::{
+    image::Image,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+    Emitter,
+};
+#[cfg(all(
+    not(any(target_os = "android", target_os = "ios")),
+    not(target_os = "macos")
+))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::Manager;
 use tauri_plugin_fs::FsExt;
 
@@ -459,17 +471,57 @@ fn update_host_os() -> &'static str {
     }
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn show_main_window(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
+        let _ = app.show();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn hide_main_window_to_tray(window: &tauri::Window) {
+    let _ = window.hide();
+    #[cfg(target_os = "macos")]
+    let _ = window
+        .app_handle()
+        .set_activation_policy(tauri::ActivationPolicy::Accessory);
+}
+
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn show_main_window_cmd(app: tauri::AppHandle) {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    show_main_window(&app);
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = app;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let builder = tauri::Builder::default()
+        // single-instance must be registered first so a second launch exits before other plugins run.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
 
     #[cfg(any(target_os = "android", target_os = "ios"))]
     let builder = tauri::Builder::default();
 
-    builder
+    let app = builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -483,11 +535,61 @@ pub fn run() {
             app_update_download,
             app_update_install,
             app_update_close,
-            app_update_cancel
+            app_update_cancel,
+            exit_app,
+            show_main_window_cmd
         ])
         .setup(|app| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            app.manage(HeldUpdate::default());
+            {
+                let show = MenuItem::with_id(app, "show", "显示窗口", true, None::<&str>)?;
+                let quit = MenuItem::with_id(app, "quit", "退出 V5Notes Vault", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&show, &quit])?;
+
+                // macOS menu bar uses a template mono glyph; Windows/Linux need a colored icon.
+                #[cfg(target_os = "macos")]
+                let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-mono.png"))?;
+                #[cfg(not(target_os = "macos"))]
+                let tray_icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+
+                let tray = TrayIconBuilder::with_id("main-tray")
+                    .icon(tray_icon)
+                    .icon_as_template(cfg!(target_os = "macos"))
+                    .tooltip("V5Notes Vault")
+                    .menu(&menu)
+                    .show_menu_on_left_click(cfg!(target_os = "macos"))
+                    .on_menu_event(|app, event| match event.id().as_ref() {
+                        "show" => show_main_window(app),
+                        "quit" => {
+                            if app.emit_to("main", "app-exit-requested", ()).is_err() {
+                                app.exit(0);
+                            }
+                        }
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        #[cfg(not(target_os = "macos"))]
+                        match event {
+                            TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            }
+                            | TrayIconEvent::DoubleClick {
+                                button: MouseButton::Left,
+                                ..
+                            } => {
+                                show_main_window(tray.app_handle());
+                            }
+                            _ => {}
+                        }
+                        #[cfg(target_os = "macos")]
+                        let _ = (tray, event);
+                    })
+                    .build(app)?;
+                app.manage(tray);
+                app.manage(HeldUpdate::default());
+            }
             // Linux / Windows debug builds can register the scheme at runtime.
             // macOS registers via the packaged Info.plist after install/bundle.
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
@@ -498,8 +600,28 @@ pub fn run() {
             let _ = app;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .on_window_event(|window, event| {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    hide_main_window_to_tray(window);
+                }
+            }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let _ = (window, event);
+        })
+        .build(tauri::generate_context!())
         .expect("failed to start V5Notes Vault");
+
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            show_main_window(app_handle);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }
 
 #[cfg(test)]

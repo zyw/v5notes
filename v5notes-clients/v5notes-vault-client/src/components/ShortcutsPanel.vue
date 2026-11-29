@@ -8,6 +8,7 @@ import {
   eventToChord,
   findShortcutConflict,
   formatShortcutParts,
+  formatVaultSlotRangeParts,
   getFormattedShortcutParts,
   getShortcutChord,
   isShortcutCustomized,
@@ -20,6 +21,7 @@ import {
 } from '../models/shortcuts'
 
 const platform = detectShortcutPlatform()
+const vaultSlotRangeParts = formatVaultSlotRangeParts(platform)
 
 const groups = computed(() =>
   SHORTCUT_GROUP_ORDER.map(groupId => ({
@@ -248,6 +250,23 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </li>
+        <li
+          v-if="group.id === 'vault'"
+          class="shortcut-row"
+        >
+          <div class="shortcut-main">
+            <div class="shortcut-title">
+              <strong>切换第 1–9 个库</strong>
+            </div>
+          </div>
+          <div class="shortcut-controls">
+            <span class="kbd-static" :aria-label="vaultSlotRangeParts.join(' ')">
+              <span class="kbd-caps">
+                <kbd v-for="(part, idx) in vaultSlotRangeParts" :key="idx">{{ part }}</kbd>
+              </span>
+            </span>
+          </div>
+        </li>
       </ul>
     </div>
   </div>
@@ -464,6 +483,15 @@ onBeforeUnmount(() => {
   border-color: var(--accent);
   background: var(--panel);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.kbd-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 80px;
+  height: 28px;
+  padding: 0 8px;
 }
 
 .kbd-caps {

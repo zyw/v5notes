@@ -3,12 +3,14 @@ import { detectShortcutPlatform, type ShortcutPlatform } from './platform'
 
 export type { ShortcutPlatform }
 
-export type ShortcutGroupId = 'app' | 'file' | 'mode' | 'view'
+export type ShortcutGroupId = 'app' | 'vault' | 'file' | 'mode' | 'view'
 
 export type ShortcutActionId =
   | 'palette.open'
   | 'app.settings'
   | 'app.sync'
+  | 'vault.quickSwitch'
+  | 'vault.hub'
   | 'file.save'
   | 'file.new'
   | 'file.newChooser'
@@ -43,10 +45,11 @@ export interface ShortcutPrefs {
 
 export const SHORTCUTS_STORAGE_KEY = 'v5notes.vault.shortcuts.v1'
 
-export const SHORTCUT_GROUP_ORDER: readonly ShortcutGroupId[] = ['app', 'file', 'mode', 'view']
+export const SHORTCUT_GROUP_ORDER: readonly ShortcutGroupId[] = ['app', 'vault', 'file', 'mode', 'view']
 
 export const SHORTCUT_GROUP_LABELS: Record<ShortcutGroupId, string> = {
   app: '全局',
+  vault: '库',
   file: '文件',
   mode: '模式',
   view: '视图与排版',
@@ -56,6 +59,8 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: 'palette.open', group: 'app', label: '命令面板', defaultChord: 'Mod+K' },
   { id: 'app.settings', group: 'app', label: '打开设置', defaultChord: 'Mod+,' },
   { id: 'app.sync', group: 'app', label: '立即同步', defaultChord: 'Mod+Shift+S' },
+  { id: 'vault.quickSwitch', group: 'vault', label: '快速切换库', defaultChord: 'Mod+Shift+K' },
+  { id: 'vault.hub', group: 'vault', label: '全部库总览', defaultChord: 'Mod+Alt+0' },
   { id: 'file.save', group: 'file', label: '保存笔记', defaultChord: 'Mod+S' },
   { id: 'file.new', group: 'file', label: '新建笔记', defaultChord: 'Mod+N' },
   { id: 'file.newChooser', group: 'file', label: '选择类型新建', defaultChord: 'Mod+Shift+N' },
@@ -523,4 +528,37 @@ export function isShortcutCustomized(id: ShortcutActionId): boolean {
 
 export function hasAnyCustomShortcut(): boolean {
   return Object.keys(shortcutOverrides.value).length > 0
+}
+
+export const VAULT_SLOT_CHORD_PREFIX = 'Mod+Alt+'
+
+/** Format a vault rail slot (1–9) shortcut label for the active platform. */
+export function formatVaultSlotShortcut(
+  slot: number,
+  platform: ShortcutPlatform = detectShortcutPlatform(),
+): string {
+  if (!Number.isInteger(slot) || slot < 1 || slot > 9) return ''
+  return formatShortcut(`${VAULT_SLOT_CHORD_PREFIX}${slot}`, platform)
+}
+
+/** Keycap parts representing the fixed 1–9 vault slot switcher range. */
+export function formatVaultSlotRangeParts(
+  platform: ShortcutPlatform = detectShortcutPlatform(),
+): string[] {
+  return platform === 'mac' ? ['⌘', '⌥', '1–9'] : ['Ctrl', 'Alt', '1–9']
+}
+
+/** Match a KeyboardEvent against the fixed 1–9 vault slot shortcut, returning 1–9 or null. */
+export function matchVaultSlotShortcut(
+  event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing'>,
+  platform: ShortcutPlatform = detectShortcutPlatform(),
+): number | null {
+  const key = normalizeEventKey(event)
+  if (!key || !/^[1-9]$/.test(key)) return null
+  return matchesShortcut(event, `${VAULT_SLOT_CHORD_PREFIX}${key}`, platform) ? Number(key) : null
+}
+
+/** True when any customizable shortcut action currently resolves to the given canonical chord. */
+export function isChordBoundToAction(chord: string): boolean {
+  return SHORTCUT_DEFINITIONS.some(def => getShortcutChord(def.id) === chord)
 }

@@ -128,6 +128,16 @@ export function createAccountApi(
     },
     thirdPartyLoginEnabled: async () => Boolean(await call<boolean>('/auth/client/third-party-login-enabled', {}, false)),
     registerEnabled: async () => Boolean(await call<boolean>('/auth/client/register-enabled', {}, false)),
+    sendRegisterCode: (email: string) =>
+      call<void>(`/resource/email/code?${new URLSearchParams({ email, scene: 'register' })}`, {}, false),
+    register: (body: { password: string; email: string; emailCode: string }) => {
+      const encrypted = encryptLogin(JSON.stringify(body), publicKey())
+      return call<void>(
+        '/auth/client/register',
+        { method: 'POST', body: encrypted.body, headers: { 'encrypt-key': encrypted.key } },
+        false,
+      )
+    },
     /**
      * 套餐形态 B：一账号双配额字段。
      * Cloud → `/client/account/quota`；Vault sync → `/vault/v1/quota`（超额仍允许 pull）。

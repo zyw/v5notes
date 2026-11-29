@@ -167,9 +167,10 @@ function clampSidebarWidth(width: number): number {
 }
 
 function readSidebarWidth(): number {
-  const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY))
-  if (!Number.isFinite(raw)) return 286
-  return clampSidebarWidth(raw)
+  const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY)
+  if (!raw) return 286
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? clampSidebarWidth(parsed) : 286
 }
 
 function persistSidebarWidth(): void {
@@ -179,9 +180,11 @@ function persistSidebarWidth(): void {
 function resizeSidebarStart(event: PointerEvent): void {
   if (window.innerWidth <= 800) return
   resizingSidebar.value = true
+  const startX = event.clientX
+  const startWidth = sidebarWidth.value
   const move = (moveEvent: PointerEvent) => {
     if (!resizingSidebar.value) return
-    sidebarWidth.value = clampSidebarWidth(moveEvent.clientX)
+    sidebarWidth.value = clampSidebarWidth(startWidth + (moveEvent.clientX - startX))
   }
   const stop = () => {
     resizingSidebar.value = false

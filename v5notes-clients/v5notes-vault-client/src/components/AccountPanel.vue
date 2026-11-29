@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AccountState } from '../account'
+import {
+  evaluatePasswordRules,
+  fieldErrorText,
+  validateEmail,
+  validateEmailCode,
+  validateLoginAccount,
+  validatePassword,
+} from '../account/authValidation'
 import { DEFAULT_CLIENT_ID } from '../account/constants'
 import {
   bootstrapModeLabel,
-  cloudQuotaHelp,
   createSyncEngine,
   describeDeviceLabel,
   replicaLimitMessage,
-  formatVaultQuotaLine,
   kickBlockedLabel,
   kickBlockedReason,
   formatHashReport,
   localDeviceNames,
-  vaultSyncQuotaHelp,
   type SyncCoordinatorHandles,
   type SyncEngine,
   type SyncEngineStatus,
@@ -48,6 +53,7 @@ const serverBusy = ref(false)
 const serverError = ref('')
 const showPassword = ref(false)
 const logoutConfirmOpen = ref(false)
+const codeInputRef = ref<HTMLInputElement | null>(null)
 const syncBusyLocal = ref(false)
 const syncMessageLocal = ref('')
 const syncStatusLocal = ref<SyncEngineStatus | null>(null)
@@ -80,15 +86,149 @@ function activeEngine(): SyncEngine | null {
 
 const canSync = computed(() => Boolean(props.account.loggedIn.value && props.vault?.rootPath))
 const vaultSync = computed(() => props.account.plan.value?.vaultSync)
-const vaultQuotaLine = computed(() => {
-  const q = vaultSync.value
-  if (!q?.available) return null
-  return formatVaultQuotaLine(q)
+const cloudQuota = computed(() => props.account.plan.value?.cloud ?? null)
+
+const isRegister = computed(() => Boolean(props.account.registerEnabled.value && props.account.authMode.value === 'register'))
+const passwordRules = computed(() => evaluatePasswordRules(props.account.password.value))
+const emailOccupiedError = computed(() => isRegister.value && /邮箱已注册|已存在|already/i.test(props.account.error.value))
+
+const displayName = computed(() => (
+  props.account.profile.value?.nickName
+  || props.account.profile.value?.userName
+  || props.account.username.value
+  || '已登录'
+))
+
+const subIdentity = computed(() => {
+  const email = props.account.profile.value?.email?.trim()
+  if (email) return email
+  const userName = props.account.profile.value?.userName?.trim() || props.account.username.value.trim()
+  return userName && userName !== displayName.value ? userName : ''
 })
 
-async function onLogin() {
+const avatarInitial = computed(() => displayName.value.slice(0, 1).toUpperCase())
+
+function usagePercent(used: number, total: number): number {
+  if (total <= 0 || used <= 0) return 0
+  return Math.min(100, Math.round((used / total) * 100))
+}
+
+const vaultPercent = computed(() => {
+  const q = vaultSync.value
+  if (!q?.available) return 0
+  return usagePercent(q.usedBytes, q.quotaBytes)
+})
+
+const vaultBarWidth = computed(() => {
+  const q = vaultSync.value
+  if (!q?.available || q.usedBytes <= 0) return '0%'
+  return `${Math.max(vaultPercent.value, 3)}%`
+})
+
+const vaultReplicaOver = computed(() => {
+  const q = vaultSync.value
+  return Boolean(q?.available && q.replicaLimit > 0 && q.replicaUsed > q.replicaLimit)
+})
+
+const cloudPercent = computed(() => {
+  const c = cloudQuota.value
+  if (!c) return 0
+  return usagePercent(c.usedBytes, c.quotaBytes)
+})
+
+const cloudBarWidth = computed(() => {
+  const c = cloudQuota.value
+  if (!c || c.usedBytes <= 0) return '0%'
+  return `${Math.max(cloudPercent.value, 3)}%`
+})
+
+const codeButtonLabel = computed(() => {
+  if (props.account.codeBusy.value) return '发送中…'
+  if (props.account.codeWait.value > 0) return `${props.account.codeWait.value}s`
+  return '发送验证码'
+})
+
+const submitButtonLabel = computed(() => {
+  if (props.account.enteringAfterRegister.value) return '正在登录…'
+  if (props.account.busy.value) return isRegister.value ? '注册中…' : '登录中…'
+  return isRegister.value ? '注册并登录' : '登录'
+})
+
+async function onSubmitAuth() {
+  if (isRegister.value) {
+    await props.account.register()
+    return
+  }
   await props.account.login()
 }
+
+async function onSendCode() {
+  await props.account.sendRegisterCode()
+}
+
+function onEmailInput(event: Event) {
+  props.account.email.value = (event.target as HTMLInputElement).value.trim()
+  props.account.fieldEmailError.value = ''
+}
+
+function validateEmailBlur() {
+  if (isRegister.value) {
+    props.account.fieldEmailError.value = fieldErrorText(validateEmail(props.account.email.value))
+  }
+}
+
+function onAccountInput(event: Event) {
+  props.account.username.value = (event.target as HTMLInputElement).value.trim()
+  props.account.fieldAccountError.value = ''
+}
+
+function validateAccountBlur() {
+  if (!isRegister.value) {
+    props.account.fieldAccountError.value = fieldErrorText(validateLoginAccount(props.account.username.value))
+  }
+}
+
+function onPasswordInput(event: Event) {
+  props.account.password.value = (event.target as HTMLInputElement).value
+  props.account.fieldPasswordError.value = ''
+}
+
+function validatePasswordBlur() {
+  props.account.fieldPasswordError.value = fieldErrorText(
+    validatePassword(props.account.password.value, isRegister.value ? 'register' : 'login'),
+  )
+}
+
+function onEmailCodeInput(event: Event) {
+  const target = event.target as HTMLInputElement
+  const cleaned = target.value.replace(/\D/g, '').slice(0, 6)
+  target.value = cleaned
+  props.account.emailCode.value = cleaned
+  props.account.fieldEmailCodeError.value = ''
+}
+
+function validateEmailCodeBlur() {
+  if (isRegister.value) {
+    props.account.fieldEmailCodeError.value = fieldErrorText(validateEmailCode(props.account.emailCode.value))
+  }
+}
+
+watch(
+  () => props.account.codeWait.value,
+  async (next, prev) => {
+    if (prev === 0 && next > 0) {
+      await nextTick()
+      codeInputRef.value?.focus()
+    }
+  },
+)
+
+watch(
+  () => props.account.authMode.value,
+  () => {
+    showPassword.value = false
+  },
+)
 
 async function onLogout() {
   fallbackEngine?.stopBackgroundSync()
@@ -437,8 +577,8 @@ onBeforeUnmount(() => {
           type="button"
           class="ghost server-retry-btn"
           :disabled="serverBusy"
-          :aria-label="'重新检测第三方登录'"
-          title="重新检测第三方登录"
+          aria-label="重新检测服务器功能"
+          title="重新检测服务器功能"
           @click="retrySocialProbe"
         >
           <span class="btn-ico" aria-hidden="true">
@@ -451,37 +591,96 @@ onBeforeUnmount(() => {
 
     <div v-if="account.loggedIn.value" class="account-card">
       <template v-if="props.mode === 'account'">
-      <div class="account-identity">
-        <strong>{{ account.profile.value?.nickName || account.profile.value?.userName || account.username.value || '已登录' }}</strong>
-        <span v-if="account.profile.value?.email">{{ account.profile.value.email }}</span>
-        <span v-else-if="account.username.value">{{ account.username.value }}</span>
-      </div>
+        <div class="account-identity">
+          <div class="account-identity-left">
+            <div class="account-avatar" aria-hidden="true">
+              <img v-if="account.profile.value?.avatar" :src="account.profile.value.avatar" alt="">
+              <span v-else>{{ avatarInitial }}</span>
+            </div>
+            <div class="account-identity-main">
+              <strong>{{ displayName }}</strong>
+              <span v-if="subIdentity" class="account-identity-sub">{{ subIdentity }}</span>
+            </div>
+          </div>
+          <button type="button" class="logout-ghost-btn" @click="logoutConfirmOpen = true">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 3.2H4.2A1.4 1.4 0 0 0 2.8 4.6v6.8a1.4 1.4 0 0 0 1.4 1.4h2M9.6 10.6 12.4 8 9.6 5.4M12.2 8H6.2"/></svg>
+            退出登录
+          </button>
+        </div>
 
-      <div class="plan-stub" aria-labelledby="plan-title">
-        <h3 id="plan-title">套餐（形态 B · 一账号双配额）</h3>
-        <p class="settings-help tight">Cloud 与 Vault 是两桶额度，互不混用。</p>
-        <dl class="plan-grid">
-          <div>
-            <dt>Cloud 笔记额度</dt>
-            <dd v-if="account.plan.value?.cloud">
-              {{ account.formatBytes(account.plan.value.cloud.usedBytes) }}
-              /
-              {{ account.formatBytes(account.plan.value.cloud.quotaBytes) }}
-              <span v-if="account.plan.value.cloud.expired" class="warn">已过期</span>
-            </dd>
-            <dd v-else class="muted">暂无数据</dd>
-            <p class="settings-help tight muted">{{ cloudQuotaHelp() }}</p>
-          </div>
-          <div>
-            <dt>Vault 同步额度</dt>
-            <dd v-if="vaultSync?.available">
-              {{ vaultQuotaLine }}
-            </dd>
-            <dd v-else class="muted">尚未获取 <code>/vault/v1/quota</code>；本地编辑不受限</dd>
-            <p class="settings-help tight muted">{{ vaultSyncQuotaHelp() }}</p>
-          </div>
-        </dl>
-      </div>
+        <div class="quota-grid">
+          <section class="quota-card" aria-label="Vault 同步额度">
+            <div class="quota-head">
+              <span class="quota-label">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 0 1 8.2-3.4M12.8 8a4.8 4.8 0 0 1-8.2 3.4"/><path d="M11.2 2.8v2.6H8.6M4.8 13.2v-2.6h2.6"/></svg>
+                Vault 同步
+              </span>
+              <span v-if="vaultSync?.available" class="quota-reading">
+                {{ account.formatBytes(vaultSync.usedBytes) }}
+                <span class="quota-reading-total"> / {{ account.formatBytes(vaultSync.quotaBytes) }}</span>
+              </span>
+              <span v-else class="quota-reading-total">暂未获取</span>
+            </div>
+            <div
+              class="quota-track"
+              role="progressbar"
+              aria-label="Vault 同步用量"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="vaultPercent"
+            >
+              <div
+                class="quota-fill"
+                :class="{ warn: Boolean(vaultSync?.overQuota) || vaultPercent >= 95 }"
+                :style="{ width: vaultBarWidth }"
+              ></div>
+            </div>
+            <div class="quota-chips">
+              <template v-if="vaultSync?.available">
+                <span class="quota-chip" :class="{ warn: vaultReplicaOver }">
+                  副本 {{ vaultSync.replicaUsed }} / {{ vaultSync.replicaLimit }}
+                </span>
+                <span v-if="vaultSync.maxFileBytes" class="quota-chip">
+                  单文件 ≤ {{ account.formatBytes(vaultSync.maxFileBytes) }}
+                </span>
+              </template>
+              <span v-else class="quota-chip">本地编辑不受限</span>
+            </div>
+          </section>
+
+          <section class="quota-card" aria-label="Cloud 笔记额度">
+            <div class="quota-head">
+              <span class="quota-label">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 10.8a2.5 2.5 0 0 1 .4-4.9A3.5 3.5 0 0 1 10 4.4a2.8 2.8 0 0 1 2.7 2.7 2.2 2.2 0 0 1 .1 4.4H3.8z"/></svg>
+                Cloud 笔记
+              </span>
+              <span v-if="cloudQuota" class="quota-reading">
+                {{ account.formatBytes(cloudQuota.usedBytes) }}
+                <span class="quota-reading-total"> / {{ account.formatBytes(cloudQuota.quotaBytes) }}</span>
+              </span>
+              <span v-else class="quota-reading-total">暂无数据</span>
+            </div>
+            <div
+              class="quota-track"
+              role="progressbar"
+              aria-label="Cloud 笔记用量"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="cloudPercent"
+            >
+              <div
+                class="quota-fill"
+                :class="{ warn: Boolean(cloudQuota?.expired) || cloudPercent >= 95 }"
+                :style="{ width: cloudBarWidth }"
+              ></div>
+            </div>
+            <div class="quota-chips">
+              <span v-if="cloudQuota" class="quota-chip">已用 {{ cloudPercent }}%</span>
+              <span v-if="cloudQuota?.expired" class="quota-chip warn">已过期</span>
+              <span v-if="!cloudQuota" class="quota-chip">未连接云端配额</span>
+            </div>
+          </section>
+        </div>
       </template>
 
       <div v-if="props.mode === 'sync'" class="sync-guide">
@@ -609,90 +808,204 @@ onBeforeUnmount(() => {
         </details>
       </div>
 
-      <button v-if="props.mode === 'account'" type="button" class="danger" @click="logoutConfirmOpen = true">退出登录</button>
     </div>
 
-    <form v-else-if="props.mode === 'account'" class="login-form" :aria-label="props.subject + '登录'" @submit.prevent="onLogin">
-
-      <label>
-        <span>账号</span>
-        <input
-          v-model="account.username.value"
-          type="text"
-          autocomplete="username"
-          placeholder="用户名或邮箱"
-          :disabled="account.busy.value"
-        >
-        <span v-if="account.fieldAccountError.value" class="inline-error">{{ account.fieldAccountError.value }}</span>
-      </label>
-
-      <label>
-        <span>密码</span>
-        <div class="password-field">
-          <input
-            v-model="account.password.value"
-            :type="showPassword ? 'text' : 'password'"
-            autocomplete="current-password"
-            placeholder="不会被保存到本地"
-            :disabled="account.busy.value"
-          >
+    <div v-else-if="props.mode === 'account'" class="auth-panel">
+      <div v-if="account.registerEnabled.value" class="auth-mode-bar">
+        <div class="auth-tabs" role="tablist" aria-label="认证方式">
           <button
             type="button"
-            class="password-toggle"
-            :aria-label="showPassword ? '隐藏密码' : '显示密码'"
-            :aria-pressed="showPassword"
-            @click="showPassword = !showPassword"
+            class="auth-tab"
+            role="tab"
+            :aria-selected="!isRegister"
+            :disabled="account.busy.value"
+            @click="account.showLogin()"
           >
-            <svg v-if="!showPassword" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/>
-              <circle cx="8" cy="8" r="1.8"/>
-            </svg>
-            <svg v-else viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/>
-              <circle cx="8" cy="8" r="1.8"/>
-              <path d="M3.2 12.8 12.8 3.2"/>
-            </svg>
+            登录
+          </button>
+          <button
+            type="button"
+            class="auth-tab"
+            role="tab"
+            :aria-selected="isRegister"
+            :disabled="account.busy.value"
+            @click="account.showRegister()"
+          >
+            注册
           </button>
         </div>
-        <span v-if="account.fieldPasswordError.value" class="inline-error">{{ account.fieldPasswordError.value }}</span>
-      </label>
-
-      <p v-if="account.error.value" class="inline-error" role="alert">{{ account.error.value }}</p>
-
-      <div class="login-actions">
-        <button type="submit" class="primary login-primary" :disabled="account.busy.value">
-          <span class="btn-ico" aria-hidden="true">
-            <svg viewBox="0 0 16 16"><path d="M7.2 3.2H4.4A1.6 1.6 0 0 0 2.8 4.8v6.4A1.6 1.6 0 0 0 4.4 12.8h2.8M7 8h6.2M10.8 5.6 13.2 8l-2.4 2.4"/></svg>
-          </span>
-          {{ account.busy.value ? '登录中…' : '登录' }}
-        </button>
-        <template v-if="account.socialLoginEnabled.value">
-          <span class="auth-sep" role="separator" aria-label="或使用第三方登录"><span>或</span></span>
-          <div class="social-row" role="group" aria-label="第三方登录">
-            <button
-              v-for="provider in account.socialProviders"
-              :key="provider.source"
-              type="button"
-              class="ghost social-btn"
-              :class="`social-${provider.tone}`"
-              :disabled="account.busy.value"
-              @click="account.startSocialLogin(provider.source)"
-            >
-              <span class="btn-ico social-ico" aria-hidden="true">
-                <svg v-if="provider.source === 'gitee'" viewBox="0 0 1024 1024">
-                  <path fill="currentColor" d="M512 1024C230.4 1024 0 793.6 0 512S230.4 0 512 0s512 230.4 512 512-230.4 512-512 512zm259.2-569.6H480c-12.8 0-25.6 12.8-25.6 25.6v64c0 12.8 12.8 25.6 25.6 25.6h176c12.8 0 25.6 12.8 25.6 25.6v12.8c0 41.6-35.2 76.8-76.8 76.8h-240c-12.8 0-25.6-12.8-25.6-25.6V416c0-41.6 35.2-76.8 76.8-76.8h355.2c12.8 0 25.6-12.8 25.6-25.6v-64c0-12.8-12.8-25.6-25.6-25.6H441.6C355.2 224 288 291.2 288 377.6v355.2c0 12.8 12.8 25.6 25.6 25.6h371.2c70.4 0 128-57.6 128-128V480c0-12.8-12.8-25.6-25.6-25.6z"/>
-                </svg>
-                <svg v-else viewBox="0 0 16 16">
-                  <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.58c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
-                </svg>
-              </span>
-              {{ provider.label }}
-            </button>
-          </div>
-        </template>
       </div>
 
-    </form>
+      <form
+        class="login-form"
+        :aria-label="props.subject + (isRegister ? '注册' : '登录')"
+        novalidate
+        @submit.prevent="onSubmitAuth"
+      >
+        <label v-if="!isRegister">
+          <span>账号</span>
+          <input
+            :value="account.username.value"
+            type="text"
+            autocomplete="username"
+            placeholder="用户名或邮箱"
+            :aria-invalid="Boolean(account.fieldAccountError.value) || undefined"
+            :disabled="account.busy.value"
+            @input="onAccountInput"
+            @blur="validateAccountBlur"
+          >
+          <span v-if="account.fieldAccountError.value" class="inline-error">{{ account.fieldAccountError.value }}</span>
+        </label>
+
+        <label v-else>
+          <span>邮箱</span>
+          <input
+            :value="account.email.value"
+            type="email"
+            autocomplete="email"
+            placeholder="name@example.com"
+            :aria-invalid="Boolean(account.fieldEmailError.value) || undefined"
+            :disabled="account.busy.value"
+            @input="onEmailInput"
+            @blur="validateEmailBlur"
+          >
+          <span v-if="account.fieldEmailError.value" class="inline-error">{{ account.fieldEmailError.value }}</span>
+        </label>
+
+        <label>
+          <span>密码</span>
+          <div class="password-field">
+            <input
+              :value="account.password.value"
+              :type="showPassword ? 'text' : 'password'"
+              :autocomplete="isRegister ? 'new-password' : 'current-password'"
+              :placeholder="isRegister ? '8–30 位，含大小写、数字与 #$*@&' : '不会被保存到本地'"
+              :aria-invalid="Boolean(account.fieldPasswordError.value) || undefined"
+              :disabled="account.busy.value"
+              @input="onPasswordInput"
+              @blur="validatePasswordBlur"
+            >
+            <button
+              type="button"
+              class="password-toggle"
+              :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+              :aria-pressed="showPassword"
+              @click="showPassword = !showPassword"
+            >
+              <svg v-if="!showPassword" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/>
+                <circle cx="8" cy="8" r="1.8"/>
+              </svg>
+              <svg v-else viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/>
+                <circle cx="8" cy="8" r="1.8"/>
+                <path d="M3.2 12.8 12.8 3.2"/>
+              </svg>
+            </button>
+          </div>
+          <div v-if="isRegister" class="pw-rules" aria-label="密码要求">
+            <span class="pw-pill" :class="{ met: passwordRules.length }">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+              8–30 位
+            </span>
+            <span class="pw-pill" :class="{ met: passwordRules.case }">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+              大小写
+            </span>
+            <span class="pw-pill" :class="{ met: passwordRules.digit }">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+              数字
+            </span>
+            <span class="pw-pill" :class="{ met: passwordRules.special, invalid: passwordRules.hasIllegal }">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+              #$*@&
+            </span>
+          </div>
+          <span v-if="account.fieldPasswordError.value" class="inline-error">{{ account.fieldPasswordError.value }}</span>
+        </label>
+
+        <div v-if="isRegister" class="span-all code-block">
+          <div class="code-row">
+            <label>
+              <span>邮箱验证码</span>
+              <input
+                ref="codeInputRef"
+                :value="account.emailCode.value"
+                class="code-input"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+                placeholder="6 位数字"
+                :aria-invalid="Boolean(account.fieldEmailCodeError.value) || undefined"
+                :disabled="account.busy.value"
+                @input="onEmailCodeInput"
+                @blur="validateEmailCodeBlur"
+              >
+              <span v-if="account.fieldEmailCodeError.value" class="inline-error">{{ account.fieldEmailCodeError.value }}</span>
+            </label>
+            <button
+              type="button"
+              class="ghost code-send-btn"
+              :class="{ 'is-waiting': account.codeWait.value > 0 }"
+              :disabled="account.codeBusy.value || account.codeWait.value > 0 || account.busy.value"
+              @click="onSendCode"
+            >
+              {{ codeButtonLabel }}
+            </button>
+          </div>
+          <p v-if="account.codeSentTo.value && !account.error.value" class="inline-status" role="status">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.4 8.4 3 3 6.2-6.6"/></svg>
+            <span>验证码已发送至 {{ account.codeSentTo.value }}</span>
+          </p>
+        </div>
+
+        <div v-if="account.error.value" class="error-banner span-all" role="alert">
+          <span>{{ account.error.value }}</span>
+          <button
+            v-if="emailOccupiedError"
+            type="button"
+            class="error-inline-cta"
+            @click="account.showLogin(account.email.value)"
+          >
+            用此邮箱登录
+          </button>
+        </div>
+
+        <div class="login-actions span-all">
+          <button type="submit" class="primary login-primary" :disabled="account.busy.value">
+            <span class="btn-ico" aria-hidden="true">
+              <svg viewBox="0 0 16 16"><path d="M7.2 3.2H4.4A1.6 1.6 0 0 0 2.8 4.8v6.4A1.6 1.6 0 0 0 4.4 12.8h2.8M7 8h6.2M10.8 5.6 13.2 8l-2.4 2.4"/></svg>
+            </span>
+            {{ submitButtonLabel }}
+          </button>
+          <template v-if="!isRegister && account.socialLoginEnabled.value">
+            <span class="auth-sep" role="separator" aria-label="或使用第三方登录"><span>或</span></span>
+            <div class="social-row" role="group" aria-label="第三方登录">
+              <button
+                v-for="provider in account.socialProviders"
+                :key="provider.source"
+                type="button"
+                class="ghost social-btn"
+                :class="`social-${provider.tone}`"
+                :disabled="account.busy.value"
+                @click="account.startSocialLogin(provider.source)"
+              >
+                <span class="btn-ico social-ico" aria-hidden="true">
+                  <svg v-if="provider.source === 'gitee'" viewBox="0 0 1024 1024">
+                    <path fill="currentColor" d="M512 1024C230.4 1024 0 793.6 0 512S230.4 0 512 0s512 230.4 512 512-230.4 512-512 512zm259.2-569.6H480c-12.8 0-25.6 12.8-25.6 25.6v64c0 12.8 12.8 25.6 25.6 25.6h176c12.8 0 25.6 12.8 25.6 25.6v12.8c0 41.6-35.2 76.8-76.8 76.8h-240c-12.8 0-25.6-12.8-25.6-25.6V416c0-41.6 35.2-76.8 76.8-76.8h355.2c12.8 0 25.6-12.8 25.6-25.6v-64c0-12.8-12.8-25.6-25.6-25.6H441.6C355.2 224 288 291.2 288 377.6v355.2c0 12.8 12.8 25.6 25.6 25.6h371.2c70.4 0 128-57.6 128-128V480c0-12.8-12.8-25.6-25.6-25.6z"/>
+                  </svg>
+                  <svg v-else viewBox="0 0 16 16">
+                    <path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.58c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+                  </svg>
+                </span>
+                {{ provider.label }}
+              </button>
+            </div>
+          </template>
+        </div>
+      </form>
+    </div>
     <p v-else class="settings-help tight muted">登录后可绑定当前本地库并增量同步。</p>
 
     <ConfirmDialog

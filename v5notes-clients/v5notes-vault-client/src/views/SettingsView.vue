@@ -2520,6 +2520,7 @@ a.side-nav-item:visited { color: var(--muted); }
   .vault-tabs { width: 100%; overflow-x: auto; }
   .vault-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-workspace :deep(.account-panel .login-form) { grid-template-columns: 1fr; }
+  .settings-workspace :deep(.account-panel .quota-grid) { grid-template-columns: 1fr; }
 }
 /* 库列表在切换中：当前行压暗等待，避免连点 */
 .side-vault.switching { opacity: 0.6; cursor: progress; }
@@ -2780,14 +2781,24 @@ button.status-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--a
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px 14px;
+  align-items: start;
 }
 .settings-workspace :deep(.account-panel .login-form > .settings-help),
 .settings-workspace :deep(.account-panel .login-form > .inline-error),
+.settings-workspace :deep(.account-panel .login-form > .span-all),
 .settings-workspace :deep(.account-panel .login-form > .login-actions),
 .settings-workspace :deep(.account-panel .login-form > .social-block),
 .settings-workspace :deep(.account-panel .login-form > .social-row),
 .settings-workspace :deep(.account-panel .login-form > .sync-guide) {
   grid-column: 1 / -1;
+}
+.settings-workspace :deep(.account-panel .code-send-btn) {
+  min-height: 34px;
+  height: 34px;
+  margin-top: 21px;
+  padding: 0 12px;
+  border-radius: 5px;
+  font-size: 11px;
 }
 .settings-workspace :deep(.account-panel .password-field input) {
   padding-right: 38px;

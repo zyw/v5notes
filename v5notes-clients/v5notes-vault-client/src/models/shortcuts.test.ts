@@ -2,15 +2,20 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { detectShortcutPlatform, modShortcut } from './platform'
 import {
+  SHORTCUT_DEFINITIONS,
   SHORTCUTS_STORAGE_KEY,
   eventToChord,
   findShortcutConflict,
   formatShortcut,
   formatShortcutParts,
+  formatVaultSlotRangeParts,
+  formatVaultSlotShortcut,
   getFormattedShortcut,
   getShortcutChord,
   hasAnyCustomShortcut,
+  isChordBoundToAction,
   isShortcutCustomized,
+  matchVaultSlotShortcut,
   matchesShortcut,
   parseChord,
   reloadShortcutsFromStorage,
@@ -225,5 +230,78 @@ describe('shortcut store & persistence', () => {
     expect(getShortcutChord('palette.open')).toBe('Mod+K')
     expect(getShortcutChord('file.save')).toBe('Mod+S')
     expect(getShortcutChord('view.find')).toBe('Mod+G')
+  })
+})
+
+describe('vault shortcuts & cross-platform behavior', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    reloadShortcutsFromStorage()
+  })
+
+  it('has unique default chords across all SHORTCUT_DEFINITIONS', () => {
+    const chords = SHORTCUT_DEFINITIONS.map(def => def.defaultChord)
+    expect(new Set(chords).size).toBe(chords.length)
+  })
+
+  it('formats, overrides, and matches vault.quickSwitch and vault.hub on macOS and Windows', () => {
+    expect(getFormattedShortcut('vault.quickSwitch', 'mac')).toBe('⌘⇧K')
+    expect(getFormattedShortcut('vault.quickSwitch', 'win')).toBe('Ctrl+Shift+K')
+    expect(getFormattedShortcut('vault.hub', 'mac')).toBe('⌘⌥0')
+    expect(getFormattedShortcut('vault.hub', 'win')).toBe('Ctrl+Alt+0')
+
+    const macQuick = keyEvent({ key: 'k', code: 'KeyK', metaKey: true, shiftKey: true })
+    const winQuick = keyEvent({ key: 'k', code: 'KeyK', ctrlKey: true, shiftKey: true })
+    expect(matchesShortcut(macQuick, getShortcutChord('vault.quickSwitch'), 'mac')).toBe(true)
+    expect(matchesShortcut(winQuick, getShortcutChord('vault.quickSwitch'), 'win')).toBe(true)
+
+    const macHub = keyEvent({ key: 'º', code: 'Digit0', metaKey: true, altKey: true })
+    const winHub = keyEvent({ key: '0', code: 'Digit0', ctrlKey: true, altKey: true })
+    expect(matchesShortcut(macHub, getShortcutChord('vault.hub'), 'mac')).toBe(true)
+    expect(matchesShortcut(winHub, getShortcutChord('vault.hub'), 'win')).toBe(true)
+
+    setShortcutChord('vault.quickSwitch', 'Mod+Alt+K')
+    expect(getFormattedShortcut('vault.quickSwitch', 'mac')).toBe('⌘⌥K')
+    expect(getFormattedShortcut('vault.quickSwitch', 'win')).toBe('Ctrl+Alt+K')
+    expect(isChordBoundToAction('Mod+Alt+K')).toBe(true)
+    expect(isChordBoundToAction('Mod+Alt+1')).toBe(false)
+  })
+
+  it('formats and matches 1–9 vault slot shortcuts without conflicting with Mod+2', () => {
+    expect(formatVaultSlotShortcut(1, 'mac')).toBe('⌘⌥1')
+    expect(formatVaultSlotShortcut(9, 'win')).toBe('Ctrl+Alt+9')
+    expect(formatVaultSlotShortcut(0, 'mac')).toBe('')
+    expect(formatVaultSlotShortcut(10, 'win')).toBe('')
+
+    expect(formatVaultSlotRangeParts('mac')).toEqual(['⌘', '⌥', '1–9'])
+    expect(formatVaultSlotRangeParts('win')).toEqual(['Ctrl', 'Alt', '1–9'])
+
+    const macSlot1 = keyEvent({ key: '¡', code: 'Digit1', metaKey: true, altKey: true })
+    expect(matchVaultSlotShortcut(macSlot1, 'mac')).toBe(1)
+
+    const winSlot4 = keyEvent({ key: '4', code: 'Digit4', ctrlKey: true, altKey: true })
+    expect(matchVaultSlotShortcut(winSlot4, 'win')).toBe(4)
+
+    // mode.source (Mod+2) must not trigger vault slot switching
+    expect(
+      matchVaultSlotShortcut(keyEvent({ key: '2', code: 'Digit2', metaKey: true }), 'mac'),
+    ).toBeNull()
+    expect(
+      matchVaultSlotShortcut(keyEvent({ key: '2', code: 'Digit2', ctrlKey: true }), 'win'),
+    ).toBeNull()
+
+    // Windows metaKey and IME composition must be ignored
+    expect(
+      matchVaultSlotShortcut(
+        keyEvent({ key: '1', code: 'Digit1', metaKey: true, altKey: true }),
+        'win',
+      ),
+    ).toBeNull()
+    expect(
+      matchVaultSlotShortcut(
+        keyEvent({ key: '1', code: 'Digit1', metaKey: true, altKey: true, isComposing: true }),
+        'mac',
+      ),
+    ).toBeNull()
   })
 })

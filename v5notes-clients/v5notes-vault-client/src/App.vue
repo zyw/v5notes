@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
 import { useSyncCoordinator } from './sync'
 import WelcomeView from './views/WelcomeView.vue'
@@ -40,11 +41,14 @@ import {
 import { vaultWorkspace } from './vault/workspace'
 import { attachExtensionRuntimeVault } from './extension/runtime'
 import { useAppUpdate } from './update'
-import { detectShortcutPlatform, modShortcut } from './models/platform'
 import {
+  VAULT_SLOT_CHORD_PREFIX,
+  formatVaultSlotShortcut,
   getFormattedShortcut,
   getShortcutChord,
+  isChordBoundToAction,
   isRecordingShortcut,
+  matchVaultSlotShortcut,
   matchesShortcut,
 } from './models/shortcuts'
 
@@ -514,21 +518,19 @@ const {
   savePristine,
 })
 
-const isMac = computed(() => detectShortcutPlatform() === 'mac')
 const settingsShortcut = computed(() => getFormattedShortcut('app.settings'))
-const quickSwitchShortcut = computed(() => modShortcut('⇧K'))
+const quickSwitchShortcut = computed(() => getFormattedShortcut('vault.quickSwitch'))
+const hubShortcut = computed(() => getFormattedShortcut('vault.hub'))
 
 function shortcutLabelFor(rootPath: string): string {
   const num = railShortcutMap.value.get(rootPath)
-  return num ? modShortcut(String(num)) : ''
+  return num ? formatVaultSlotShortcut(num) : ''
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
   if (isRecordingShortcut() || event.isComposing) return
 
-  const primaryMod = isMac.value ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey
-
-  if (primaryMod && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+  if (matchesShortcut(event, getShortcutChord('vault.quickSwitch'))) {
     if (registryEntries.value.length > 0) {
       event.preventDefault()
       quickSwitcherOpen.value = true
@@ -536,9 +538,21 @@ function onWindowKeydown(event: KeyboardEvent) {
     return
   }
 
-  if (primaryMod && !event.shiftKey && !event.altKey && /^[1-9]$/.test(event.key)) {
-    const index = Number(event.key) - 1
-    const target = railSections.value.all[index]
+  if (matchesShortcut(event, getShortcutChord('vault.hub'))) {
+    if (registryEntries.value.length > 0) {
+      event.preventDefault()
+      if (page.value === 'hub' && vault.value) {
+        page.value = 'workspace'
+      } else {
+        openHub()
+      }
+    }
+    return
+  }
+
+  const slot = matchVaultSlotShortcut(event)
+  if (slot !== null && !isChordBoundToAction(`${VAULT_SLOT_CHORD_PREFIX}${slot}`)) {
+    const target = railSections.value.all[slot - 1]
     if (target) {
       event.preventDefault()
       void switchToVault(target.rootPath)
@@ -577,11 +591,27 @@ function onDocumentClick(event: MouseEvent) {
   }
 }
 
+let unlistenTrayExit: UnlistenFn | null = null
+
 onMounted(async () => {
   applyAppearance(loadAppearancePrefs())
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('keydown', onWindowKeydown)
   document.addEventListener('click', onDocumentClick)
+
+  if (isTauri()) {
+    unlistenTrayExit = await listen('app-exit-requested', async () => {
+      if (workspaceDirty.value && workspaceRef.value) {
+        const saved = await workspaceRef.value.save()
+        if (!saved) {
+          await invoke('show_main_window_cmd')
+          banner.value = '当前笔记保存失败，已取消退出'
+          return
+        }
+      }
+      await invoke('exit_app')
+    })
+  }
 
   await Promise.all([hydrateVaultRegistry(), hydrateRecentVaults()])
   refreshRegistryList()
@@ -618,6 +648,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  unlistenTrayExit?.()
+  unlistenTrayExit = null
   window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('keydown', onWindowKeydown)
   document.removeEventListener('click', onDocumentClick)
@@ -713,8 +745,8 @@ onUnmounted(() => {
           v-if="registryEntries.length"
           type="button"
           class="ribbon-btn"
-          title="全部库总览"
-          aria-label="全部库总览"
+          :title="hubShortcut ? `全部库总览（${hubShortcut}）` : '全部库总览'"
+          :aria-label="hubShortcut ? `全部库总览（${hubShortcut}）` : '全部库总览'"
           :aria-current="page === 'hub' ? 'page' : undefined"
           @click="openHub"
         >

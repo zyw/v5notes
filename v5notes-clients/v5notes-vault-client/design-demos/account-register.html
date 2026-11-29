@@ -1,0 +1,2159 @@
+<!doctype html>
+<html lang="zh-CN" data-color-mode="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>V5Notes Vault — 邮箱注册交互原型</title>
+<style>
+  :root {
+    --bg: #f3efe4;
+    --panel: #fbf7ee;
+    --ink: #2a2924;
+    --muted: #7a7368;
+    --line: #d8d0c4;
+    --accent: #2f5b48;
+    --accent-hover: #244636;
+    --surface: #ebe4d4;
+    --danger: #8a3b2e;
+    --danger-bg: #f0e0da;
+    --vault: #8a3b2e;
+    --vault-on: #fffefa;
+    --rail: #efe9db;
+    --sidebar-bg: #efe9db;
+    --font-display: 'Noto Serif SC', 'Songti SC', 'Iowan Old Style', 'Palatino Linotype', serif;
+    --font-ui: 'DM Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+    --font-mono: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --ribbon-width: 48px;
+    --shadow-card: inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent), 0 10px 24px color-mix(in srgb, #000 5%, transparent);
+    --shadow-pop: 0 16px 40px rgba(34, 30, 22, 0.16), 0 2px 6px rgba(34, 30, 22, 0.08);
+  }
+
+  :root[data-color-mode='dark'] {
+    --bg: #1a221c;
+    --panel: #222b24;
+    --ink: #e6eee8;
+    --muted: #9aab9f;
+    --line: #344038;
+    --accent: #7fb59a;
+    --accent-hover: #9dccb4;
+    --surface: #2a342e;
+    --danger: #e0a090;
+    --danger-bg: #3a2a26;
+    --vault: #c4a882;
+    --vault-on: #1f1d18;
+    --rail: #1e2822;
+    --sidebar-bg: #1e2822;
+    --shadow-card: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent), 0 10px 26px rgba(0, 0, 0, 0.28);
+    --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--font-ui);
+    color: var(--ink);
+    background: var(--bg);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    padding: 0;
+  }
+  button:disabled { cursor: default; opacity: 0.48; }
+  input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* ==================== App Shell ==================== */
+  .app-shell {
+    display: grid;
+    grid-template-columns: var(--ribbon-width) minmax(0, 1fr);
+    height: 100vh;
+    padding-bottom: 48px;
+  }
+
+  .vault-rail {
+    background: var(--rail);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0;
+    gap: 8px;
+    user-select: none;
+  }
+  .rail-brand {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--panel);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 11px;
+    letter-spacing: -0.02em;
+    margin-bottom: 4px;
+  }
+  .rail-vaults {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+  }
+  .rail-vault-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fffefa;
+    position: relative;
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+  }
+  .rail-vault-btn:hover { transform: translateY(-1px); }
+  .rail-vault-btn.active::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 12px;
+    border: 1.5px solid color-mix(in srgb, var(--vault) 60%, var(--line));
+    pointer-events: none;
+  }
+  .rail-divider {
+    width: 22px;
+    height: 1px;
+    background: var(--line);
+    margin: 2px 0;
+  }
+  .rail-tool {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .rail-tool:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+  .rail-tool.active {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+  }
+  .rail-tool svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rail-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* ==================== Settings Layout ==================== */
+  .settings-workspace {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  .settings-side {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--line);
+    padding: 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+  .side-brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .side-brand-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--accent);
+    color: var(--panel);
+    display: grid;
+    place-items: center;
+    font-size: 10px;
+    font-weight: 800;
+  }
+  .side-title h1 {
+    margin: 0;
+    padding: 0 6px;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .side-group {
+    display: grid;
+    gap: 4px;
+  }
+  .side-group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .side-group-note {
+    font-size: 10px;
+    font-weight: 400;
+    color: var(--muted);
+    margin-left: auto;
+  }
+  .side-items {
+    display: grid;
+    gap: 2px;
+  }
+  .side-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: left;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .side-nav-item:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    color: var(--ink);
+  }
+  .side-nav-item.on {
+    background: color-mix(in srgb, var(--accent) 13%, var(--panel));
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .side-nav-item svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+
+  .settings-main {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 30px 40px 72px;
+  }
+  .settings-inner {
+    width: min(760px, 100%);
+    margin: 0 auto;
+    display: grid;
+    gap: 18px;
+  }
+
+  /* ==================== Settings Panel ==================== */
+  .panel {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+    border-radius: 15px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 92%, #fff 8%), var(--panel));
+    box-shadow: var(--shadow-card);
+  }
+  :root[data-color-mode='dark'] .panel {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 94%, #fff 6%), var(--panel));
+  }
+  .p-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 18px 22px 10px;
+  }
+  .p-head .ico {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+    color: var(--accent);
+    flex: none;
+  }
+  .p-head .ico svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .p-head h3 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+  .p-head .state {
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .p-head::after {
+    content: '';
+    flex: 1 1 auto;
+    min-width: 14px;
+    height: 1px;
+    margin: 0 4px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, var(--line)), transparent);
+  }
+  .p-body {
+    padding: 6px 22px 22px;
+  }
+
+  /* ==================== Account Panel Controls ==================== */
+  .account-panel {
+    display: grid;
+    gap: 14px;
+  }
+
+  .server-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 10px;
+  }
+  .choice {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--line) 92%, transparent);
+    background: var(--panel);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    font-weight: 600;
+    transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+  }
+  .choice.active {
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--accent);
+  }
+  .choice:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  }
+  .btn-ico {
+    width: 15px;
+    height: 15px;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+  }
+  .btn-ico svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .custom-server {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .custom-server input,
+  .login-form input {
+    width: 100%;
+    height: 36px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 12px;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .custom-server input:focus,
+  .login-form input:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .login-form input[aria-invalid='true'] {
+    border-color: color-mix(in srgb, var(--danger) 72%, var(--line));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+  .login-form input::placeholder,
+  .custom-server input::placeholder {
+    color: color-mix(in srgb, var(--muted) 72%, transparent);
+  }
+
+  .ghost {
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  }
+  .ghost:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+    background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+    color: var(--accent);
+  }
+
+  .primary {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--panel);
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    white-space: nowrap;
+    box-shadow: 0 1px 0 color-mix(in srgb, #fff 18%, transparent) inset;
+    transition: background 0.14s ease, transform 0.12s ease;
+  }
+  .primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    transform: translateY(-0.5px);
+  }
+  .primary:active:not(:disabled) { transform: translateY(0); }
+
+  .danger-btn {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: var(--danger);
+    color: #fffaf7;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    justify-self: start;
+    transition: opacity 0.14s ease, transform 0.12s ease;
+  }
+  .danger-btn:hover:not(:disabled) { opacity: 0.92; }
+
+  /* ==================== Auth Mode Segmented Switch ==================== */
+  .auth-mode-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .auth-tabs {
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(76px, 1fr);
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 75%, var(--panel));
+    gap: 2px;
+  }
+  .auth-tab {
+    height: 28px;
+    padding: 0 14px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .auth-tab:hover { color: var(--ink); }
+  .auth-tab[aria-selected='true'] {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px color-mix(in srgb, #000 10%, transparent);
+  }
+  .auth-tab:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset: 1px;
+  }
+
+  /* ==================== Form Grid ==================== */
+  .login-form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px 14px;
+    align-items: start;
+  }
+  .login-form .span-all {
+    grid-column: 1 / -1;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .password-field {
+    position: relative;
+    display: grid;
+  }
+  .password-field input {
+    padding-right: 36px;
+  }
+  .password-toggle {
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--muted);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .password-toggle:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--surface) 75%, transparent);
+  }
+  .password-toggle svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* 密码实时达标指示条（交互反馈替代大段文字） */
+  .pw-rules {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 1px;
+  }
+  .pw-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+    background: color-mix(in srgb, var(--surface) 55%, var(--panel));
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.35;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  }
+  .pw-pill svg {
+    width: 10px;
+    height: 10px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.55;
+  }
+  .pw-pill.met {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .pw-pill.met svg { opacity: 1; }
+  .pw-pill.invalid {
+    border-color: color-mix(in srgb, var(--danger) 48%, var(--line));
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  /* 验证码并排行 */
+  .code-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+  }
+  .code-row .field {
+    min-width: 0;
+  }
+  .code-input {
+    font-family: var(--font-mono) !important;
+    letter-spacing: 0.16em;
+    font-variant-numeric: tabular-nums;
+  }
+  .code-input::placeholder {
+    font-family: var(--font-ui);
+    letter-spacing: normal;
+  }
+  .code-send-btn {
+    margin-top: 22px;
+    min-width: 104px;
+    height: 36px;
+    font-variant-numeric: tabular-nums;
+  }
+  .code-send-btn.is-waiting {
+    color: var(--muted);
+    background: color-mix(in srgb, var(--surface) 75%, var(--panel));
+  }
+
+  .inline-error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .inline-status {
+    margin: 0;
+    color: var(--accent);
+    font-size: 11px;
+    line-height: 1.45;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .inline-status svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .error-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--danger) 36%, var(--line));
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-size: 11.5px;
+  }
+  .error-inline-cta {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--danger) 42%, var(--line));
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: border-color 0.14s ease, color 0.14s ease;
+  }
+  .error-inline-cta:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* 操作区与第三方登录 */
+  .login-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .auth-sep {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 0 4px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .auth-sep::before,
+  .auth-sep::after {
+    content: '';
+    width: 14px;
+    height: 1px;
+    background: color-mix(in srgb, var(--line) 88%, transparent);
+  }
+  .social-btn svg {
+    width: 14px;
+    height: 14px;
+    fill: currentColor;
+    stroke: none;
+  }
+
+  /* ==================== Logged-in Card ==================== */
+  .account-card {
+    display: grid;
+    gap: 14px;
+  }
+  .account-identity {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+    background: color-mix(in srgb, var(--surface) 44%, var(--panel));
+  }
+  .account-identity-left {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+  }
+  .account-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    flex: none;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+    color: var(--accent);
+    font-family: var(--font-display);
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .account-identity-main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .account-identity-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .account-identity-main strong {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .account-identity-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .logout-ghost-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    flex: none;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  }
+  .logout-ghost-btn svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .logout-ghost-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--danger) 48%, var(--line));
+    background: var(--danger-bg);
+    color: var(--danger);
+  }
+
+  .quota-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 0;
+  }
+  .quota-card {
+    padding: 13px 14px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--line) 86%, transparent);
+    background: var(--panel);
+    display: grid;
+    gap: 9px;
+    align-content: start;
+  }
+  .quota-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .quota-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .quota-label svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .quota-reading {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .quota-reading-total {
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .quota-track {
+    height: 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--line) 68%, transparent);
+    overflow: hidden;
+  }
+  .quota-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.24s ease, background 0.16s ease;
+  }
+  .quota-fill.warn {
+    background: var(--danger);
+  }
+  .quota-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .quota-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+    background: color-mix(in srgb, var(--surface) 58%, var(--panel));
+    color: var(--muted);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.35;
+  }
+  .quota-chip.warn {
+    border-color: color-mix(in srgb, var(--danger) 42%, var(--line));
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  /* 辅助演示面板：下方折叠预览下一块设置 */
+  .panel-dim {
+    opacity: 0.72;
+  }
+  .theme-preview-strip {
+    display: flex;
+    gap: 10px;
+  }
+  .theme-swatch-card {
+    flex: 1;
+    height: 46px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 55%, var(--panel));
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .theme-swatch-card.on {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+    color: var(--ink);
+  }
+
+  /* ==================== Modal Dialog ==================== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: color-mix(in srgb, #14120e 42%, transparent);
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    z-index: 60;
+  }
+  .modal-backdrop[hidden] { display: none; }
+  .modal-card {
+    width: min(390px, 100%);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: var(--shadow-pop);
+    display: grid;
+    gap: 12px;
+  }
+  .modal-card h4 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 16px;
+  }
+  .modal-card p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  /* ==================== Prototype Bottom Bar ==================== */
+  .proto-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 48px;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: color-mix(in srgb, var(--ink) 7%, var(--bg));
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .proto-badge {
+    font-weight: 700;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    padding-right: 10px;
+    border-right: 1px solid var(--line);
+  }
+  .proto-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .proto-seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 60%, transparent);
+    gap: 2px;
+  }
+  .proto-seg button {
+    padding: 3px 9px;
+    border-radius: 5px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .proto-seg button.active {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .proto-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 11px;
+    color: var(--ink);
+    transition: border-color 0.12s ease, background 0.12s ease;
+  }
+  .proto-chip:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .proto-chip.on {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .proto-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .proto-chip.on .proto-dot { background: var(--accent); }
+  .proto-sep {
+    width: 1px;
+    height: 18px;
+    background: var(--line);
+    flex: none;
+  }
+
+  @media (max-width: 820px) {
+    .settings-workspace { grid-template-columns: 1fr; }
+    .settings-side { display: none; }
+    .settings-main { padding: 20px 16px 72px; }
+    .login-form { grid-template-columns: 1fr; }
+    .server-row { grid-template-columns: 1fr; }
+    .quota-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left 48px Vault Rail -->
+    <aside class="vault-rail" aria-label="库导航栏">
+      <div class="rail-brand" aria-hidden="true">V5</div>
+      <div class="rail-vaults">
+        <button type="button" class="rail-vault-btn active" style="background:#8a3b2e" title="工作知识库">工</button>
+        <button type="button" class="rail-vault-btn" style="background:#2f5b48" title="读书笔记">读</button>
+      </div>
+      <div class="rail-divider" aria-hidden="true"></div>
+      <button type="button" class="rail-tool" title="全部库总览" aria-label="全部库总览">
+        <svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>
+      </button>
+      <button type="button" class="rail-tool active" title="设置" aria-label="设置">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9 11 5M5 11l-1.1 1.1"/></svg>
+      </button>
+      <div id="railAvatar" class="rail-avatar" hidden title="已登录账号"></div>
+    </aside>
+
+    <!-- Settings Workspace -->
+    <section class="settings-workspace" aria-labelledby="settings-title">
+      <aside class="settings-side" aria-label="设置导航">
+        <div class="side-brand">
+          <span class="side-brand-mark" aria-hidden="true">V5</span>
+          <span>V5Notes</span>
+        </div>
+        <div class="side-title"><h1 id="settings-title">设置</h1></div>
+        <div class="side-group">
+          <div class="side-group-head">
+            <span>全局设置</span>
+            <span class="side-group-note">所有库</span>
+          </div>
+          <nav class="side-items" aria-label="全局设置">
+            <button type="button" class="side-nav-item on">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.4"/><path d="M3.6 13c.4-2.4 2.2-3.8 4.4-3.8s4 1.4 4.4 3.8"/></svg>
+              账户
+            </button>
+            <button type="button" class="side-nav-item">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1"/><path d="M6 13h4M8 10.4V13"/></svg>
+              主题与明暗
+            </button>
+            <button type="button" class="side-nav-item">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="1.4"/><path d="M4.5 6.8h1M7.5 6.8h1M10.5 6.8h1M5.2 9.4h5.6"/></svg>
+              快捷键
+            </button>
+            <button type="button" class="side-nav-item">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4"/><path d="M8 7.2v3.2M8 5.2h.01"/></svg>
+              关于本机
+            </button>
+          </nav>
+        </div>
+      </aside>
+
+      <main class="settings-main">
+        <div class="settings-inner">
+          <!-- Account Panel -->
+          <section class="panel" aria-labelledby="g-account-title">
+            <div class="p-head">
+              <span class="ico" aria-hidden="true">
+                <svg viewBox="0 0 16 16"><circle cx="8" cy="5.4" r="2.4"/><path d="M3.6 13c.4-2.4 2.2-3.8 4.4-3.8s4 1.4 4.4 3.8"/></svg>
+              </span>
+              <h3 id="g-account-title">账户</h3>
+              <span id="panelHeaderState" class="state">未登录</span>
+            </div>
+
+            <div class="p-body">
+              <div class="account-panel">
+                <!-- Server Selector Row -->
+                <div class="server-row" role="group" aria-label="服务器">
+                  <button
+                    id="btnOfficialServer"
+                    type="button"
+                    class="choice active"
+                    aria-pressed="true"
+                  >
+                    <span class="btn-ico" aria-hidden="true">
+                      <svg viewBox="0 0 16 16"><path d="M3.2 10.2a2.4 2.4 0 0 1 .4-4.7A3.4 3.4 0 0 1 9.8 4a2.8 2.8 0 0 1 2.8 2.7 2.2 2.2 0 0 1 .2 4.3H3.6"/><path d="M8 8.2v3.4M6.4 10.2 8 11.8l1.6-1.6"/></svg>
+                    </span>
+                    <strong>官方服务器</strong>
+                  </button>
+                  <form id="customServerForm" class="custom-server">
+                    <label class="sr-only" for="customServerInput">自定义服务器</label>
+                    <input
+                      id="customServerInput"
+                      type="url"
+                      autocomplete="url"
+                      placeholder="https://your-server.example"
+                    />
+                    <button id="btnUseCustom" type="submit" class="ghost">
+                      <span class="btn-ico" aria-hidden="true">
+                        <svg id="customServerIcon" viewBox="0 0 16 16"><path d="M3.2 10.2a2.4 2.4 0 0 1 .4-4.7A3.4 3.4 0 0 1 9.8 4a2.8 2.8 0 0 1 2.8 2.7 2.2 2.2 0 0 1 .2 4.3H3.6"/><path d="M8 8.2v3.4M6.4 10.2 8 11.8l1.6-1.6"/></svg>
+                      </span>
+                      <span id="customServerBtnText">使用自定义</span>
+                    </button>
+                  </form>
+                  <p id="serverError" class="inline-error span-all" role="alert" hidden></p>
+                </div>
+
+                <!-- Logged-in Account Card -->
+                <div id="loggedInView" class="account-card" hidden>
+                  <div class="account-identity">
+                    <div class="account-identity-left">
+                      <div id="identityAvatar" class="account-avatar" aria-hidden="true">平</div>
+                      <div class="account-identity-main">
+                        <div class="account-identity-title">
+                          <strong id="identityName">平常心</strong>
+                        </div>
+                        <span id="identityEmail" class="account-identity-sub">zyw</span>
+                      </div>
+                    </div>
+                    <button id="btnOpenLogout" type="button" class="logout-ghost-btn">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 3.2H4.2A1.4 1.4 0 0 0 2.8 4.6v6.8a1.4 1.4 0 0 0 1.4 1.4h2M9.6 10.6 12.4 8 9.6 5.4M12.2 8H6.2"/></svg>
+                      退出登录
+                    </button>
+                  </div>
+
+                  <div class="quota-grid">
+                    <!-- Vault Sync Card (Primary for Vault Client) -->
+                    <section class="quota-card" aria-label="Vault 同步额度">
+                      <div class="quota-head">
+                        <span class="quota-label">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 0 1 8.2-3.4M12.8 8a4.8 4.8 0 0 1-8.2 3.4"/><path d="M11.2 2.8v2.6H8.6M4.8 13.2v-2.6h2.6"/></svg>
+                          Vault 同步
+                        </span>
+                        <span class="quota-reading">
+                          <span id="vaultUsedText">11 MB</span>
+                          <span class="quota-reading-total"> / <span id="vaultTotalText">1.0 GB</span></span>
+                        </span>
+                      </div>
+                      <div class="quota-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1">
+                        <div id="vaultBarFill" class="quota-fill" style="width: 3%"></div>
+                      </div>
+                      <div class="quota-chips">
+                        <span id="vaultReplicaChip" class="quota-chip warn">副本 5 / 3</span>
+                        <span id="vaultMaxFileChip" class="quota-chip">单文件 ≤ 25 MB</span>
+                      </div>
+                    </section>
+
+                    <!-- Cloud Notes Card -->
+                    <section class="quota-card" aria-label="Cloud 笔记额度">
+                      <div class="quota-head">
+                        <span class="quota-label">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 10.8a2.5 2.5 0 0 1 .4-4.9A3.5 3.5 0 0 1 10 4.4a2.8 2.8 0 0 1 2.7 2.7 2.2 2.2 0 0 1 .1 4.4H3.8z"/></svg>
+                          Cloud 笔记
+                        </span>
+                        <span class="quota-reading">
+                          <span id="cloudUsedText">14 MB</span>
+                          <span class="quota-reading-total"> / <span id="cloudTotalText">20 MB</span></span>
+                        </span>
+                      </div>
+                      <div class="quota-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
+                        <div id="cloudBarFill" class="quota-fill" style="width: 70%"></div>
+                      </div>
+                      <div class="quota-chips">
+                        <span id="cloudPercentChip" class="quota-chip">已用 70%</span>
+                        <span id="cloudExpiredChip" class="quota-chip warn" hidden>已过期</span>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+
+                <!-- Logged-out View (Login / Register Switch + Forms) -->
+                <div id="loggedOutView">
+                  <div id="authModeBar" class="auth-mode-bar" style="margin-bottom: 14px;">
+                    <div class="auth-tabs" role="tablist" aria-label="认证方式">
+                      <button id="tabLogin" type="button" class="auth-tab" role="tab" aria-selected="true" aria-controls="authForm">
+                        登录
+                      </button>
+                      <button id="tabRegister" type="button" class="auth-tab" role="tab" aria-selected="false" aria-controls="authForm">
+                        注册
+                      </button>
+                    </div>
+                  </div>
+
+                  <form id="authForm" class="login-form" novalidate>
+                    <!-- Login Account Field -->
+                    <label id="loginAccountField" class="field">
+                      <span class="field-label">账号</span>
+                      <input
+                        id="loginAccountInput"
+                        type="text"
+                        autocomplete="username"
+                        placeholder="用户名或邮箱"
+                      />
+                      <span id="loginAccountError" class="inline-error" hidden></span>
+                    </label>
+
+                    <!-- Register Email Field (Email-only registration) -->
+                    <label id="registerEmailField" class="field" hidden>
+                      <span class="field-label">邮箱</span>
+                      <input
+                        id="registerEmailInput"
+                        type="email"
+                        autocomplete="email"
+                        placeholder="name@example.com"
+                      />
+                      <span id="registerEmailError" class="inline-error" hidden></span>
+                    </label>
+
+                    <!-- Password Field (Shared layout position) -->
+                    <label class="field">
+                      <span class="field-label">密码</span>
+                      <div class="password-field">
+                        <input
+                          id="passwordInput"
+                          type="password"
+                          autocomplete="current-password"
+                          placeholder="不会被保存到本地"
+                        />
+                        <button
+                          id="btnTogglePassword"
+                          type="button"
+                          class="password-toggle"
+                          aria-label="显示密码"
+                          aria-pressed="false"
+                        >
+                          <svg id="eyeIcon" viewBox="0 0 16 16" aria-hidden="true">
+                            <path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/>
+                            <circle cx="8" cy="8" r="1.8"/>
+                          </svg>
+                        </button>
+                      </div>
+
+                      <!-- Real-time password strength checklist pills (Register mode only) -->
+                      <div id="pwRules" class="pw-rules" aria-label="密码要求" hidden>
+                        <span class="pw-pill" data-rule="length">
+                          <svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+                          8–30 位
+                        </span>
+                        <span class="pw-pill" data-rule="case">
+                          <svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+                          大小写
+                        </span>
+                        <span class="pw-pill" data-rule="digit">
+                          <svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+                          数字
+                        </span>
+                        <span class="pw-pill" data-rule="special">
+                          <svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-6.5"/></svg>
+                          #$*@&
+                        </span>
+                      </div>
+
+                      <span id="passwordError" class="inline-error" hidden></span>
+                    </label>
+
+                    <!-- Register Verification Code Row -->
+                    <div id="registerCodeBlock" class="span-all" hidden>
+                      <div class="code-row">
+                        <label class="field">
+                          <span class="field-label">邮箱验证码</span>
+                          <input
+                            id="emailCodeInput"
+                            class="code-input"
+                            type="text"
+                            inputmode="numeric"
+                            maxlength="6"
+                            autocomplete="one-time-code"
+                            placeholder="6 位数字"
+                          />
+                          <span id="emailCodeError" class="inline-error" hidden></span>
+                        </label>
+                        <button id="btnSendCode" type="button" class="ghost code-send-btn">
+                          发送验证码
+                        </button>
+                      </div>
+                      <p id="codeStatusLine" class="inline-status" role="status" style="margin-top:6px;" hidden>
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.4 8.4 3 3 6.2-6.6"/></svg>
+                        <span id="codeStatusText"></span>
+                      </p>
+                    </div>
+
+                    <!-- Form-level Error Banner -->
+                    <div id="formErrorBanner" class="error-banner span-all" role="alert" hidden>
+                      <span id="formErrorText"></span>
+                      <button id="btnErrorAction" type="button" class="error-inline-cta" hidden>用此邮箱登录</button>
+                    </div>
+
+                    <!-- Primary Action & Optional Social Login -->
+                    <div class="login-actions span-all">
+                      <button id="btnSubmit" type="submit" class="primary">
+                        <span class="btn-ico" aria-hidden="true">
+                          <svg viewBox="0 0 16 16"><path d="M7.2 3.2H4.4A1.6 1.6 0 0 0 2.8 4.8v6.4A1.6 1.6 0 0 0 4.4 12.8h2.8M7 8h6.2M10.8 5.6 13.2 8l-2.4 2.4"/></svg>
+                        </span>
+                        <span id="submitBtnText">登录</span>
+                      </button>
+
+                      <div id="socialLoginGroup" style="display:contents;">
+                        <span class="auth-sep" role="separator" aria-label="或使用第三方登录"><span>或</span></span>
+                        <button type="button" class="ghost social-btn">
+                          <svg viewBox="0 0 1024 1024" aria-hidden="true"><path d="M512 1024C230.4 1024 0 793.6 0 512S230.4 0 512 0s512 230.4 512 512-230.4 512-512 512zm259.2-569.6H480c-12.8 0-25.6 12.8-25.6 25.6v64c0 12.8 12.8 25.6 25.6 25.6h176c12.8 0 25.6 12.8 25.6 25.6v12.8c0 41.6-35.2 76.8-76.8 76.8h-240c-12.8 0-25.6-12.8-25.6-25.6V416c0-41.6 35.2-76.8 76.8-76.8h355.2c12.8 0 25.6-12.8 25.6-25.6v-64c0-12.8-12.8-25.6-25.6-25.6H441.6C355.2 224 288 291.2 288 377.6v355.2c0 12.8 12.8 25.6 25.6 25.6h371.2c70.4 0 128-57.6 128-128V480c0-12.8-12.8-25.6-25.6-25.6z"/></svg>
+                          Gitee
+                        </button>
+                        <button type="button" class="ghost social-btn">
+                          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.58c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+                          GitHub
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Visual Context Panel Below -->
+          <section class="panel panel-dim" aria-hidden="true">
+            <div class="p-head">
+              <span class="ico">
+                <svg viewBox="0 0 16 16"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1"/><path d="M6 13h4M8 10.4V13"/></svg>
+              </span>
+              <h3>主题与明暗</h3>
+              <span class="state">素笺</span>
+            </div>
+            <div class="p-body">
+              <div class="theme-preview-strip">
+                <div class="theme-swatch-card on">素笺 · 默认</div>
+                <div class="theme-swatch-card">暮色</div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </section>
+  </div>
+
+  <!-- In-app Confirm Dialog for Logout -->
+  <div id="logoutDialog" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="logoutDialogTitle" hidden>
+    <div class="modal-card">
+      <h4 id="logoutDialogTitle">退出登录？</h4>
+      <p>会移除这台机器保存的登录凭证，并停止当前库的同步；本地笔记保持原样，重新登录后可继续同步。</p>
+      <div class="modal-actions">
+        <button id="btnCancelLogout" type="button" class="ghost">取消</button>
+        <button id="btnConfirmLogout" type="button" class="danger-btn">退出登录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Floating Prototype Control Bar -->
+  <footer class="proto-dock" aria-label="原型控制栏">
+    <span class="proto-badge">原型控制台</span>
+
+    <div class="proto-group">
+      <div class="proto-seg" role="group" aria-label="界面明暗">
+        <button id="btnThemeLight" type="button" class="active">浅色</button>
+        <button id="btnThemeDark" type="button">深色</button>
+      </div>
+    </div>
+
+    <span class="proto-sep" aria-hidden="true"></span>
+
+    <div class="proto-group">
+      <div class="proto-seg" role="group" aria-label="视图状态">
+        <button id="btnViewLogin" type="button">登录</button>
+        <button id="btnViewRegister" type="button">注册</button>
+        <button id="btnViewLoggedIn" type="button" class="active">已登录</button>
+      </div>
+    </div>
+
+    <span class="proto-sep" aria-hidden="true"></span>
+
+    <div class="proto-group">
+      <button id="btnToggleRegCap" type="button" class="proto-chip on" aria-pressed="true">
+        <span class="proto-dot"></span>开放注册
+      </button>
+      <button id="btnToggleSocialCap" type="button" class="proto-chip on" aria-pressed="true">
+        <span class="proto-dot"></span>第三方登录
+      </button>
+    </div>
+
+    <span class="proto-sep" aria-hidden="true"></span>
+
+    <div class="proto-group">
+      <button id="btnSceneNormal" type="button" class="proto-chip on">正常流程</button>
+      <button id="btnSceneOccupied" type="button" class="proto-chip">模拟邮箱已注册</button>
+      <button id="btnSceneBadCode" type="button" class="proto-chip">模拟验证码错误</button>
+      <button id="btnSceneResetTimer" type="button" class="proto-chip">重置 120s 倒计时</button>
+    </div>
+  </footer>
+
+<script>
+(function () {
+  const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const EMAIL_CODE_PATTERN = /^\d{6}$/;
+  const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[#$*@&])[A-Za-z\d#$*@&]{8,30}$/;
+
+  const SAMPLE_LOGGED_IN = {
+    displayName: '平常心',
+    subLabel: 'zyw',
+    vaultUsedText: '11 MB',
+    vaultTotalText: '1.0 GB',
+    vaultPercent: 3,
+    replicaUsed: 5,
+    replicaLimit: 3,
+    maxFileText: '单文件 ≤ 25 MB',
+    cloudUsedText: '14 MB',
+    cloudTotalText: '20 MB',
+    cloudPercent: 70,
+    cloudExpired: false,
+  };
+
+  const state = {
+    theme: 'light',
+    useOfficialServer: false,
+    customServer: 'http://localhost:8080',
+    registerEnabled: true,
+    socialLoginEnabled: true,
+    authMode: 'register',
+    loggedIn: true,
+    accountView: { ...SAMPLE_LOGGED_IN },
+    loginAccount: '',
+    registerEmail: '',
+    password: '',
+    emailCode: '',
+    showPassword: false,
+    busyPhase: null, // null | 'login' | 'registering' | 'autoLogin'
+    codeBusy: false,
+    codeWait: 0,
+    codeSentTo: '',
+    simMode: 'normal', // 'normal' | 'occupied' | 'badCode'
+    formError: '',
+    formErrorShowLoginCta: false,
+  };
+
+  let countdownTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    panelHeaderState: $('panelHeaderState'),
+    btnOfficialServer: $('btnOfficialServer'),
+    customServerForm: $('customServerForm'),
+    customServerInput: $('customServerInput'),
+    btnUseCustom: $('btnUseCustom'),
+    customServerBtnText: $('customServerBtnText'),
+    serverError: $('serverError'),
+    loggedInView: $('loggedInView'),
+    loggedOutView: $('loggedOutView'),
+    identityAvatar: $('identityAvatar'),
+    identityName: $('identityName'),
+    identityEmail: $('identityEmail'),
+    vaultUsedText: $('vaultUsedText'),
+    vaultTotalText: $('vaultTotalText'),
+    vaultBarFill: $('vaultBarFill'),
+    vaultReplicaChip: $('vaultReplicaChip'),
+    vaultMaxFileChip: $('vaultMaxFileChip'),
+    cloudUsedText: $('cloudUsedText'),
+    cloudTotalText: $('cloudTotalText'),
+    cloudBarFill: $('cloudBarFill'),
+    cloudPercentChip: $('cloudPercentChip'),
+    cloudExpiredChip: $('cloudExpiredChip'),
+    railAvatar: $('railAvatar'),
+    btnOpenLogout: $('btnOpenLogout'),
+    logoutDialog: $('logoutDialog'),
+    btnCancelLogout: $('btnCancelLogout'),
+    btnConfirmLogout: $('btnConfirmLogout'),
+    authModeBar: $('authModeBar'),
+    tabLogin: $('tabLogin'),
+    tabRegister: $('tabRegister'),
+    authForm: $('authForm'),
+    loginAccountField: $('loginAccountField'),
+    loginAccountInput: $('loginAccountInput'),
+    loginAccountError: $('loginAccountError'),
+    registerEmailField: $('registerEmailField'),
+    registerEmailInput: $('registerEmailInput'),
+    registerEmailError: $('registerEmailError'),
+    passwordInput: $('passwordInput'),
+    btnTogglePassword: $('btnTogglePassword'),
+    eyeIcon: $('eyeIcon'),
+    pwRules: $('pwRules'),
+    passwordError: $('passwordError'),
+    registerCodeBlock: $('registerCodeBlock'),
+    emailCodeInput: $('emailCodeInput'),
+    emailCodeError: $('emailCodeError'),
+    btnSendCode: $('btnSendCode'),
+    codeStatusLine: $('codeStatusLine'),
+    codeStatusText: $('codeStatusText'),
+    formErrorBanner: $('formErrorBanner'),
+    formErrorText: $('formErrorText'),
+    btnErrorAction: $('btnErrorAction'),
+    btnSubmit: $('btnSubmit'),
+    submitBtnText: $('submitBtnText'),
+    socialLoginGroup: $('socialLoginGroup'),
+    btnThemeLight: $('btnThemeLight'),
+    btnThemeDark: $('btnThemeDark'),
+    btnViewLogin: $('btnViewLogin'),
+    btnViewRegister: $('btnViewRegister'),
+    btnViewLoggedIn: $('btnViewLoggedIn'),
+    btnToggleRegCap: $('btnToggleRegCap'),
+    btnToggleSocialCap: $('btnToggleSocialCap'),
+    btnSceneNormal: $('btnSceneNormal'),
+    btnSceneOccupied: $('btnSceneOccupied'),
+    btnSceneBadCode: $('btnSceneBadCode'),
+    btnSceneResetTimer: $('btnSceneResetTimer'),
+  };
+
+  function validateLoginAccount(val) {
+    const t = val.trim();
+    if (!t) return '请输入账号';
+    if (t.includes('@') && (!EMAIL_PATTERN.test(t) || t.length > 50)) return '邮箱格式不正确';
+    return '';
+  }
+
+  function validateEmail(val) {
+    const t = val.trim();
+    if (!t) return '请输入邮箱';
+    if (!EMAIL_PATTERN.test(t) || t.length > 50) return '请输入正确的邮箱';
+    return '';
+  }
+
+  function validatePassword(val, mode) {
+    if (!val) return '请输入密码';
+    if (mode === 'register' && !PASSWORD_PATTERN.test(val)) {
+      return '密码须含 8–30 位大小写字母、数字与 #$*@&';
+    }
+    return '';
+  }
+
+  function validateEmailCode(val) {
+    const t = val.trim();
+    if (!t) return '请输入验证码';
+    if (!EMAIL_CODE_PATTERN.test(t)) return '验证码为 6 位数字';
+    return '';
+  }
+
+  function setFieldError(inputEl, errorEl, msg) {
+    if (msg) {
+      inputEl.setAttribute('aria-invalid', 'true');
+      errorEl.textContent = msg;
+      errorEl.hidden = false;
+    } else {
+      inputEl.removeAttribute('aria-invalid');
+      errorEl.textContent = '';
+      errorEl.hidden = true;
+    }
+  }
+
+  function clearAllErrors() {
+    setFieldError(el.loginAccountInput, el.loginAccountError, '');
+    setFieldError(el.registerEmailInput, el.registerEmailError, '');
+    setFieldError(el.passwordInput, el.passwordError, '');
+    setFieldError(el.emailCodeInput, el.emailCodeError, '');
+    state.formError = '';
+    state.formErrorShowLoginCta = false;
+    renderErrorBanner();
+  }
+
+  function renderErrorBanner() {
+    if (!state.formError) {
+      el.formErrorBanner.hidden = true;
+      return;
+    }
+    el.formErrorText.textContent = state.formError;
+    el.btnErrorAction.hidden = !state.formErrorShowLoginCta;
+    el.formErrorBanner.hidden = false;
+  }
+
+  function updatePasswordPills() {
+    const val = state.password;
+    const hasIllegal = val.length > 0 && /[^A-Za-z\d#$*@&]/.test(val);
+    const checks = {
+      length: val.length >= 8 && val.length <= 30,
+      case: /[a-z]/.test(val) && /[A-Z]/.test(val),
+      digit: /\d/.test(val),
+      special: /[#$*@&]/.test(val) && !hasIllegal,
+    };
+    const pills = el.pwRules.querySelectorAll('.pw-pill');
+    pills.forEach((pill) => {
+      const key = pill.getAttribute('data-rule');
+      pill.classList.remove('met', 'invalid');
+      if (key === 'special' && hasIllegal) {
+        pill.classList.add('invalid');
+      } else if (checks[key]) {
+        pill.classList.add('met');
+      }
+    });
+  }
+
+  function renderCodeSendButton() {
+    const busy = Boolean(state.busyPhase);
+    if (state.codeBusy) {
+      el.btnSendCode.textContent = '发送中…';
+      el.btnSendCode.disabled = true;
+      el.btnSendCode.classList.remove('is-waiting');
+    } else if (state.codeWait > 0) {
+      el.btnSendCode.textContent = state.codeWait + 's';
+      el.btnSendCode.disabled = true;
+      el.btnSendCode.classList.add('is-waiting');
+    } else {
+      el.btnSendCode.textContent = '发送验证码';
+      el.btnSendCode.disabled = busy;
+      el.btnSendCode.classList.remove('is-waiting');
+    }
+  }
+
+  function render() {
+    document.documentElement.setAttribute('data-color-mode', state.theme);
+    el.btnThemeLight.classList.toggle('active', state.theme === 'light');
+    el.btnThemeDark.classList.toggle('active', state.theme === 'dark');
+
+    el.btnOfficialServer.classList.toggle('active', state.useOfficialServer);
+    el.btnOfficialServer.setAttribute('aria-pressed', String(state.useOfficialServer));
+    el.customServerInput.value = state.customServer;
+    el.customServerBtnText.textContent = state.useOfficialServer ? '使用自定义' : '已启用自定义';
+
+    const effectiveMode = state.registerEnabled ? state.authMode : 'login';
+    el.btnViewLogin.classList.toggle('active', !state.loggedIn && effectiveMode === 'login');
+    el.btnViewRegister.classList.toggle('active', !state.loggedIn && effectiveMode === 'register');
+    el.btnViewLoggedIn.classList.toggle('active', state.loggedIn);
+
+    el.btnToggleRegCap.classList.toggle('on', state.registerEnabled);
+    el.btnToggleRegCap.setAttribute('aria-pressed', String(state.registerEnabled));
+    el.btnToggleSocialCap.classList.toggle('on', state.socialLoginEnabled);
+    el.btnToggleSocialCap.setAttribute('aria-pressed', String(state.socialLoginEnabled));
+
+    el.btnSceneNormal.classList.toggle('on', state.simMode === 'normal');
+    el.btnSceneOccupied.classList.toggle('on', state.simMode === 'occupied');
+    el.btnSceneBadCode.classList.toggle('on', state.simMode === 'badCode');
+
+    if (state.loggedIn) {
+      el.loggedInView.hidden = false;
+      el.loggedOutView.hidden = true;
+      const view = state.accountView;
+      const initial = (view.displayName || view.subLabel || 'V').slice(0, 1).toUpperCase();
+      el.identityAvatar.textContent = initial;
+      el.identityName.textContent = view.displayName;
+      el.identityEmail.textContent = view.subLabel;
+      el.panelHeaderState.textContent = view.displayName;
+      el.railAvatar.textContent = initial;
+      el.railAvatar.hidden = false;
+
+      el.vaultUsedText.textContent = view.vaultUsedText;
+      el.vaultTotalText.textContent = view.vaultTotalText;
+      el.vaultBarFill.style.width = Math.max(view.vaultPercent, view.vaultPercent > 0 ? 3 : 0) + '%';
+      el.vaultBarFill.classList.toggle('warn', view.vaultPercent >= 95);
+      el.vaultReplicaChip.textContent = '副本 ' + view.replicaUsed + ' / ' + view.replicaLimit;
+      el.vaultReplicaChip.classList.toggle('warn', view.replicaLimit > 0 && view.replicaUsed > view.replicaLimit);
+      el.vaultMaxFileChip.textContent = view.maxFileText;
+
+      el.cloudUsedText.textContent = view.cloudUsedText;
+      el.cloudTotalText.textContent = view.cloudTotalText;
+      el.cloudBarFill.style.width = Math.max(view.cloudPercent, view.cloudPercent > 0 ? 3 : 0) + '%';
+      el.cloudBarFill.classList.toggle('warn', view.cloudPercent >= 95 || view.cloudExpired);
+      el.cloudPercentChip.textContent = '已用 ' + view.cloudPercent + '%';
+      el.cloudExpiredChip.hidden = !view.cloudExpired;
+      return;
+    }
+
+    el.loggedInView.hidden = true;
+    el.loggedOutView.hidden = false;
+    el.railAvatar.hidden = true;
+
+    const isReg = effectiveMode === 'register';
+    el.panelHeaderState.textContent = isReg ? '注册' : '未登录';
+
+    el.authModeBar.hidden = !state.registerEnabled;
+    el.tabLogin.setAttribute('aria-selected', String(!isReg));
+    el.tabRegister.setAttribute('aria-selected', String(isReg));
+
+    el.loginAccountField.hidden = isReg;
+    el.registerEmailField.hidden = !isReg;
+    el.pwRules.hidden = !isReg;
+    el.registerCodeBlock.hidden = !isReg;
+    el.socialLoginGroup.style.display = !isReg && state.socialLoginEnabled ? 'contents' : 'none';
+
+    el.passwordInput.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+    el.passwordInput.placeholder = isReg ? '8–30 位，含大小写、数字与 #$*@&' : '不会被保存到本地';
+    el.passwordInput.type = state.showPassword ? 'text' : 'password';
+    el.btnTogglePassword.setAttribute('aria-label', state.showPassword ? '隐藏密码' : '显示密码');
+    el.btnTogglePassword.setAttribute('aria-pressed', String(state.showPassword));
+    el.eyeIcon.innerHTML = state.showPassword
+      ? '<path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.8"/><path d="M3.2 12.8 12.8 3.2"/>'
+      : '<path d="M1.6 8s2.4-4.2 6.4-4.2S14.4 8 14.4 8s-2.4 4.2-6.4 4.2S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.8"/>';
+
+    if (isReg) {
+      updatePasswordPills();
+      if (state.codeSentTo && !state.formError) {
+        el.codeStatusText.textContent = '验证码已发送至 ' + state.codeSentTo;
+        el.codeStatusLine.hidden = false;
+      } else {
+        el.codeStatusLine.hidden = true;
+      }
+    } else {
+      el.codeStatusLine.hidden = true;
+    }
+
+    const busy = Boolean(state.busyPhase);
+    el.loginAccountInput.disabled = busy;
+    el.registerEmailInput.disabled = busy;
+    el.passwordInput.disabled = busy;
+    el.emailCodeInput.disabled = busy;
+    el.btnSubmit.disabled = busy;
+    renderCodeSendButton();
+
+    if (state.busyPhase === 'registering') {
+      el.submitBtnText.textContent = '注册中…';
+    } else if (state.busyPhase === 'autoLogin') {
+      el.submitBtnText.textContent = '正在登录…';
+    } else if (state.busyPhase === 'login') {
+      el.submitBtnText.textContent = '登录中…';
+    } else {
+      el.submitBtnText.textContent = isReg ? '注册并登录' : '登录';
+    }
+
+    renderErrorBanner();
+  }
+
+  function switchAuthMode(nextMode) {
+    if (nextMode === 'register' && !state.registerEnabled) return;
+    if (nextMode === 'register' && !state.registerEmail && state.loginAccount.includes('@')) {
+      state.registerEmail = state.loginAccount.trim();
+      el.registerEmailInput.value = state.registerEmail;
+    }
+    state.authMode = nextMode;
+    clearAllErrors();
+    render();
+    if (nextMode === 'register') {
+      el.registerEmailInput.focus();
+    } else {
+      el.loginAccountInput.focus();
+    }
+  }
+
+  function stopCountdown() {
+    if (countdownTimer !== null) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+    state.codeWait = 0;
+  }
+
+  function startCountdown(seconds) {
+    stopCountdown();
+    state.codeWait = seconds;
+    renderCodeSendButton();
+    countdownTimer = window.setInterval(() => {
+      state.codeWait -= 1;
+      if (state.codeWait <= 0) {
+        stopCountdown();
+      }
+      renderCodeSendButton();
+    }, 1000);
+  }
+
+  /* ==================== Event Wiring ==================== */
+  el.tabLogin.addEventListener('click', () => switchAuthMode('login'));
+  el.tabRegister.addEventListener('click', () => switchAuthMode('register'));
+
+  el.loginAccountInput.addEventListener('input', (e) => {
+    state.loginAccount = e.target.value;
+    setFieldError(el.loginAccountInput, el.loginAccountError, '');
+  });
+  el.loginAccountInput.addEventListener('blur', () => {
+    if (state.authMode === 'login') {
+      setFieldError(el.loginAccountInput, el.loginAccountError, validateLoginAccount(state.loginAccount));
+    }
+  });
+
+  el.registerEmailInput.addEventListener('input', (e) => {
+    state.registerEmail = e.target.value;
+    setFieldError(el.registerEmailInput, el.registerEmailError, '');
+  });
+  el.registerEmailInput.addEventListener('blur', () => {
+    if (state.authMode === 'register') {
+      setFieldError(el.registerEmailInput, el.registerEmailError, validateEmail(state.registerEmail));
+    }
+  });
+
+  el.passwordInput.addEventListener('input', (e) => {
+    state.password = e.target.value;
+    setFieldError(el.passwordInput, el.passwordError, '');
+    if (state.authMode === 'register') updatePasswordPills();
+  });
+  el.passwordInput.addEventListener('blur', () => {
+    const mode = state.registerEnabled ? state.authMode : 'login';
+    setFieldError(el.passwordInput, el.passwordError, validatePassword(state.password, mode));
+  });
+
+  el.emailCodeInput.addEventListener('input', (e) => {
+    const cleaned = e.target.value.replace(/\D/g, '').slice(0, 6);
+    e.target.value = cleaned;
+    state.emailCode = cleaned;
+    setFieldError(el.emailCodeInput, el.emailCodeError, '');
+  });
+  el.emailCodeInput.addEventListener('blur', () => {
+    if (state.authMode === 'register') {
+      setFieldError(el.emailCodeInput, el.emailCodeError, validateEmailCode(state.emailCode));
+    }
+  });
+
+  el.btnTogglePassword.addEventListener('click', () => {
+    state.showPassword = !state.showPassword;
+    render();
+  });
+
+  el.btnSendCode.addEventListener('click', () => {
+    const emailErr = validateEmail(state.registerEmail);
+    setFieldError(el.registerEmailInput, el.registerEmailError, emailErr);
+    if (emailErr) {
+      el.registerEmailInput.focus();
+      return;
+    }
+    state.formError = '';
+    state.formErrorShowLoginCta = false;
+    state.codeBusy = true;
+    render();
+
+    window.setTimeout(() => {
+      state.codeBusy = false;
+      state.codeSentTo = state.registerEmail.trim();
+      startCountdown(120);
+      render();
+      el.emailCodeInput.focus();
+    }, 450);
+  });
+
+  el.btnErrorAction.addEventListener('click', () => {
+    const email = state.registerEmail.trim();
+    if (email) {
+      state.loginAccount = email;
+      el.loginAccountInput.value = email;
+    }
+    switchAuthMode('login');
+  });
+
+  el.authForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const isReg = state.registerEnabled && state.authMode === 'register';
+    state.formError = '';
+    state.formErrorShowLoginCta = false;
+
+    if (!isReg) {
+      const accErr = validateLoginAccount(state.loginAccount);
+      const pwErr = validatePassword(state.password, 'login');
+      setFieldError(el.loginAccountInput, el.loginAccountError, accErr);
+      setFieldError(el.passwordInput, el.passwordError, pwErr);
+      if (accErr || pwErr) return;
+
+      state.busyPhase = 'login';
+      render();
+      window.setTimeout(() => {
+        const accountText = state.loginAccount.trim();
+        state.busyPhase = null;
+        state.loggedIn = true;
+        state.accountView = {
+          ...SAMPLE_LOGGED_IN,
+          displayName: accountText.includes('@') ? accountText.split('@')[0] : accountText,
+          subLabel: accountText,
+        };
+        state.password = '';
+        el.passwordInput.value = '';
+        render();
+      }, 550);
+      return;
+    }
+
+    const emailErr = validateEmail(state.registerEmail);
+    const pwErr = validatePassword(state.password, 'register');
+    const codeErr = validateEmailCode(state.emailCode);
+    setFieldError(el.registerEmailInput, el.registerEmailError, emailErr);
+    setFieldError(el.passwordInput, el.passwordError, pwErr);
+    setFieldError(el.emailCodeInput, el.emailCodeError, codeErr);
+    if (emailErr || pwErr || codeErr) return;
+
+    state.busyPhase = 'registering';
+    render();
+
+    window.setTimeout(() => {
+      if (state.simMode === 'occupied') {
+        state.busyPhase = null;
+        state.formError = '该邮箱已注册，请直接登录';
+        state.formErrorShowLoginCta = true;
+        render();
+        return;
+      }
+      if (state.simMode === 'badCode') {
+        state.busyPhase = null;
+        setFieldError(el.emailCodeInput, el.emailCodeError, '验证码无效或已过期，请核对后重试');
+        render();
+        el.emailCodeInput.focus();
+        el.emailCodeInput.select();
+        return;
+      }
+
+      // 注册成功，无缝保持忙态并自动登录
+      state.busyPhase = 'autoLogin';
+      render();
+      window.setTimeout(() => {
+        const registeredEmail = state.registerEmail.trim();
+        const shortName = registeredEmail.split('@')[0] || registeredEmail;
+        state.busyPhase = null;
+        state.loggedIn = true;
+        state.accountView = {
+          displayName: shortName,
+          subLabel: registeredEmail,
+          vaultUsedText: '0 B',
+          vaultTotalText: '1.0 GB',
+          vaultPercent: 0,
+          replicaUsed: 0,
+          replicaLimit: 3,
+          maxFileText: '单文件 ≤ 25 MB',
+          cloudUsedText: '0 B',
+          cloudTotalText: '20 MB',
+          cloudPercent: 0,
+          cloudExpired: false,
+        };
+        state.loginAccount = registeredEmail;
+        el.loginAccountInput.value = registeredEmail;
+        state.password = '';
+        el.passwordInput.value = '';
+        state.emailCode = '';
+        el.emailCodeInput.value = '';
+        state.codeSentTo = '';
+        stopCountdown();
+        render();
+      }, 550);
+    }, 650);
+  });
+
+  /* ==================== Server Row ==================== */
+  el.btnOfficialServer.addEventListener('click', () => {
+    state.useOfficialServer = true;
+    el.serverError.hidden = true;
+    render();
+  });
+
+  el.customServerForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = el.customServerInput.value.trim();
+    if (!/^https?:\/\/.+/.test(raw)) {
+      el.serverError.textContent = '请输入有效的 http:// 或 https:// 服务器地址';
+      el.serverError.hidden = false;
+      return;
+    }
+    el.serverError.hidden = true;
+    state.customServer = raw;
+    state.useOfficialServer = false;
+    render();
+  });
+
+  /* ==================== Logout Modal ==================== */
+  el.btnOpenLogout.addEventListener('click', () => {
+    el.logoutDialog.hidden = false;
+    el.btnCancelLogout.focus();
+  });
+  el.btnCancelLogout.addEventListener('click', () => {
+    el.logoutDialog.hidden = true;
+  });
+  el.btnConfirmLogout.addEventListener('click', () => {
+    el.logoutDialog.hidden = true;
+    state.loggedIn = false;
+    state.authMode = 'login';
+    clearAllErrors();
+    render();
+  });
+  el.logoutDialog.addEventListener('click', (e) => {
+    if (e.target === el.logoutDialog) el.logoutDialog.hidden = true;
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !el.logoutDialog.hidden) {
+      el.logoutDialog.hidden = true;
+    }
+  });
+
+  /* ==================== Prototype Control Bar ==================== */
+  el.btnThemeLight.addEventListener('click', () => { state.theme = 'light'; render(); });
+  el.btnThemeDark.addEventListener('click', () => { state.theme = 'dark'; render(); });
+
+  el.btnViewLogin.addEventListener('click', () => {
+    state.loggedIn = false;
+    state.busyPhase = null;
+    state.authMode = 'login';
+    clearAllErrors();
+    render();
+  });
+
+  el.btnViewRegister.addEventListener('click', () => {
+    state.loggedIn = false;
+    state.busyPhase = null;
+    state.registerEnabled = true;
+    state.authMode = 'register';
+    clearAllErrors();
+    render();
+  });
+
+  el.btnViewLoggedIn.addEventListener('click', () => {
+    state.loggedIn = true;
+    state.busyPhase = null;
+    state.accountView = { ...SAMPLE_LOGGED_IN };
+    clearAllErrors();
+    render();
+  });
+
+  el.btnToggleRegCap.addEventListener('click', () => {
+    state.registerEnabled = !state.registerEnabled;
+    if (!state.registerEnabled && state.authMode === 'register') {
+      state.authMode = 'login';
+      clearAllErrors();
+    }
+    render();
+  });
+
+  el.btnToggleSocialCap.addEventListener('click', () => {
+    state.socialLoginEnabled = !state.socialLoginEnabled;
+    render();
+  });
+
+  function fillDemoRegisterSample() {
+    state.loggedIn = false;
+    state.registerEnabled = true;
+    state.authMode = 'register';
+    if (!state.registerEmail) {
+      state.registerEmail = 'alice@v5notes.com';
+      el.registerEmailInput.value = state.registerEmail;
+    }
+    if (!state.password) {
+      state.password = 'Abcd123#';
+      el.passwordInput.value = state.password;
+    }
+    if (!state.emailCode) {
+      state.emailCode = '482910';
+      el.emailCodeInput.value = state.emailCode;
+    }
+  }
+
+  el.btnSceneNormal.addEventListener('click', () => {
+    state.simMode = 'normal';
+    clearAllErrors();
+    render();
+  });
+
+  el.btnSceneOccupied.addEventListener('click', () => {
+    state.simMode = 'occupied';
+    fillDemoRegisterSample();
+    clearAllErrors();
+    state.formError = '该邮箱已注册，请直接登录';
+    state.formErrorShowLoginCta = true;
+    render();
+  });
+
+  el.btnSceneBadCode.addEventListener('click', () => {
+    state.simMode = 'badCode';
+    fillDemoRegisterSample();
+    clearAllErrors();
+    setFieldError(el.emailCodeInput, el.emailCodeError, '验证码无效或已过期，请核对后重试');
+    render();
+    el.emailCodeInput.focus();
+  });
+
+  el.btnSceneResetTimer.addEventListener('click', () => {
+    stopCountdown();
+    state.codeSentTo = '';
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
