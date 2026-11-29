@@ -11,6 +11,7 @@ import type {
   PickedMedia,
 } from '@v5notes/vault-plugin-api'
 import { RelativeImageRewriter } from './relativeImages'
+import { installEditorScrollGuard, type EditorScrollGuard } from './editorScrollGuard'
 
 /** Loaded only when the note canvas mounts, so host tests do not pull the editor. */
 export function mountV5Editor(container: HTMLElement, options: EditorMountOptions): EditorSession {
@@ -24,12 +25,14 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
   /** Tail of the ordered update queue, so mode requests are applied in order. */
   let pending: Promise<void> = Promise.resolve()
   let editor: Editor | null = null
+  let scrollGuard: EditorScrollGuard | null = null
   let applyingHost = false
 
   // `attachments/x.png` links resolve through the vault FS before the browser
   // tries (and fails) to fetch them.
   const relativeImages = new RelativeImageRewriter(container, {
     resolve: (relativePath) => options.resolveVaultAsset?.(relativePath) ?? Promise.resolve(''),
+    onResolved: () => scrollGuard?.restoreIfPending(),
   })
 
   const baseVideoPlugin = createVideoPlugin({ locale: options.locale ?? 'zh-CN' })
@@ -85,6 +88,20 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
           },
           onReady: (instance: Editor) => {
             editor = instance
+            scrollGuard?.destroy()
+            scrollGuard = null
+            const doc = instance.getContentElement()
+            if (doc) {
+              scrollGuard = installEditorScrollGuard(container, doc, {
+                beforeReplace: (nodes) => {
+                  for (const node of nodes) {
+                    if (node instanceof Node && 'querySelectorAll' in node) {
+                      relativeImages.rewriteIn(node as ParentNode)
+                    }
+                  }
+                },
+              })
+            }
             options.onReady?.()
           },
           onFindRequest: () => options.onFindRequest?.(),
@@ -140,7 +157,8 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
       if (value === (editor?.getMarkdown() ?? markdown.value)) return
       applyingHost = true
       markdown.value = value
-      editor?.setMarkdown(value)
+      if (scrollGuard) scrollGuard.suspend(() => editor?.setMarkdown(value))
+      else editor?.setMarkdown(value)
       applyingHost = false
     },
     setEditable(value: boolean) {
@@ -210,6 +228,8 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
       return editor.replaceAllMatches(query, replacement, findOptions)
     },
     destroy() {
+      scrollGuard?.destroy()
+      scrollGuard = null
       relativeImages.destroy()
       app.unmount()
       container.replaceChildren()

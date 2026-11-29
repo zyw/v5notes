@@ -2119,7 +2119,13 @@ defineExpose({
     :class="{ 'sidebar-collapsed': !sidebarOpen, 'is-resizing': resizingSidebar || resizingOutline }"
     :style="{ '--sidebar-width': `${sidebarWidth}px`, '--ws-outline-width': `${outlineWidth}px` }"
   >
-    <aside v-show="sidebarOpen" class="sidebar" aria-label="库目录">
+    <aside
+      class="sidebar"
+      :class="{ collapsed: !sidebarOpen }"
+      :aria-hidden="!sidebarOpen"
+      :inert="!sidebarOpen"
+      aria-label="库目录"
+    >
       <div class="sidebar-vault-head">
         <button
           type="button"
@@ -2605,14 +2611,22 @@ defineExpose({
         <header class="editor-toolbar">
           <button
             type="button"
-            class="toolbar-icon"
+            class="toolbar-icon sidebar-toggle"
+            :aria-pressed="sidebarOpen"
             :aria-label="sidebarOpen ? '隐藏侧栏' : '显示侧栏'"
             :title="(sidebarOpen ? '隐藏侧栏' : '显示侧栏') + (sidebarShortcut ? `（${sidebarShortcut}）` : '')"
             @click="sidebarOpen = !sidebarOpen"
           >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <rect x="2.8" y="3.8" width="14.4" height="12.4" rx="2.2" />
-              <path d="M8 4v12" />
+            <svg v-if="sidebarOpen" viewBox="0 0 20 20" aria-hidden="true">
+              <rect class="panel-fill" x="3.2" y="4.2" width="4.8" height="11.6" rx="1.4" />
+              <rect x="2.6" y="3.6" width="14.8" height="12.8" rx="2.4" />
+              <path d="M8.2 3.8v12.4" />
+              <path d="m14.2 7.8-2.4 2.2 2.4 2.2" />
+            </svg>
+            <svg v-else viewBox="0 0 20 20" aria-hidden="true">
+              <rect x="2.6" y="3.6" width="14.8" height="12.8" rx="2.4" />
+              <path d="M6.6 3.8v12.4" />
+              <path d="m10.4 7.8 2.4 2.2-2.4 2.2" />
             </svg>
           </button>
 
@@ -2695,16 +2709,21 @@ defineExpose({
               v-if="selectedPath"
               type="button"
               class="toolbar-icon outline-toggle"
-              :aria-pressed="outlineOpen && outlineTab === 'outline'"
-              :title="(outlineOpen && outlineTab === 'outline' ? '隐藏大纲' : '显示大纲') + (outlineShortcut ? `（${outlineShortcut}）` : '')"
-              :aria-label="outlineOpen && outlineTab === 'outline' ? '隐藏大纲' : '显示大纲'"
+              :aria-pressed="outlineOpen"
+              :title="(outlineOpen ? '隐藏大纲' : '显示大纲') + (outlineShortcut ? `（${outlineShortcut}）` : '')"
+              :aria-label="outlineOpen ? '隐藏大纲' : '显示大纲'"
               @click="toggleOutlinePanel"
             >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <rect x="2.8" y="3.8" width="14.4" height="12.4" rx="2.2" />
-                <path d="M12.5 4v12" />
-                <path v-if="outlineOpen" d="m13.6 8.6 2 1.4-2 1.4" />
-                <path v-else d="m15.6 8.6-2 1.4 2 1.4" />
+              <svg v-if="outlineOpen" viewBox="0 0 20 20" aria-hidden="true">
+                <rect class="panel-fill" x="12" y="4.2" width="4.8" height="11.6" rx="1.4" />
+                <rect x="2.6" y="3.6" width="14.8" height="12.8" rx="2.4" />
+                <path d="M11.8 3.8v12.4" />
+                <path d="m5.8 7.8 2.4 2.2-2.4 2.2" />
+              </svg>
+              <svg v-else viewBox="0 0 20 20" aria-hidden="true">
+                <rect x="2.6" y="3.6" width="14.8" height="12.8" rx="2.4" />
+                <path d="M13.4 3.8v12.4" />
+                <path d="m9.6 7.8-2.4 2.2 2.4 2.2" />
               </svg>
             </button>
           </div>
@@ -2798,7 +2817,14 @@ defineExpose({
         />
       </div>
 
-      <aside v-show="outlineOpen && !!selectedPath" class="outline-sidebar" aria-label="大纲与查找">
+      <aside
+        v-show="!!selectedPath"
+        class="outline-sidebar"
+        :class="{ collapsed: !outlineOpen }"
+        :aria-hidden="!outlineOpen"
+        :inert="!outlineOpen"
+        aria-label="大纲与查找"
+      >
         <div
           class="outline-resize"
           role="separator"

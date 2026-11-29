@@ -9,6 +9,8 @@ import { attachmentRelFromImageUrl } from '../../vault/attachments'
 export interface RelativeImageRewriterOptions {
   /** Resolve a vault-relative path (decoded, forward slashes) to a displayable URL. */
   resolve(relativePath: string): Promise<string>
+  /** Invoked when an async resolution updates at least one connected media element. */
+  onResolved?: () => void
 }
 
 type MediaSrcElement = HTMLImageElement | HTMLSourceElement | HTMLVideoElement | HTMLAudioElement
@@ -27,6 +29,8 @@ function isMediaSrcElement(node: unknown): node is MediaSrcElement {
 export class RelativeImageRewriter {
   private readonly container: HTMLElement
   private readonly resolve: (relativePath: string) => Promise<string>
+  private readonly onResolved?: () => void
+  private readonly resolved = new Map<string, string>()
   private readonly pending = new Map<string, Promise<void>>()
   private readonly waiters = new Map<string, MediaSrcElement[]>()
   private readonly observer: MutationObserver
@@ -34,6 +38,7 @@ export class RelativeImageRewriter {
   constructor(container: HTMLElement, options: RelativeImageRewriterOptions) {
     this.container = container
     this.resolve = options.resolve
+    this.onResolved = options.onResolved
     this.observer = new MutationObserver((records) => this.scan(records))
     this.observer.observe(this.container, {
       childList: true,
@@ -58,25 +63,52 @@ export class RelativeImageRewriter {
         continue
       }
       for (const node of Array.from(record.addedNodes)) {
-        if (isMediaSrcElement(node)) this.handle(node)
-        else if (node instanceof Element) {
-          for (const el of Array.from(node.querySelectorAll(MEDIA_SELECTOR))) {
-            if (isMediaSrcElement(el)) this.handle(el)
-          }
-        }
+        this.rewriteNode(node)
       }
     }
   }
 
-  scanAll(): void {
-    for (const el of Array.from(this.container.querySelectorAll(MEDIA_SELECTOR))) {
+  private rewriteNode(node: Node): void {
+    if (isMediaSrcElement(node)) {
+      this.handle(node)
+    }
+    if (node instanceof Element || node instanceof DocumentFragment) {
+      for (const el of Array.from(node.querySelectorAll(MEDIA_SELECTOR))) {
+        if (isMediaSrcElement(el)) this.handle(el)
+      }
+    }
+  }
+
+  private applyUrl(node: MediaSrcElement, url: string): void {
+    node.src = url
+    if (node instanceof HTMLSourceElement && node.parentElement instanceof HTMLMediaElement) {
+      node.parentElement.load()
+    }
+  }
+
+  /** Synchronously rewrite any cached relative media elements inside a DOM subtree or fragment. */
+  rewriteIn(root: ParentNode): void {
+    if (isMediaSrcElement(root)) {
+      this.handle(root)
+    }
+    for (const el of Array.from(root.querySelectorAll(MEDIA_SELECTOR))) {
       if (isMediaSrcElement(el)) this.handle(el)
     }
+  }
+
+  scanAll(): void {
+    this.rewriteIn(this.container)
   }
 
   handle(el: MediaSrcElement): void {
     const rel = attachmentRelFromImageUrl(el.getAttribute('src'))
     if (!rel) return
+
+    const cached = this.resolved.get(rel)
+    if (cached) {
+      this.applyUrl(el, cached)
+      return
+    }
 
     const list = this.waiters.get(rel)
     if (list) {
@@ -97,13 +129,14 @@ export class RelativeImageRewriter {
           console.warn('[v5md] 无法解析库内附件:', rel)
           return
         }
+        this.resolved.set(rel, url)
+        let updated = false
         for (const node of nodes) {
           if (!node.isConnected || !attachmentRelFromImageUrl(node.getAttribute('src'))) continue
-          node.src = url
-          if (node instanceof HTMLSourceElement && node.parentElement instanceof HTMLMediaElement) {
-            node.parentElement.load()
-          }
+          this.applyUrl(node, url)
+          updated = true
         }
+        if (updated) this.onResolved?.()
       })
     this.pending.set(rel, promise)
   }
@@ -111,6 +144,7 @@ export class RelativeImageRewriter {
   destroy(): void {
     this.observer.disconnect()
     this.container.removeEventListener('error', this.onError, true)
+    this.resolved.clear()
     this.pending.clear()
     this.waiters.clear()
   }
