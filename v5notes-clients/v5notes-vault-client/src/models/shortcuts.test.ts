@@ -304,4 +304,11 @@ describe('vault shortcuts & cross-platform behavior', () => {
       ),
     ).toBeNull()
   })
+
+  it('registers global search on Mod+Shift+F without default conflicts', () => {
+    expect(getShortcutChord('app.globalSearch')).toBe('Mod+Shift+F')
+    expect(getFormattedShortcut('app.globalSearch', 'mac')).toBe('⌘⇧F')
+    expect(getFormattedShortcut('app.globalSearch', 'win')).toBe('Ctrl+Shift+F')
+    expect(findShortcutConflict('Mod+Shift+F', 'app.globalSearch')).toBeNull()
+  })
 })

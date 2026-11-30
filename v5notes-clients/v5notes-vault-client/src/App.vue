@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
@@ -10,11 +10,15 @@ import SettingsView from './views/SettingsView.vue'
 import WorkspaceView from './views/WorkspaceView.vue'
 import VaultBadge from './components/VaultBadge.vue'
 import CreateVaultDialog from './components/CreateVaultDialog.vue'
+import GlobalSearchModal from './components/GlobalSearchModal.vue'
 import VaultAppearanceDialog from './components/VaultAppearanceDialog.vue'
 import VaultQuickSwitcher from './components/VaultQuickSwitcher.vue'
 import VaultRegistryDialog from './components/VaultRegistryDialog.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import type { OpenedVault, VaultRegistryEntry } from './vault/types'
+import type { AttachmentKind } from './vault/attachments'
+import type { GlobalSearchActionItem, GlobalSearchScope } from './vault/globalSearch'
+import { restoreFromTrash, type TrashEntry } from './vault/trash'
 import { applyAppearance, loadAppearancePrefs } from './appearance/themes'
 import {
   applyVaultColorForPath,
@@ -39,7 +43,13 @@ import {
   unregisterVault,
 } from './vault/recent'
 import { vaultWorkspace } from './vault/workspace'
-import { attachExtensionRuntimeVault, getThemeHost } from './extension/runtime'
+import {
+  attachExtensionRuntimeVault,
+  docKindsRevision,
+  getThemeHost,
+  listHostCommands,
+  liveDocKinds,
+} from './extension/runtime'
 import { useAppUpdate } from './update'
 import { applyColorModeChange, isValidColorMode, syncTrayColorMode } from './desktop/traySettings'
 import {
@@ -70,6 +80,8 @@ const createOpen = ref(false)
 const createError = ref<string | null>(null)
 const scanDialogOpen = ref(false)
 const quickSwitcherOpen = ref(false)
+const globalSearchOpen = ref(false)
+const globalSearchScope = ref<GlobalSearchScope>('all')
 const addMenuOpen = ref(false)
 const appearanceTarget = ref<{ rootPath: string; name: string } | null>(null)
 
@@ -82,11 +94,19 @@ const settingsRef = ref<{
   clearSwitching: () => void
   reportSwitchFailure: (message: string) => void
   refreshAppearance: () => void
+  navigateToSection: (targetScope: 'global' | 'vault', sectionId?: string) => void
 } | null>(null)
 const workspaceRef = ref<{
   isDirty: () => boolean
   save: () => Promise<boolean>
   requestClose: () => void
+  openNoteByPath: (
+    path: string,
+    options?: { edit?: boolean; headingText?: string; query?: string },
+  ) => Promise<void>
+  revealDirectory: (path: string) => Promise<void>
+  openAttachments: (kind?: AttachmentKind) => Promise<void>
+  refreshAfterTrashRestore: (restoredPath?: string) => Promise<void>
 } | null>(null)
 
 const account = useAccount()
@@ -552,6 +572,240 @@ const {
 const settingsShortcut = computed(() => getFormattedShortcut('app.settings'))
 const quickSwitchShortcut = computed(() => getFormattedShortcut('vault.quickSwitch'))
 const hubShortcut = computed(() => getFormattedShortcut('vault.hub'))
+const globalSearchShortcut = computed(() => getFormattedShortcut('app.globalSearch'))
+const globalSearchKinds = computed(() => {
+  void docKindsRevision.value
+  return liveDocKinds()
+})
+
+function openGlobalSearch(initialScope: GlobalSearchScope = 'all') {
+  addMenuOpen.value = false
+  hoveredVaultId.value = null
+  sysStatusOpen.value = false
+  globalSearchScope.value = initialScope === 'current' && !vault.value ? 'all' : initialScope
+  globalSearchOpen.value = true
+}
+
+async function openSettingsSection(targetScope: 'global' | 'vault', sectionId?: string) {
+  addMenuOpen.value = false
+  if (page.value === 'workspace' && workspaceDirty.value && workspaceRef.value) {
+    const ok = await workspaceRef.value.save()
+    if (!ok) {
+      banner.value = '请先保存当前笔记再进入设置'
+      return
+    }
+  }
+  if (targetScope === 'vault' && vault.value) {
+    settingsVault.value = vault.value
+  }
+  page.value = 'settings'
+  await nextTick()
+  settingsRef.value?.navigateToSection(targetScope, sectionId)
+}
+
+async function toggleColorModeQuick() {
+  const current = document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'light'
+  const nextMode = current === 'dark' ? 'light' : 'dark'
+  await applyColorModeChange(nextMode, getThemeHost())
+  settingsRef.value?.refreshAppearance()
+}
+
+const globalSearchActions = computed<GlobalSearchActionItem[]>(() => {
+  void docKindsRevision.value
+  void globalSearchOpen.value
+  const items: GlobalSearchActionItem[] = [
+    {
+      id: 'cmd:create-vault',
+      subType: 'command',
+      title: '创建新库',
+      subtitle: '全局操作',
+      keywords: 'new vault create 新建库 创建',
+      run: () => openCreateDialog(),
+    },
+    {
+      id: 'cmd:open-existing',
+      subType: 'command',
+      title: '打开已有文件夹作为库',
+      subtitle: '全局操作',
+      keywords: 'open folder import 打开 导入',
+      run: () => void openExistingVault(),
+    },
+    {
+      id: 'cmd:scan-vaults',
+      subType: 'command',
+      title: '扫描目录找回本地库',
+      subtitle: '全局操作',
+      keywords: 'scan registry 扫描 找回',
+      run: () => openScanDialog(),
+    },
+    {
+      id: 'cmd:hub',
+      subType: 'command',
+      title: '全部库总览',
+      subtitle: '全局导航',
+      shortcut: hubShortcut.value || undefined,
+      keywords: 'hub all vaults 总览 全部库',
+      run: () => openHub(),
+    },
+    {
+      id: 'cmd:quick-switch',
+      subType: 'command',
+      title: '快速切换库',
+      subtitle: '全局导航',
+      shortcut: quickSwitchShortcut.value || undefined,
+      keywords: 'switch vault 切换库',
+      run: () => {
+        if (registryEntries.value.length > 0) quickSwitcherOpen.value = true
+      },
+    },
+    {
+      id: 'cmd:toggle-color-mode',
+      subType: 'command',
+      title: '切换明暗外观',
+      subtitle: '外观',
+      keywords: 'theme dark light 深色 浅色 明暗',
+      run: () => void toggleColorModeQuick(),
+    },
+  ]
+
+  if (vault.value) {
+    const activeVaultName = vault.value.name
+    items.push({
+      id: 'cmd:sync-now',
+      subType: 'command',
+      title: '立即同步当前库',
+      subtitle: `云同步 · ${activeVaultName}`,
+      shortcut: getFormattedShortcut('app.sync') || undefined,
+      keywords: 'sync cloud 同步',
+      run: () => void sync.syncNow(),
+    })
+  }
+
+  for (const hostCmd of listHostCommands()) {
+    items.push({
+      id: `plugin:${hostCmd.pluginId}:${hostCmd.id}`,
+      subType: 'command',
+      title: hostCmd.name,
+      subtitle: `插件命令 · ${hostCmd.pluginId}`,
+      keywords: `${hostCmd.pluginId} ${hostCmd.id} plugin 插件`,
+      run: hostCmd.run,
+    })
+  }
+
+  const globalSections: ReadonlyArray<{ id: string; title: string; keywords: string }> = [
+    { id: 'g-account', title: '设置 · 账户', keywords: 'account login 账户 登录' },
+    { id: 'g-general', title: '设置 · 常规', keywords: 'general autostart 常规 开机启动' },
+    { id: 'g-appearance', title: '设置 · 主题与明暗', keywords: 'theme appearance 主题 外观 明暗' },
+    { id: 'g-shortcuts', title: '设置 · 快捷键', keywords: 'shortcut hotkey 快捷键 键位' },
+    { id: 'g-plugins', title: '设置 · 插件与安全', keywords: 'plugin security 插件 安全' },
+    { id: 'g-catalog', title: '设置 · 插件列表', keywords: 'plugin catalog 插件列表 扩展' },
+    { id: 'g-about', title: '设置 · 关于本机', keywords: 'about update version 关于 更新' },
+  ]
+  for (const sec of globalSections) {
+    items.push({
+      id: `setting:${sec.id}`,
+      subType: 'setting',
+      title: sec.title,
+      subtitle: '全局设置',
+      keywords: `${sec.keywords} settings 设置`,
+      run: () => void openSettingsSection('global', sec.id),
+    })
+  }
+
+  if (vault.value) {
+    const vaultSections: ReadonlyArray<{ id: string; title: string; keywords: string }> = [
+      { id: 'v-colors', title: '库设置 · 库色', keywords: 'color badge 库色 颜色' },
+      { id: 'v-sync', title: '库设置 · 同步', keywords: 'sync cloud 同步' },
+      { id: 'v-backup', title: '库设置 · 备份与迁移', keywords: 'backup migrate 备份 迁移' },
+      { id: 'v-publish', title: '库设置 · 官方发布 / 分享', keywords: 'publish share 发布 分享' },
+    ]
+    for (const sec of vaultSections) {
+      items.push({
+        id: `setting:${sec.id}`,
+        subType: 'setting',
+        title: sec.title,
+        subtitle: `库设置 · ${vault.value.name}`,
+        keywords: `${sec.keywords} vault settings 设置`,
+        run: () => void openSettingsSection('vault', sec.id),
+      })
+    }
+  }
+
+  return items
+})
+
+async function handleGlobalOpenNote(payload: {
+  rootPath: string
+  path: string
+  edit: boolean
+  headingText?: string
+  query?: string
+}) {
+  await switchToVault(payload.rootPath)
+  if (vault.value?.rootPath !== payload.rootPath) return
+  await nextTick()
+  await workspaceRef.value?.openNoteByPath(payload.path, {
+    edit: payload.edit,
+    headingText: payload.headingText,
+    query: payload.query,
+  })
+}
+
+async function handleGlobalOpenDir(payload: { rootPath: string; path: string }) {
+  await switchToVault(payload.rootPath)
+  if (vault.value?.rootPath !== payload.rootPath) return
+  await nextTick()
+  await workspaceRef.value?.revealDirectory(payload.path)
+}
+
+async function handleGlobalOpenAttachment(payload: {
+  rootPath: string
+  rel: string
+  kind: AttachmentKind
+}) {
+  await switchToVault(payload.rootPath)
+  if (vault.value?.rootPath !== payload.rootPath) return
+  await nextTick()
+  await workspaceRef.value?.openAttachments(payload.kind)
+}
+
+async function handleGlobalOpenVault(rootPath: string) {
+  if (missingPaths.value.has(rootPath)) {
+    openHub()
+    return
+  }
+  await switchToVault(rootPath)
+}
+
+async function handleGlobalRestoreTrash(payload: { rootPath: string; entry: TrashEntry }) {
+  try {
+    await restoreFromTrash(payload.rootPath, payload.entry)
+    if (vault.value?.rootPath === payload.rootPath) {
+      await nextTick()
+      await workspaceRef.value?.refreshAfterTrashRestore(
+        payload.entry.kind === 'note' ? payload.entry.originalPath : undefined,
+      )
+    } else {
+      await switchToVault(payload.rootPath)
+      if (vault.value?.rootPath === payload.rootPath) {
+        await nextTick()
+        await workspaceRef.value?.refreshAfterTrashRestore(
+          payload.entry.kind === 'note' ? payload.entry.originalPath : undefined,
+        )
+      }
+    }
+    banner.value = `已还原 ${payload.entry.originalPath}`
+  } catch (error) {
+    banner.value = explain(error)
+  }
+}
+
+function handleGlobalCopyNotice(message: string) {
+  banner.value = message
+  window.setTimeout(() => {
+    if (banner.value === message) banner.value = null
+  }, 2600)
+}
 
 const systemStatus = computed(() => {
   void sysStatusOpen.value
@@ -660,6 +914,16 @@ function shortcutLabelFor(rootPath: string): string {
 function onWindowKeydown(event: KeyboardEvent) {
   if (isRecordingShortcut() || event.isComposing) return
 
+  if (matchesShortcut(event, getShortcutChord('app.globalSearch'))) {
+    event.preventDefault()
+    if (globalSearchOpen.value) {
+      globalSearchOpen.value = false
+    } else {
+      openGlobalSearch('all')
+    }
+    return
+  }
+
   if (matchesShortcut(event, getShortcutChord('vault.quickSwitch'))) {
     if (registryEntries.value.length > 0) {
       event.preventDefault()
@@ -701,6 +965,7 @@ function onWindowKeydown(event: KeyboardEvent) {
     !createOpen.value &&
     !scanDialogOpen.value &&
     !quickSwitcherOpen.value &&
+    !globalSearchOpen.value &&
     !appearanceTarget.value
   ) {
     if (addMenuOpen.value) {
@@ -903,6 +1168,21 @@ onUnmounted(() => {
 
       <div class="rail-footer">
         <button
+          id="rail-search-btn"
+          type="button"
+          class="ribbon-btn"
+          :title="globalSearchShortcut ? `全局搜索（${globalSearchShortcut}）` : '全局搜索'"
+          :aria-label="globalSearchShortcut ? `全局搜索（${globalSearchShortcut}）` : '全局搜索'"
+          :aria-pressed="globalSearchOpen"
+          @click="openGlobalSearch('all')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+        </button>
+
+        <button
           v-if="registryEntries.length"
           type="button"
           class="ribbon-btn"
@@ -1037,6 +1317,7 @@ onUnmounted(() => {
           @create-vault="openCreateDialog"
           @edit-appearance="openAppearanceFor({ rootPath: vault.rootPath, name: vault.name })"
           @open-quick-switcher="quickSwitcherOpen = true"
+          @open-global-search="openGlobalSearch"
         />
       </main>
     </div>
@@ -1150,6 +1431,27 @@ onUnmounted(() => {
       :missing-paths="missingPaths"
       @close="quickSwitcherOpen = false"
       @select="quickSwitcherOpen = false; switchToVault($event)"
+    />
+
+    <GlobalSearchModal
+      :open="globalSearchOpen"
+      :initial-scope="globalSearchScope"
+      :entries="registryEntries"
+      :active-vault-root-path="vault?.rootPath ?? null"
+      :active-vault-name="vault?.name ?? null"
+      :missing-paths="missingPaths"
+      :sync-vault-path="sync.vault.value?.rootPath ?? null"
+      :sync-status="sync.syncing.value ? 'syncing' : (sync.syncStatus.value?.status ?? '')"
+      :kinds="globalSearchKinds"
+      :actions="globalSearchActions"
+      @close="globalSearchOpen = false"
+      @open-note="handleGlobalOpenNote"
+      @open-dir="handleGlobalOpenDir"
+      @open-attachment="handleGlobalOpenAttachment"
+      @open-vault="handleGlobalOpenVault"
+      @restore-trash="handleGlobalRestoreTrash"
+      @open-missing-hub="openHub"
+      @copy-notice="handleGlobalCopyNotice"
     />
 
     <VaultRegistryDialog

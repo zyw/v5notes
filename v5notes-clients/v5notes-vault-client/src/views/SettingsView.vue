@@ -233,6 +233,14 @@ function goGlobalSection(id: string): void {
   })
 }
 
+function navigateToSection(targetScope: SettingsScope, sectionId?: string): void {
+  scope.value = targetScope
+  if (!sectionId) return
+  void nextTick(() => {
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
 /**
  * 每次打开设置时按「库内容最近修改」排一次序；进入后顺序固定，
  * 看设置不等于改库，列表不能在眼前跳动。
@@ -400,7 +408,7 @@ function refreshAppearance(): void {
   refreshExtensionState()
 }
 
-defineExpose({ clearSwitching, reportSwitchFailure, refreshAppearance })
+defineExpose({ clearSwitching, reportSwitchFailure, refreshAppearance, navigateToSection })
 
 /**
  * 删除库 = 从这台机器上删掉这条库记录，不碰磁盘上的笔记。

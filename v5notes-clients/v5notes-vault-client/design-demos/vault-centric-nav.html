@@ -1002,21 +1002,271 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px 6px;
+    gap: 8px;
+    padding: 9px 10px 7px 12px;
+    position: relative;
   }
   .sidebar-section-label {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 650;
     color: var(--muted);
     letter-spacing: 0.04em;
   }
-  .sidebar-tool-icons { display: flex; gap: 2px; }
+  .sidebar-tool-icons {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sidebar-icon-btn {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: background 0.12s, color 0.12s;
+  }
+  .sidebar-icon-btn:hover,
+  .sidebar-icon-btn[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--ink);
+  }
+  .sidebar-icon-btn svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .sidebar-active-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--vault);
+  }
+
+  /* Split Create Button (One-click new note + dropdown for kind/folder) */
+  .sidebar-create-split {
+    display: inline-flex;
+    align-items: stretch;
+    height: 26px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--vault) 34%, var(--line));
+    background: color-mix(in srgb, var(--vault) 13%, var(--panel));
+    color: var(--ink);
+    overflow: hidden;
+    margin-left: 2px;
+    transition: border-color 0.12s, background 0.12s, box-shadow 0.12s;
+  }
+  .sidebar-create-split:hover,
+  .sidebar-create-split.open {
+    border-color: color-mix(in srgb, var(--vault) 58%, var(--line));
+    box-shadow: 0 1px 4px color-mix(in srgb, var(--vault) 18%, transparent);
+  }
+  .sidebar-create-main {
+    width: 26px;
+    display: grid;
+    place-items: center;
+    color: var(--vault);
+    transition: background 0.12s, color 0.12s;
+  }
+  :root[data-color-mode='dark'] .sidebar-create-main {
+    color: var(--ink);
+  }
+  .sidebar-create-main:hover {
+    background: color-mix(in srgb, var(--vault) 16%, transparent);
+  }
+  .sidebar-create-main svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .sidebar-create-caret {
+    width: 18px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    border-left: 1px solid color-mix(in srgb, var(--vault) 24%, var(--line));
+    transition: background 0.12s, color 0.12s;
+  }
+  .sidebar-create-caret:hover,
+  .sidebar-create-caret[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--vault) 16%, transparent);
+    color: var(--ink);
+  }
+  .sidebar-create-caret svg {
+    width: 11px;
+    height: 11px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2.1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Sidebar View & Create Popovers */
+  .sidebar-pop {
+    width: 224px;
+    padding: 8px;
+  }
+  .sidebar-pop-section {
+    display: grid;
+    gap: 6px;
+  }
+  .sidebar-pop-section + .sidebar-pop-section {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .sidebar-pop-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    padding: 0 2px;
+  }
+  .sidebar-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  }
+  .sidebar-seg button {
+    height: 28px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+  }
+  .sidebar-seg button:hover { color: var(--ink); }
+  .sidebar-seg button[aria-checked='true'] {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 650;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+  .sidebar-seg button svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .create-menu-pop {
+    width: 222px;
+    padding: 6px;
+  }
+  .create-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    text-align: left;
+    color: var(--ink);
+    transition: background 0.1s;
+  }
+  .create-menu-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .create-menu-item svg {
+    width: 15px;
+    height: 15px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+  .create-menu-item:hover svg { stroke: var(--vault); }
+  .create-menu-item-label { flex: 1; min-width: 0; }
+  .create-menu-ext {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--muted);
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface);
+  }
+  .create-menu-sep {
+    height: 1px;
+    margin: 5px 6px;
+    background: color-mix(in srgb, var(--line) 75%, transparent);
+  }
 
   .tree-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     padding: 4px 8px 12px;
+  }
+  .tree-dir-wrap {
+    position: relative;
+  }
+  .tree-dir-add {
+    position: absolute;
+    right: 4px;
+    top: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    opacity: 0;
+    transition: opacity 0.12s, background 0.12s, color 0.12s;
+  }
+  .tree-dir-wrap:hover > .tree-dir-add,
+  .tree-dir-add:focus-visible {
+    opacity: 1;
+  }
+  .tree-dir-add:hover {
+    background: color-mix(in srgb, var(--vault) 16%, var(--panel));
+    color: var(--vault);
+  }
+  .tree-dir-add svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .tree-note-ext {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    padding: 0 4px;
+    border-radius: 4px;
+  }
+  .tree-row-sub {
+    margin-left: auto;
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
   }
   .tree-row {
     width: 100%;
@@ -1863,6 +2113,562 @@
     padding: 6px;
   }
 
+  /* ==================== Global Search Modal (Master-Detail Spotlight) ==================== */
+  .gs-backdrop {
+    align-items: start;
+    padding-top: min(7vh, 56px);
+  }
+  .gs-card {
+    width: min(920px, calc(100vw - 32px));
+    height: min(620px, calc(100vh - 96px));
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow-pop);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .gs-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    flex: 0 0 auto;
+  }
+  .gs-head-icon {
+    width: 17px;
+    height: 17px;
+    stroke: var(--accent);
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: 0 0 auto;
+  }
+  .gs-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font-size: 14.5px;
+    color: var(--ink);
+  }
+  .gs-input::placeholder { color: var(--muted); }
+  .gs-clear-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .gs-clear-btn:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+  .gs-clear-btn svg {
+    width: 13px;
+    height: 13px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .gs-opts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+  .gs-opt-btn {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 550;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .gs-opt-btn:hover { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .gs-opt-btn[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .gs-opt-btn.mono { font-family: var(--font-mono); font-size: 11px; }
+
+  .gs-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+    flex: 0 0 auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .gs-bar::-webkit-scrollbar { height: 0; }
+  .gs-scope-select {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    outline: none;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+  .gs-scope-select:focus { border-color: var(--accent); }
+  .gs-bar-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--line);
+    flex: 0 0 auto;
+  }
+  .gs-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+    min-width: 0;
+  }
+  .gs-tab {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .gs-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .gs-tab.active {
+    background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .gs-tab-count {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    opacity: 0.78;
+  }
+  .gs-missing-pill {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--danger-bg);
+    color: var(--danger);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
+  .gs-missing-pill:hover { filter: brightness(0.96); }
+
+  .gs-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+    overflow: hidden;
+  }
+  .gs-results {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px;
+    border-right: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  }
+  .gs-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .gs-group-head:first-child { padding-top: 2px; }
+  .gs-row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 3px 20px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    text-align: left;
+    transition: background 0.08s;
+  }
+  .gs-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .gs-row.focused {
+    background: color-mix(in srgb, var(--row-color, var(--accent)) 13%, var(--bg));
+  }
+  .gs-row-strip {
+    width: 3px;
+    min-height: 22px;
+    align-self: stretch;
+    border-radius: 999px;
+    background: var(--row-color, var(--line));
+  }
+  .gs-row-icon {
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+  .gs-row.focused .gs-row-icon { color: var(--row-color, var(--accent)); }
+  .gs-row-icon svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .gs-row-main { min-width: 0; }
+  .gs-row-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .gs-row-title-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .gs-ext-tag {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .gs-ext-tag.trash { background: var(--danger-bg); color: var(--danger); }
+  .gs-row-meta {
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  .gs-vault-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 5px 0 3px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--row-color, var(--accent)) 14%, transparent);
+    color: var(--ink);
+    font-size: 10.5px;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  .gs-vault-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--row-color, var(--accent));
+  }
+  .gs-row-path {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .gs-snippet {
+    margin-top: 4px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+  }
+  .gs-row-aside {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    font-size: 10.5px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .gs-hit-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--muted);
+  }
+
+  .gs-card mark,
+  .note-render mark.gs-jump-mark {
+    background: color-mix(in srgb, var(--accent) 24%, #f4dc91);
+    color: var(--ink);
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+  :root[data-color-mode='dark'] .gs-card mark,
+  :root[data-color-mode='dark'] .note-render mark.gs-jump-mark {
+    background: color-mix(in srgb, var(--accent) 36%, #594b20);
+    color: #fffefa;
+  }
+
+  /* Zero-state & Empty-state */
+  .gs-zero-section { margin-bottom: 12px; }
+  .gs-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 6px;
+  }
+  .gs-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 11.5px;
+    color: var(--ink);
+  }
+  .gs-chip:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .gs-chip.syntax { font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
+  .gs-chip-x {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1;
+    padding: 0 1px;
+  }
+  .gs-chip-x:hover { color: var(--danger); }
+
+  .gs-empty {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .gs-empty svg {
+    width: 28px;
+    height: 28px;
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.5;
+    opacity: 0.6;
+  }
+  .gs-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  /* Right Live Preview Pane */
+  .gs-preview {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: color-mix(in srgb, var(--bg) 42%, var(--panel));
+    overflow: hidden;
+  }
+  .gs-pv-head {
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    flex: 0 0 auto;
+  }
+  .gs-pv-title-block { min-width: 0; }
+  .gs-pv-crumb {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    flex-wrap: wrap;
+  }
+  .gs-pv-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+    word-break: break-word;
+  }
+  .gs-pv-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .gs-pv-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .gs-pv-btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .gs-pv-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fffefa;
+  }
+  .gs-pv-btn.primary:hover { background: var(--accent-hover); }
+  .gs-pv-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px 18px;
+    font-size: 13px;
+    line-height: 1.68;
+    color: var(--ink);
+  }
+  .gs-pv-md h1 { font-family: var(--font-display); font-size: 18px; margin: 0 0 10px; }
+  .gs-pv-md h2 { font-family: var(--font-display); font-size: 15px; margin: 14px 0 6px; }
+  .gs-pv-md h2.is-target,
+  .gs-pv-md h1.is-target {
+    padding-left: 8px;
+    border-left: 3px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    border-radius: 0 6px 6px 0;
+  }
+  .gs-pv-md p { margin: 0 0 10px; }
+  .gs-pv-md ul { margin: 0 0 10px; padding-left: 18px; }
+  .gs-pv-md blockquote {
+    margin: 10px 0;
+    padding: 6px 10px;
+    border-left: 3px solid var(--line);
+    color: var(--muted);
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+    border-radius: 0 6px 6px 0;
+  }
+  .gs-pv-plain {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .gs-pv-attach-box {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    padding: 18px;
+    display: grid;
+    place-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .gs-pv-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gs-pv-list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    background: var(--panel);
+    font-size: 12.5px;
+    text-align: left;
+  }
+  .gs-pv-list-item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  .gs-pv-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .gs-pv-stat {
+    padding: 9px 10px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  }
+  .gs-pv-stat span { display: block; font-size: 11px; color: var(--muted); }
+  .gs-pv-stat strong { display: block; font-size: 13.5px; margin-top: 2px; }
+
+  .gs-foot {
+    padding: 8px 14px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted);
+    flex: 0 0 auto;
+    background: var(--panel);
+  }
+  .gs-foot-keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .gs-foot-keys span { display: inline-flex; align-items: center; gap: 4px; }
+
+  @media (max-width: 760px) {
+    .gs-body { grid-template-columns: minmax(0, 1fr); }
+    .gs-preview { display: none; }
+    .gs-results { border-right: 0; }
+  }
+
   /* Toast */
   .toast {
     position: fixed;
@@ -1912,9 +2718,13 @@
       <span class="proto-dot"></span>
       <span>模拟保存失败</span>
     </button>
+    <button type="button" class="proto-toggle" id="btn-open-global-search">
+      <span>打开全局搜索</span>
+      <kbd>⌘⇧F</kbd>
+    </button>
     <div class="proto-spacer"></div>
     <span class="proto-kbd-hint">
-      切库 <kbd>⌘1..9</kbd> <kbd>⌘⇧K</kbd> · 返回 <kbd>Esc</kbd>
+      搜索 <kbd>⌘⇧F</kbd> · 切库 <kbd>⌘1..9</kbd> <kbd>⌘⇧K</kbd> · 返回 <kbd>Esc</kbd>
     </span>
   </div>
 
@@ -1930,6 +2740,12 @@
       <div class="rail-scroll" id="rail-scroll" role="navigation" aria-label="已打开与置顶的库"></div>
 
       <div class="rail-footer">
+        <button type="button" class="rail-icon-btn" id="rail-search-btn" title="全局搜索 (⌘⇧F)" aria-label="全局搜索 (⌘⇧F)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.8" />
+            <path d="m19.5 19.5-3.6-3.6" />
+          </svg>
+        </button>
         <button type="button" class="rail-icon-btn" id="rail-hub-btn" title="全部库总览" aria-label="全部库总览">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
@@ -1986,6 +2802,55 @@
     </div>
     <div class="qp-list" id="qp-list"></div>
     <div class="qp-foot" id="qp-foot"></div>
+  </div>
+
+  <!-- Sidebar View & Sort Popover -->
+  <div class="popover sidebar-pop" id="sidebar-view-menu" role="menu" aria-label="笔记视图与排序">
+    <div class="sidebar-pop-section">
+      <span class="sidebar-pop-label">分组方式</span>
+      <div class="sidebar-seg" role="radiogroup" aria-label="分组方式">
+        <button type="button" role="menuitemradio" data-note-group="tree" aria-checked="true">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h5M4 10h5M4 15h5M9 5v10M12 5h4M12 10h4M12 15h4" /></svg>
+          <span>目录树</span>
+        </button>
+        <button type="button" role="menuitemradio" data-note-group="list" aria-checked="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h12" /></svg>
+          <span>单列表</span>
+        </button>
+      </div>
+    </div>
+    <div class="sidebar-pop-section">
+      <span class="sidebar-pop-label">排序方式</span>
+      <div class="sidebar-seg" role="radiogroup" aria-label="排序方式">
+        <button type="button" role="menuitemradio" data-note-sort="name" aria-checked="true">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h9M4 14h6" /></svg>
+          <span>按名称</span>
+        </button>
+        <button type="button" role="menuitemradio" data-note-sort="updated" aria-checked="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" /><path d="M10 6.8V10l2.4 1.6" /></svg>
+          <span>最近更新</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sidebar Create Popover -->
+  <div class="popover create-menu-pop" id="sidebar-create-menu" role="menu" aria-label="新建">
+    <button type="button" class="create-menu-item" role="menuitem" data-create-kind="markdown">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M9 15v-4l2 2.2L13 11v4"/></svg>
+      <span class="create-menu-item-label">Markdown 笔记</span>
+      <span class="create-menu-ext">.md</span>
+    </button>
+    <button type="button" class="create-menu-item" role="menuitem" data-create-kind="text">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M9 12h6M9 16h4"/></svg>
+      <span class="create-menu-item-label">纯文本笔记</span>
+      <span class="create-menu-ext">.txt</span>
+    </button>
+    <div class="create-menu-sep" role="separator"></div>
+    <button type="button" class="create-menu-item" role="menuitem" data-create-kind="dir">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/></svg>
+      <span class="create-menu-item-label">新建目录</span>
+    </button>
   </div>
 
   <!-- Create / Edit Vault Appearance Modal -->
@@ -2050,6 +2915,57 @@
     </div>
   </div>
 
+  <!-- Cmd+Shift+F Global Search Modal -->
+  <div class="modal-backdrop gs-backdrop" id="gs-modal" role="dialog" aria-modal="true" aria-label="全局搜索">
+    <div class="gs-card">
+      <div class="gs-head">
+        <svg class="gs-head-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input
+          type="text"
+          id="gs-input"
+          class="gs-input"
+          placeholder="搜索全部库的笔记、标题、目录、附件、库或命令…"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="gs-clear-btn" id="gs-clear-btn" aria-label="清空输入" title="清空输入" style="display:none;">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+        <div class="gs-opts" role="group" aria-label="匹配选项">
+          <button type="button" class="gs-opt-btn mono" id="gs-opt-case" aria-pressed="false" title="区分大小写">Aa</button>
+          <button type="button" class="gs-opt-btn" id="gs-opt-title" aria-pressed="false" title="仅匹配标题、名称与路径">仅标题</button>
+          <button type="button" class="gs-opt-btn" id="gs-opt-trash" aria-pressed="false" title="包含本地回收站条目">含回收站</button>
+        </div>
+        <kbd>Esc</kbd>
+      </div>
+
+      <div class="gs-bar">
+        <select id="gs-scope-select" class="gs-scope-select" aria-label="搜索范围"></select>
+        <span class="gs-bar-sep" aria-hidden="true"></span>
+        <div class="gs-tabs" id="gs-tabs" role="tablist" aria-label="结果分类"></div>
+        <button type="button" class="gs-missing-pill" id="gs-missing-pill" style="display:none;"></button>
+      </div>
+
+      <div class="gs-body">
+        <div class="gs-results" id="gs-results" role="listbox" aria-label="搜索结果"></div>
+        <aside class="gs-preview" id="gs-preview" aria-label="结果预览"></aside>
+      </div>
+
+      <div class="gs-foot">
+        <div class="gs-foot-keys">
+          <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+          <span><kbd>↵</kbd> 打开</span>
+          <span><kbd>⌘↵</kbd> 直接编辑</span>
+          <span><kbd>Tab</kbd> 切分类</span>
+        </div>
+        <span id="gs-foot-summary"></span>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -2100,8 +3016,10 @@
     return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? '#fffefa' : '#1f1d18';
   }
 
-  function makeNote(id, title, body) {
-    return { id, kind: 'note', name: title, content: body };
+  let initialSeq = 1000;
+  function makeNote(id, title, body, ext = '.md', updatedAt = '今天') {
+    initialSeq -= 1;
+    return { id, kind: 'note', name: title, ext, updatedAt, updatedSeq: initialSeq, content: body };
   }
 
   function initialMultiVaults() {
@@ -2121,6 +3039,13 @@
         lastOpenedAt: '2 分钟前',
         order: 1,
         lastSelectedNoteId: 'n-res-1',
+        attachments: [
+          { id: 'att-res-1', rel: 'attachments/vault-rail-map.png', name: 'vault-rail-map.png', kind: 'image', sizeLabel: '248 KB', updatedAt: '今天', refs: ['文献综述/多库导航模型调研.md'] },
+          { id: 'att-res-2', rel: 'attachments/interview-clip.m4a', name: 'interview-clip.m4a', kind: 'audio', sizeLabel: '3.4 MB', updatedAt: '昨天', refs: ['实验记录.md'] },
+        ],
+        trash: [
+          { id: 'tr-res-1', name: '旧版导航草稿', ext: '.md', originalPath: '文献综述/旧版导航草稿.md', deletedAt: '昨天 18:40', kind: 'note', content: '# 旧版导航草稿\n\n早期通过独立欢迎页切换库的方案，已由左侧 48px 轨道取代。' },
+        ],
         notes: [
           {
             id: 'f-res-1',
@@ -2128,11 +3053,12 @@
             name: '文献综述',
             open: true,
             children: [
-              makeNote('n-res-1', '多库导航模型调研', '# 多库导航模型调研\n\n本地库即工作区：用户打开客户端后直接落入最近库，不再经过静态欢迎页拦截。\n\n## 核心原则\n\n- 左侧 48px 轨道承载所有已置顶与常用库\n- 节气库色 + 1~2 字短标或极简图标形成稳定空间记忆\n- 切换库自动保存当前草稿，失败则原地停留\n\n> 「工作区」不是一个独立页面，而是当前激活库本身。'),
-              makeNote('n-res-2', '节气色彩对比度笔记', '# 节气色彩对比度笔记\n\n针对秋分（#c4a882）与谷雨（#9aab8c）等浅色库标，自动计算前景墨色以保障可读性。'),
+              makeNote('n-res-1', '多库导航模型调研', '# 多库导航模型调研\n\n本地库即工作区：用户打开客户端后直接落入最近库，不再经过静态欢迎页拦截。\n\n## 核心原则\n\n- 左侧 48px 轨道承载所有已置顶与常用库\n- 节气库色 + 1~2 字短标或极简图标形成稳定空间记忆\n- 切换库自动保存当前草稿，失败则原地停留\n\n## 全局搜索设计要点\n\n跨库检索需要同时展示库色标识、相对路径与上下文高亮，并支持先预览再切换。\n\n> 「工作区」不是一个独立页面，而是当前激活库本身。', '.md', '2 分钟前'),
+              makeNote('n-res-2', '节气色彩对比度笔记', '# 节气色彩对比度笔记\n\n针对秋分（#c4a882）与谷雨（#9aab8c）等浅色库标，自动计算前景墨色以保障可读性。\n\n## 对比度校验表\n\n确保深浅模式下高亮与图标均满足 WCAG AA 标准。', '.md', '今天'),
             ],
           },
-          makeNote('n-res-3', '实验记录', '# 实验记录\n\n待整理下周评审材料与用户测试记录。'),
+          makeNote('n-res-3', '实验记录', '# 实验记录\n\n待整理下周评审材料与用户测试记录，包含全局搜索首屏响应时间基准。', '.md', '昨天'),
+          makeNote('n-res-4', 'bench-notes', 'search_scan_ms=14\nfts_ready=false\nnotes_scanned=184\n跨库全文搜索基准采样记录（纯文本 .txt 笔记同样纳入检索）。', '.txt', '3 天前'),
         ],
       },
       {
@@ -2150,9 +3076,33 @@
         lastOpenedAt: '1 小时前',
         order: 2,
         lastSelectedNoteId: 'n-work-1',
+        attachments: [
+          { id: 'att-work-1', rel: 'attachments/sync-flow.svg', name: 'sync-flow.svg', kind: 'image', sizeLabel: '42 KB', updatedAt: '2 天前', refs: ['Q4 架构演进.md'] },
+          { id: 'att-work-2', rel: 'attachments/demo-capture.mp4', name: 'demo-capture.mp4', kind: 'video', sizeLabel: '8.2 MB', updatedAt: '上周', refs: ['周会纪要.md'] },
+        ],
+        trash: [
+          { id: 'tr-work-1', name: '临时接口清单', ext: '.txt', originalPath: '项目管理/临时接口清单.txt', deletedAt: '3 天前', kind: 'note', content: 'GET /api/sync/cursor\nPOST /api/sync/push\n已迁入正式同步规范文档。' },
+        ],
         notes: [
-          makeNote('n-work-1', 'Q4 架构演进', '# Q4 架构演进\n\n这个库与「个人随笔」同名（都叫 `notes`），悬停与快切列表中会自动显示差异路径 `Work/notes`。\n\n- 完成单窗口无损切库状态机\n- 接入 `.v5notes/appearance.json` 短标字段'),
-          makeNote('n-work-2', '周会纪要', '# 周会纪要\n\n确认了全部库总览支持筛选与置顶排序。'),
+          {
+            id: 'f-work-1',
+            kind: 'dir',
+            name: '项目管理',
+            open: true,
+            children: [
+              makeNote('n-work-1', 'Q4 架构演进', '# Q4 架构演进\n\n这个库与「个人随笔」同名（都叫 `notes`），悬停与快切列表中会自动显示差异路径 `Work/notes`。\n\n## 同步与搜索里程碑\n\n- 完成单窗口无损切库状态机\n- 接入 `.v5notes/appearance.json` 短标字段\n- 规划跨库全局搜索（支持笔记、标题、目录与附件）', '.md', '1 小时前'),
+              makeNote('n-work-2', '周会纪要', '# 周会纪要\n\n确认了全部库总览支持筛选与置顶排序。\n\n## 下周跟进\n\n- 评审全局搜索快捷键 `⌘⇧F` 与双栏预览交互', '.md', '昨天'),
+            ],
+          },
+          {
+            id: 'f-work-2',
+            kind: 'dir',
+            name: 'Templates',
+            open: false,
+            children: [
+              makeNote('n-work-3', '会议纪要模板', '# 会议纪要模板\n\n- 参会人\n- 决议事项\n- 待办跟踪', '.md', '上周'),
+            ],
+          },
         ],
       },
       {
@@ -2170,8 +3120,21 @@
         lastOpenedAt: '昨天',
         order: 3,
         lastSelectedNoteId: 'n-per-1',
+        attachments: [
+          { id: 'att-per-1', rel: 'attachments/pour-over-ratio.png', name: 'pour-over-ratio.png', kind: 'image', sizeLabel: '612 KB', updatedAt: '昨天', refs: ['周末书单与咖啡.md'] },
+        ],
+        trash: [],
         notes: [
-          makeNote('n-per-1', '周末书单与咖啡', '# 周末书单与咖啡\n\n同名库 `Personal/notes`：在轨道上通过缥碧色 + 「私」字短标一眼区分。\n\n- 尝试浅烘埃塞俄比亚手冲\n- 读完《设计心理学》第三章'),
+          makeNote('n-per-1', '周末书单与咖啡', '# 周末书单与咖啡\n\n同名库 `Personal/notes`：在轨道上通过缥碧色 + 「私」字短标一眼区分。\n\n## 手冲参数\n\n- 尝试浅烘埃塞俄比亚手冲（水温 92℃，1:15）\n- 读完《设计心理学》第三章', '.md', '昨天'),
+          {
+            id: 'f-per-1',
+            kind: 'dir',
+            name: '日记',
+            open: false,
+            children: [
+              makeNote('n-per-2', '2026-11-29', '# 2026-11-29\n\n整理了个人知识库的目录结构，把日常摘录和项目文档拆分到不同库。', '.md', '昨天'),
+            ],
+          },
         ],
       },
       {
@@ -2189,8 +3152,13 @@
         lastOpenedAt: '3 天前',
         order: 4,
         lastSelectedNoteId: 'n-arch-1',
+        attachments: [
+          { id: 'att-arch-1', rel: 'attachments/conflict-state-machine.png', name: 'conflict-state-machine.png', kind: 'image', sizeLabel: '184 KB', updatedAt: '3 天前', refs: ['同步引擎状态机.md'] },
+        ],
+        trash: [],
         notes: [
-          makeNote('n-arch-1', '同步引擎状态机', '# 同步引擎状态机\n\n正在演示同步中状态：左侧轨道右下角仅在同步中或路径失效时显示状态点，平时保持零干扰。'),
+          makeNote('n-arch-1', '同步引擎状态机', '# 同步引擎状态机\n\n正在演示同步中状态：左侧轨道右下角仅在同步中或路径失效时显示状态点，平时保持零干扰。\n\n## 冲突处理原则\n\n本地未保存草稿优先落盘，再触发拉取与合并，绝不静默覆盖用户编辑。', '.md', '3 天前'),
+          makeNote('n-arch-2', '索引与全文检索备忘', '# 索引与全文检索备忘\n\n搜索层采用 `scoreNoteHit` 评分模型：标题精确命中 > 前缀命中 > 标题包含 > 路径与正文命中。\n\n## 多库并发扫描\n\n对已登记的可用库并行扫描，自动跳过 `.v5notes/` 元数据与失效路径。', '.md', '4 天前'),
         ],
       },
       {
@@ -2208,8 +3176,10 @@
         lastOpenedAt: '5 天前',
         order: 5,
         lastSelectedNoteId: 'n-read-1',
+        attachments: [],
+        trash: [],
         notes: [
-          makeNote('n-read-1', '信息建筑摘记', '# 信息建筑摘记\n\n空间稳定性让高频切换变得无需思考。'),
+          makeNote('n-read-1', '信息建筑摘记', '# 信息建筑摘记\n\n空间稳定性让高频切换变得无需思考。\n\n## 搜索与导航互补\n\n目录树解决已知位置的浏览，全局搜索解决跨库模糊回忆与直达。', '.md', '5 天前'),
         ],
       },
       {
@@ -2227,8 +3197,10 @@
         lastOpenedAt: '1 周前',
         order: 6,
         lastSelectedNoteId: 'n-lab-1',
+        attachments: [],
+        trash: [],
         notes: [
-          makeNote('n-lab-1', 'WebView 渲染性能', '# WebView 渲染性能\n\n测试大容量库目录树滚动帧率。'),
+          makeNote('n-lab-1', 'WebView 渲染性能', '# WebView 渲染性能\n\n测试大容量库目录树滚动帧率与全文检索防抖延迟。', '.md', '1 周前'),
         ],
       },
       {
@@ -2246,8 +3218,10 @@
         lastOpenedAt: '2 周前',
         order: 7,
         lastSelectedNoteId: 'n-wk-1',
+        attachments: [],
+        trash: [],
         notes: [
-          makeNote('n-wk-1', '第 48 周小结', '# 第 48 周小结\n\n完成交互原型设计与验证。'),
+          makeNote('n-wk-1', '第 48 周小结', '# 第 48 周小结\n\n完成交互原型设计与验证，同步整理了下季度的全局搜索方案。', '.md', '2 周前'),
         ],
       },
       {
@@ -2265,6 +3239,8 @@
         lastOpenedAt: '2 个月前',
         order: 8,
         lastSelectedNoteId: null,
+        attachments: [],
+        trash: [],
         notes: [],
       },
     ];
@@ -2286,10 +3262,26 @@
     hubFilter: 'all', // 'all' | 'pinned' | 'cloud' | 'missing'
     hubSort: 'recent', // 'recent' | 'name'
     settingsScope: 'vault', // 'global' | 'vault'
+    noteGroup: 'tree', // 'tree' | 'list'
+    noteSort: 'name', // 'name' | 'updated'
+    defaultDocKind: 'markdown', // 'markdown' | 'text'
     qpFocusIndex: 0,
     cmdFocusIndex: 0,
     modal: null, // { mode: 'edit' | 'create', vaultId?: string, name, badgeType, badgeText, badgeIcon, colorId }
     toastTimer: null,
+    highlightTerm: '',
+    gs: {
+      open: false,
+      query: '',
+      scope: 'all', // 'all' | 'current' | vaultId
+      tab: 'all', // 'all' | 'note' | 'heading' | 'dir' | 'attachment' | 'vault' | 'action' | 'trash'
+      caseSensitive: false,
+      titleOnly: false,
+      includeTrash: false,
+      focusIndex: 0,
+      items: [],
+      recentQueries: ['全局搜索', '同步', 'notes', 'attachments'],
+    },
   };
 
   /* ==================== Disambiguated Path Helper ==================== */
@@ -2408,6 +3400,7 @@
     state.activeVaultId = vaultId;
     state.view = 'workspace';
     state.editorMode = 'preview';
+    state.highlightTerm = '';
     // Bump recency order for unpinned vaults
     if (!target.pinned) {
       const minUnpinned = Math.min(
@@ -2448,10 +3441,29 @@
   }
 
   /* ==================== Markdown Lightweight Preview ==================== */
-  function renderMarkdownPreview(md) {
+  function highlightText(text, term, caseSensitive = false, markClass = '') {
+    const raw = String(text || '');
+    const q = String(term || '').trim();
+    if (!q) return escapeHtml(raw);
+    const tokens = q.split(/\s+/).filter(Boolean).map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!tokens.length) return escapeHtml(raw);
+    const re = new RegExp(`(${tokens.join('|')})`, caseSensitive ? 'g' : 'gi');
+    const cls = markClass ? ` class="${markClass}"` : '';
+    let out = '';
+    let last = 0;
+    raw.replace(re, (m, _g, idx) => {
+      out += escapeHtml(raw.slice(last, idx)) + `<mark${cls}>${escapeHtml(m)}</mark>`;
+      last = idx + m.length;
+      return m;
+    });
+    return out + escapeHtml(raw.slice(last));
+  }
+
+  function renderMarkdownPreview(md, highlightQuery = '', caseSensitive = false, targetHeading = '', markClass = '') {
     const lines = String(md || '').split('\n');
     let html = '';
     let inUl = false;
+    const fmt = str => highlightQuery ? highlightText(str, highlightQuery, caseSensitive, markClass) : escapeHtml(str);
     for (const raw of lines) {
       const line = raw.trim();
       if (!line) {
@@ -2460,19 +3472,23 @@
       }
       if (line.startsWith('# ')) {
         if (inUl) { html += '</ul>'; inUl = false; }
-        html += `<h1>${escapeHtml(line.slice(2))}</h1>`;
+        const txt = line.slice(2);
+        const cls = targetHeading && txt === targetHeading ? ' class="is-target"' : '';
+        html += `<h1${cls}>${fmt(txt)}</h1>`;
       } else if (line.startsWith('## ')) {
         if (inUl) { html += '</ul>'; inUl = false; }
-        html += `<h2 style="font-family:var(--font-display);font-size:19px;margin:20px 0 8px;">${escapeHtml(line.slice(3))}</h2>`;
+        const txt = line.slice(3);
+        const cls = targetHeading && txt === targetHeading ? ' class="is-target"' : '';
+        html += `<h2${cls} style="font-family:var(--font-display);font-size:19px;margin:20px 0 8px;">${fmt(txt)}</h2>`;
       } else if (line.startsWith('> ')) {
         if (inUl) { html += '</ul>'; inUl = false; }
-        html += `<blockquote>${escapeHtml(line.slice(2))}</blockquote>`;
+        html += `<blockquote>${fmt(line.slice(2))}</blockquote>`;
       } else if (line.startsWith('- ')) {
         if (!inUl) { html += '<ul>'; inUl = true; }
-        html += `<li>${escapeHtml(line.slice(2))}</li>`;
+        html += `<li>${fmt(line.slice(2))}</li>`;
       } else {
         if (inUl) { html += '</ul>'; inUl = false; }
-        html += `<p>${escapeHtml(line)}</p>`;
+        html += `<p>${fmt(line)}</p>`;
       }
     }
     if (inUl) html += '</ul>';
@@ -2748,29 +3764,112 @@
     document.getElementById('launch-scan').addEventListener('click', () => simulateScanRecover());
   }
 
+  function sortSidebarNodes(nodes) {
+    const list = [...(nodes || [])];
+    return list.sort((a, b) => {
+      if (a.kind === 'dir' && b.kind !== 'dir') return -1;
+      if (a.kind !== 'dir' && b.kind === 'dir') return 1;
+      if (state.noteSort === 'updated') {
+        return (b.updatedSeq || 0) - (a.updatedSeq || 0) || a.name.localeCompare(b.name, 'zh-CN');
+      }
+      return a.name.localeCompare(b.name, 'zh-CN');
+    });
+  }
+
   function renderTreeNodes(nodes, selectedId) {
-    return nodes.map(node => {
+    return sortSidebarNodes(nodes).map(node => {
       if (node.kind === 'dir') {
         const isOpen = node.open !== false;
         return `
-          <div>
+          <div class="tree-dir-wrap">
             <button type="button" class="tree-row" data-toggle-dir="${node.id}">
               <svg class="tree-chevron ${isOpen ? 'open' : ''}" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
               <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-              <span>${escapeHtml(node.name)}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(node.name)}</span>
+            </button>
+            <button type="button" class="tree-dir-add" data-dir-new-note="${node.id}" title="在「${escapeHtml(node.name)}」中新建笔记" aria-label="在「${escapeHtml(node.name)}」中新建笔记">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             ${isOpen ? `<div class="tree-children">${renderTreeNodes(node.children || [], selectedId)}</div>` : ''}
           </div>
         `;
       }
+      const extTag = node.ext === '.txt' ? '<span class="tree-note-ext">txt</span>' : '';
       return `
         <button type="button" class="tree-row ${node.id === selectedId ? 'active' : ''}" data-open-note="${node.id}">
           <span style="width:12px;flex:0 0 auto;"></span>
           <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>
-          <span>${escapeHtml(node.name)}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(node.name)}</span>
+          ${extTag}
         </button>
       `;
     }).join('');
+  }
+
+  function renderFlatNoteList(nodes, selectedId) {
+    const { notes } = flattenVaultTree(nodes);
+    const sorted = [...notes].sort((a, b) => {
+      if (state.noteSort === 'updated') {
+        return (b.note.updatedSeq || 0) - (a.note.updatedSeq || 0) || a.note.name.localeCompare(b.note.name, 'zh-CN');
+      }
+      return a.note.name.localeCompare(b.note.name, 'zh-CN');
+    });
+    return sorted.map(({ note, parentPath }) => `
+      <button type="button" class="tree-row ${note.id === selectedId ? 'active' : ''}" data-open-note="${note.id}">
+        <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(note.name)}</span>
+        ${note.ext === '.txt' ? '<span class="tree-note-ext">txt</span>' : parentPath ? `<span class="tree-row-sub">${escapeHtml(parentPath)}</span>` : ''}
+      </button>
+    `).join('');
+  }
+
+  let noteCreateCounter = 0;
+  function createNoteInActiveVault(kind = state.defaultDocKind, targetDirId = null) {
+    const v = activeVault();
+    if (!v || v.missing) return;
+    if (state.dirty && !commitDirtyIfPossible('已自动保存当前笔记')) return;
+    noteCreateCounter += 1;
+    const isTxt = kind === 'text';
+    const ext = isTxt ? '.txt' : '.md';
+    const id = `n-${Date.now()}-${noteCreateCounter}`;
+    const title = isTxt ? `纯文本 ${noteCreateCounter}` : `新建笔记 ${noteCreateCounter}`;
+    const body = isTxt ? '' : `# ${title}\n\n`;
+    const note = { ...makeNote(id, title, body, ext, '刚刚'), updatedSeq: Date.now() };
+    state.defaultDocKind = kind;
+    if (targetDirId) {
+      const dir = (function findDir(list) {
+        for (const item of list || []) {
+          if (item.kind === 'dir' && item.id === targetDirId) return item;
+          if (item.kind === 'dir') { const hit = findDir(item.children); if (hit) return hit; }
+        }
+        return null;
+      })(v.notes);
+      if (dir) {
+        dir.open = true;
+        dir.children = dir.children || [];
+        dir.children.unshift(note);
+      } else {
+        v.notes.unshift(note);
+      }
+    } else {
+      v.notes.unshift(note);
+    }
+    v.lastSelectedNoteId = id;
+    state.editorMode = 'edit';
+    state.highlightTerm = '';
+    render();
+    showToast(`已新建${isTxt ? '纯文本' : ' Markdown '}笔记「${title}」`);
+  }
+
+  function createDirInActiveVault() {
+    const v = activeVault();
+    if (!v || v.missing) return;
+    const count = flattenVaultTree(v.notes).dirs.length + 1;
+    const name = `新建目录 ${count}`;
+    v.notes.unshift({ id: `f-${Date.now()}`, kind: 'dir', name, open: true, children: [] });
+    state.noteGroup = 'tree';
+    render();
+    showToast(`已新建目录「${name}」`);
   }
 
   function renderWorkspaceView() {
@@ -2828,17 +3927,33 @@
           <div class="sidebar-tools">
             <span class="sidebar-section-label">笔记</span>
             <div class="sidebar-tool-icons">
-              <button type="button" class="icon-btn-sm" id="new-note-btn" title="新建笔记" aria-label="新建笔记">
-                <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              <button type="button" class="sidebar-icon-btn" id="sidebar-search-btn" title="在当前库中搜索" aria-label="在当前库中搜索">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               </button>
-              <button type="button" class="icon-btn-sm" id="edit-vault-look-btn" title="编辑库外观与短标" aria-label="编辑库外观与短标">
-                <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="2.5"/><path d="M12 2a10 10 0 1 0 10 10c0-1.5-1.2-2.5-2.5-2.5H17a2 2 0 0 1-2-2V5.5A3.5 3.5 0 0 0 12 2Z"/></svg>
+              <button type="button" class="sidebar-icon-btn" id="sidebar-view-btn" title="分组与排序" aria-label="分组与排序" aria-haspopup="menu" aria-expanded="false">
+                <svg viewBox="0 0 24 24">
+                  <path d="M4 6h16M4 12h16M4 18h16"/>
+                  <circle cx="9" cy="6" r="2"/>
+                  <circle cx="15" cy="12" r="2"/>
+                  <circle cx="8" cy="18" r="2"/>
+                </svg>
+                ${state.noteGroup !== 'tree' || state.noteSort !== 'name' ? '<span class="sidebar-active-dot" aria-hidden="true"></span>' : ''}
               </button>
+              <div class="sidebar-create-split" id="sidebar-create-split">
+                <button type="button" class="sidebar-create-main" id="new-note-btn" title="${state.defaultDocKind === 'text' ? '新建纯文本笔记 (⌘N)' : '新建 Markdown 笔记 (⌘N)'}" aria-label="新建笔记">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <button type="button" class="sidebar-create-caret" id="new-note-menu-btn" title="选择新建类型或目录 (⌘⇧N)" aria-label="更多新建选项" aria-haspopup="menu" aria-expanded="false">
+                  <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+              </div>
             </div>
           </div>
 
           <div class="tree-scroll">
-            ${v.notes.length ? renderTreeNodes(v.notes, note?.id) : '<p style="padding:16px 10px;font-size:12.5px;color:var(--muted);">库内还没有笔记</p>'}
+            ${v.notes.length
+              ? (state.noteGroup === 'list' ? renderFlatNoteList(v.notes, note?.id) : renderTreeNodes(v.notes, note?.id))
+              : '<p style="padding:16px 10px;font-size:12.5px;color:var(--muted);">库内还没有笔记</p>'}
           </div>
 
           <footer class="sidebar-footer">
@@ -2887,7 +4002,9 @@
                 ${note ? (
                   state.editorMode === 'edit'
                     ? `<textarea class="note-textarea" id="note-editor-area" aria-label="编辑笔记">${escapeHtml(note.content)}</textarea>`
-                    : `<div class="note-render">${renderMarkdownPreview(note.content)}</div>`
+                    : note.ext === '.txt'
+                      ? `<pre class="gs-pv-plain">${highlightText(note.content, state.highlightTerm, false, 'gs-jump-mark')}</pre>`
+                      : `<div class="note-render">${renderMarkdownPreview(note.content, state.highlightTerm, false, '', 'gs-jump-mark')}</div>`
                 ) : '<p style="color:var(--muted);">从左侧选择或新建一篇笔记</p>'}
               </div>
             </div>
@@ -2935,15 +4052,26 @@
     const expandBtn = document.getElementById('expand-sidebar-btn');
     if (expandBtn) expandBtn.addEventListener('click', () => { state.sidebarOpen = true; render(); });
 
-    document.getElementById('edit-vault-look-btn').addEventListener('click', () => openEditVaultModal(v.id));
+    const sideSearchBtn = document.getElementById('sidebar-search-btn');
+    if (sideSearchBtn) sideSearchBtn.addEventListener('click', () => openGlobalSearch({ scope: 'current' }));
+    const sideViewBtn = document.getElementById('sidebar-view-btn');
+    if (sideViewBtn) {
+      sideViewBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        toggleSidebarPopover('sidebar-view-menu', sideViewBtn);
+      });
+    }
     document.getElementById('new-note-btn').addEventListener('click', () => {
-      const id = `n-${Date.now()}`;
-      const num = v.notes.length + 1;
-      v.notes.unshift(makeNote(id, `新建笔记 ${num}`, `# 新建笔记 ${num}\n\n在「${v.name}」中记录新想法。`));
-      v.lastSelectedNoteId = id;
-      state.editorMode = 'edit';
-      render();
+      closePopovers();
+      createNoteInActiveVault(state.defaultDocKind);
     });
+    const newMenuBtn = document.getElementById('new-note-menu-btn');
+    if (newMenuBtn) {
+      newMenuBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        toggleSidebarPopover('sidebar-create-menu', newMenuBtn, document.getElementById('sidebar-create-split'));
+      });
+    }
     document.getElementById('trash-btn').addEventListener('click', () => showToast('回收站为空（仅本机保留）'));
     document.getElementById('cmd-palette-btn').addEventListener('click', () => openCmdModal());
     document.getElementById('toggle-outline-btn').addEventListener('click', () => {
@@ -2984,11 +4112,19 @@
       });
     });
 
+    document.querySelectorAll('[data-dir-new-note]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        createNoteInActiveVault(state.defaultDocKind, btn.dataset.dirNewNote);
+      });
+    });
+
     document.querySelectorAll('[data-open-note]').forEach(btn => {
       btn.addEventListener('click', () => {
         if (state.dirty && !commitDirtyIfPossible('已自动保存当前笔记')) return;
         v.lastSelectedNoteId = btn.dataset.openNote;
         state.editorMode = 'preview';
+        state.highlightTerm = '';
         render();
       });
     });
@@ -3211,7 +4347,7 @@
               <div class="settings-row">
                 <div>
                   <strong style="font-size:14px;">多库快捷键</strong>
-                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">⌘1..⌘9 直切轨道库 · ⌘⇧K 搜索切库</div>
+                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">⌘⇧F 全局搜索 · ⌘1..⌘9 直切轨道库 · ⌘⇧K 搜索切库</div>
                 </div>
               </div>
             `}
@@ -3645,6 +4781,33 @@
     render();
   }
 
+  function syncSidebarViewMenuState() {
+    document.querySelectorAll('#sidebar-view-menu [data-note-group]').forEach(btn => {
+      btn.setAttribute('aria-checked', String(btn.dataset.noteGroup === state.noteGroup));
+    });
+    document.querySelectorAll('#sidebar-view-menu [data-note-sort]').forEach(btn => {
+      btn.setAttribute('aria-checked', String(btn.dataset.noteSort === state.noteSort));
+    });
+  }
+
+  function toggleSidebarPopover(menuId, triggerBtn, anchorEl = triggerBtn) {
+    const pop = document.getElementById(menuId);
+    const isOpen = pop.classList.contains('open');
+    closePopovers();
+    if (isOpen) return;
+    if (menuId === 'sidebar-view-menu') syncSidebarViewMenuState();
+    const rect = anchorEl.getBoundingClientRect();
+    pop.style.top = `${Math.round(rect.bottom + 6)}px`;
+    const popW = 224;
+    const left = Math.max(54, Math.min(rect.right - popW, window.innerWidth - popW - 12));
+    pop.style.left = `${Math.round(left)}px`;
+    pop.classList.add('open');
+    triggerBtn.setAttribute('aria-expanded', 'true');
+    if (menuId === 'sidebar-create-menu') {
+      document.getElementById('sidebar-create-split')?.classList.add('open');
+    }
+  }
+
   function closePopovers() {
     document.getElementById('add-menu').classList.remove('open');
     document.getElementById('rail-add-btn').classList.remove('open');
@@ -3653,12 +4816,1147 @@
     document.getElementById('quick-popover').classList.remove('open');
     const hdr = document.getElementById('vault-header-switcher');
     if (hdr) hdr.setAttribute('aria-expanded', 'false');
+
+    document.getElementById('sidebar-view-menu')?.classList.remove('open');
+    document.getElementById('sidebar-view-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('sidebar-create-menu')?.classList.remove('open');
+    document.getElementById('new-note-menu-btn')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('sidebar-create-split')?.classList.remove('open');
   }
 
   function closeModals() {
     document.getElementById('vault-modal').classList.remove('open');
     document.getElementById('cmd-modal').classList.remove('open');
+    closeGlobalSearch();
     state.modal = null;
+  }
+
+  /* ==================== Global Search Engine & Modal ==================== */
+  const GS_TYPE_META = [
+    { id: 'all', label: '全部' },
+    { id: 'note', label: '笔记' },
+    { id: 'heading', label: '标题' },
+    { id: 'dir', label: '目录' },
+    { id: 'attachment', label: '附件' },
+    { id: 'vault', label: '库' },
+    { id: 'action', label: '命令与设置' },
+  ];
+
+  const GS_ICONS = {
+    note: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
+    heading: '<path d="M5 6v12M13 6v12M5 12h8M17 10h2v8"/>',
+    dir: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.4-4.4 3 3L15.5 12l4 4.5"/>',
+    audio: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+    video: '<rect x="3" y="5" width="14" height="14" rx="2"/><path d="m17 10 4-2.5v9L17 14"/>',
+    vault: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+    command: '<path d="m7 9 4 3-4 3M13 15h4"/><rect x="3" y="4" width="18" height="16" rx="2"/>',
+    setting: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  };
+
+  function buildGlobalActionCatalog() {
+    const av = activeVault();
+    return [
+      {
+        id: 'act-daily-note',
+        type: 'action',
+        subType: 'command',
+        title: '打开今日日记',
+        subtitle: '核心插件 · 日记 (daily-notes)',
+        keywords: '日记 daily today 今天 新建 插件',
+        shortcut: '',
+        run: () => {
+          const target = av && !av.missing ? av : state.vaults.find(v => !v.missing);
+          if (!target) { showToast('请先创建或打开一个库', true); return; }
+          if (!commitDirtyIfPossible('已保存并打开今日日记')) return;
+          let dir = target.notes.find(n => n.kind === 'dir' && n.name === '日记');
+          if (!dir) {
+            dir = { id: `f-daily-${Date.now()}`, kind: 'dir', name: '日记', open: true, children: [] };
+            target.notes.unshift(dir);
+          }
+          dir.open = true;
+          const today = '2026-11-30';
+          let note = (dir.children || []).find(n => n.name === today);
+          if (!note) {
+            note = makeNote(`n-daily-${Date.now()}`, today, `# ${today}\n\n`, '.md', '刚刚');
+            dir.children.unshift(note);
+          }
+          state.activeVaultId = target.id;
+          target.lastSelectedNoteId = note.id;
+          state.view = 'workspace';
+          state.editorMode = 'edit';
+          showToast(`已打开「${target.name}」今日日记`);
+          render();
+        },
+      },
+      {
+        id: 'act-template',
+        type: 'action',
+        subType: 'command',
+        title: '插入默认模板到新笔记',
+        subtitle: '核心插件 · 模板 (templates)',
+        keywords: '模板 template 新建 插件',
+        shortcut: '',
+        run: () => {
+          const target = av && !av.missing ? av : state.vaults.find(v => !v.missing);
+          if (!target) { showToast('请先创建或打开一个库', true); return; }
+          if (!commitDirtyIfPossible('已保存并从模板创建笔记')) return;
+          const note = makeNote(`n-tpl-${Date.now()}`, '模板笔记-1130', '# 模板笔记-1130\n\n## 背景\n\n## 结论\n\n- 待补充', '.md', '刚刚');
+          target.notes.unshift(note);
+          state.activeVaultId = target.id;
+          target.lastSelectedNoteId = note.id;
+          state.view = 'workspace';
+          state.editorMode = 'edit';
+          showToast(`已从模板创建于「${target.name}」`);
+          render();
+        },
+      },
+      {
+        id: 'act-new-vault',
+        type: 'action',
+        subType: 'command',
+        title: '创建新库',
+        subtitle: '应用 · 笔记库管理',
+        keywords: '新建 创建 库 vault create',
+        shortcut: '',
+        run: () => openCreateVaultModal(),
+      },
+      {
+        id: 'act-hub',
+        type: 'action',
+        subType: 'command',
+        title: '全部库总览',
+        subtitle: '导航 · 管理置顶、同步与失效库',
+        keywords: '全部库 总览 hub 管理 置顶 失效',
+        shortcut: '⌘⌥0',
+        run: () => { state.view = 'hub'; render(); },
+      },
+      {
+        id: 'act-sync',
+        type: 'action',
+        subType: 'command',
+        title: '立即同步当前库',
+        subtitle: '云同步 · 推送并拉取最新变更',
+        keywords: '同步 sync 云端 推送 拉取',
+        shortcut: '⌘⇧S',
+        run: () => showToast(av ? `已触发「${av.name}」云端同步` : '当前未打开库'),
+      },
+      {
+        id: 'act-theme',
+        type: 'action',
+        subType: 'command',
+        title: state.theme === 'dark' ? '切换浅色外观' : '切换深色外观',
+        subtitle: '外观 · 全局明暗模式',
+        keywords: '深色 浅色 主题 暗黑 dark light theme',
+        shortcut: '',
+        run: () => toggleColorMode(),
+      },
+      {
+        id: 'set-shortcuts',
+        type: 'action',
+        subType: 'setting',
+        title: '设置 · 快捷键',
+        subtitle: '全局设置 · 自定义命令与切库热键',
+        keywords: '设置 快捷键 热键 shortcuts keybinding',
+        shortcut: '⌘,',
+        scope: 'global',
+        run: () => { state.settingsScope = 'global'; state.view = 'settings'; render(); showToast('已定位到「设置 · 快捷键」'); },
+      },
+      {
+        id: 'set-appearance',
+        type: 'action',
+        subType: 'setting',
+        title: '设置 · 主题与明暗',
+        subtitle: '全局设置 · 界面明暗与编辑器主题',
+        keywords: '设置 主题 外观 明暗 appearance theme',
+        shortcut: '',
+        scope: 'global',
+        run: () => { state.settingsScope = 'global'; state.view = 'settings'; render(); showToast('已定位到「设置 · 主题与明暗」'); },
+      },
+      {
+        id: 'set-plugins',
+        type: 'action',
+        subType: 'setting',
+        title: '设置 · 插件与安全',
+        subtitle: '全局设置 · 核心插件、社区插件与安全模式',
+        keywords: '设置 插件 安全 plugin catalog',
+        shortcut: '',
+        scope: 'global',
+        run: () => { state.settingsScope = 'global'; state.view = 'settings'; render(); showToast('已定位到「设置 · 插件与安全」'); },
+      },
+      ...(av ? [
+        {
+          id: 'set-vault-look',
+          type: 'action',
+          subType: 'setting',
+          title: `库设置 · 外观与轨道短标（${av.name}）`,
+          subtitle: '当前库设置 · 节气库色与短标',
+          keywords: '设置 库色 短标 图标 外观 vault appearance',
+          shortcut: '',
+          scope: 'vault',
+          run: () => { state.settingsScope = 'vault'; state.view = 'settings'; render(); showToast(`已定位到「${av.name}」外观设置`); },
+        },
+        {
+          id: 'set-vault-sync-backup',
+          type: 'action',
+          subType: 'setting',
+          title: `库设置 · 云同步与备份（${av.name}）`,
+          subtitle: '当前库设置 · 同步绑定、Zip 备份与发布',
+          keywords: '设置 同步 备份 发布 backup sync publish',
+          shortcut: '',
+          scope: 'vault',
+          run: () => { state.settingsScope = 'vault'; state.view = 'settings'; render(); showToast(`已定位到「${av.name}」同步与备份`); },
+        },
+      ] : []),
+    ];
+  }
+
+  function parseGsQuery(raw) {
+    const trimmed = String(raw || '').trim();
+    const parsed = {
+      commandPrefix: false,
+      vaultFilter: '',
+      extFilter: '',
+      inTitle: false,
+      isTrash: false,
+      terms: [],
+      cleanQuery: '',
+    };
+    if (!trimmed) return parsed;
+    let rest = trimmed;
+    if (rest.startsWith('>')) {
+      parsed.commandPrefix = true;
+      rest = rest.slice(1).trim();
+    }
+    const parts = rest.split(/\s+/).filter(Boolean);
+    for (const part of parts) {
+      const lower = part.toLowerCase();
+      if (lower.startsWith('vault:') && part.length > 6) {
+        parsed.vaultFilter = part.slice(6).toLowerCase();
+      } else if (lower.startsWith('ext:') && part.length > 4) {
+        const ext = lower.slice(4);
+        parsed.extFilter = ext.startsWith('.') ? ext : `.${ext}`;
+      } else if (lower === 'in:title') {
+        parsed.inTitle = true;
+      } else if (lower === 'is:trash') {
+        parsed.isTrash = true;
+      } else {
+        parsed.terms.push(part);
+      }
+    }
+    parsed.cleanQuery = parsed.terms.join(' ');
+    return parsed;
+  }
+
+  function textMatchesAll(haystack, terms, caseSensitive) {
+    if (!terms.length) return true;
+    const target = caseSensitive ? String(haystack || '') : String(haystack || '').toLowerCase();
+    return terms.every(t => target.includes(caseSensitive ? t : t.toLowerCase()));
+  }
+
+  function countMatches(text, terms, caseSensitive) {
+    if (!terms.length) return 0;
+    const escaped = terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const re = new RegExp(escaped.join('|'), caseSensitive ? 'g' : 'gi');
+    return (String(text || '').match(re) || []).length;
+  }
+
+  function buildSnippet(body, terms, caseSensitive) {
+    const flat = String(body || '').replace(/\s+/g, ' ').trim();
+    if (!terms.length) return flat.slice(0, 96);
+    const target = caseSensitive ? flat : flat.toLowerCase();
+    let firstIdx = -1;
+    for (const t of terms) {
+      const needle = caseSensitive ? t : t.toLowerCase();
+      const idx = target.indexOf(needle);
+      if (idx >= 0 && (firstIdx === -1 || idx < firstIdx)) firstIdx = idx;
+    }
+    if (firstIdx < 0) return flat.slice(0, 96);
+    const start = Math.max(0, firstIdx - 26);
+    const end = Math.min(flat.length, firstIdx + 76);
+    return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
+  }
+
+  function flattenVaultTree(nodes, parentPath = '') {
+    const dirs = [];
+    const notes = [];
+    for (const node of nodes || []) {
+      if (node.kind === 'dir') {
+        const relPath = parentPath ? `${parentPath}/${node.name}` : node.name;
+        dirs.push({ dir: node, relPath });
+        const sub = flattenVaultTree(node.children || [], relPath);
+        dirs.push(...sub.dirs);
+        notes.push(...sub.notes);
+      } else {
+        const ext = node.ext || '.md';
+        const relPath = parentPath ? `${parentPath}/${node.name}${ext}` : `${node.name}${ext}`;
+        notes.push({ note: node, relPath, parentPath });
+      }
+    }
+    return { dirs, notes };
+  }
+
+  function extractHeadings(md) {
+    const out = [];
+    for (const raw of String(md || '').split('\n')) {
+      const m = raw.trim().match(/^(#{1,6})\s+(.+)$/);
+      if (m) out.push({ level: m[1].length, text: m[2].trim() });
+    }
+    return out;
+  }
+
+  function computeGlobalSearch() {
+    const gs = state.gs;
+    const parsed = parseGsQuery(gs.query);
+    const titleOnly = gs.titleOnly || parsed.inTitle;
+    const includeTrash = gs.includeTrash || parsed.isTrash;
+    const caseSensitive = gs.caseSensitive;
+    const disambig = disambiguatedMap();
+    const hasQuery = Boolean(gs.query.trim());
+
+    let scopedVaults = state.vaults;
+    if (gs.scope === 'current' && state.activeVaultId) {
+      scopedVaults = state.vaults.filter(v => v.id === state.activeVaultId);
+    } else if (gs.scope !== 'all' && gs.scope !== 'current') {
+      scopedVaults = state.vaults.filter(v => v.id === gs.scope);
+    }
+    if (parsed.vaultFilter) {
+      scopedVaults = scopedVaults.filter(v =>
+        v.name.toLowerCase().includes(parsed.vaultFilter) ||
+        v.rootPath.toLowerCase().includes(parsed.vaultFilter),
+      );
+    }
+
+    const skippedMissing = scopedVaults.filter(v => v.missing);
+    const availableVaults = scopedVaults.filter(v => !v.missing);
+
+    if (!hasQuery) {
+      const recentNotes = [];
+      for (const v of availableVaults) {
+        const { notes } = flattenVaultTree(v.notes);
+        for (const item of notes.slice(0, 2)) {
+          recentNotes.push({
+            id: `recent:${v.id}:${item.note.id}`,
+            type: 'note',
+            vault: v,
+            vaultLabel: disambig.get(v.id) ? `${v.name} (${disambig.get(v.id)})` : v.name,
+            color: colorHex(v.colorId),
+            title: item.note.name,
+            ext: item.note.ext || '.md',
+            path: item.relPath,
+            parentPath: item.parentPath,
+            snippet: buildSnippet(item.note.content, [], false),
+            note: item.note,
+            updatedAt: item.note.updatedAt || v.lastOpenedAt,
+            matchCount: 0,
+            score: 10,
+          });
+        }
+      }
+      return {
+        hasQuery: false,
+        parsed,
+        allItems: recentNotes.slice(0, 8),
+        visibleItems: recentNotes.slice(0, 8),
+        counts: {},
+        skippedMissing,
+        availableVaultCount: availableVaults.length,
+      };
+    }
+
+    const results = [];
+    const terms = parsed.terms;
+    const primaryTerm = parsed.cleanQuery;
+    const primaryNorm = caseSensitive ? primaryTerm : primaryTerm.toLowerCase();
+
+    if (!parsed.commandPrefix) {
+      // 1. Vaults
+      if (!parsed.extFilter && !parsed.isTrash) {
+        for (const v of scopedVaults) {
+          const hay = `${v.name} ${v.rootPath} ${v.sync === 'local' ? '本地' : '云同步'} ${v.missing ? '失效 路径不存在' : ''}`;
+          if (!textMatchesAll(hay, terms, caseSensitive)) continue;
+          const nameNorm = caseSensitive ? v.name : v.name.toLowerCase();
+          let score = 45;
+          if (primaryNorm && nameNorm === primaryNorm) score = 115;
+          else if (primaryNorm && nameNorm.startsWith(primaryNorm)) score = 85;
+          if (v.id === state.activeVaultId) score += 4;
+          results.push({
+            id: `vault:${v.id}`,
+            type: 'vault',
+            vault: v,
+            vaultLabel: disambig.get(v.id) || v.rootPath,
+            color: colorHex(v.colorId),
+            title: v.name,
+            path: v.rootPath,
+            snippet: v.missing ? '路径不存在 · 点击前往重新定位' : `${countTreeNotes(v.notes)} 篇笔记 · ${(v.attachments || []).length} 个附件 · ${v.lastOpenedAt}`,
+            score,
+            matchCount: 0,
+          });
+        }
+      }
+
+      // 2. Notes, Headings, Dirs, Attachments, Trash per available vault
+      for (const v of availableVaults) {
+        const vColor = colorHex(v.colorId);
+        const vLabel = disambig.get(v.id) ? `${v.name} · ${disambig.get(v.id)}` : v.name;
+        const { dirs, notes } = flattenVaultTree(v.notes);
+
+        if (!parsed.isTrash) {
+          // Notes
+          for (const item of notes) {
+            const ext = item.note.ext || '.md';
+            if (parsed.extFilter && ext.toLowerCase() !== parsed.extFilter) continue;
+            const title = item.note.name;
+            const body = item.note.content || '';
+            const titleHit = textMatchesAll(`${title} ${item.relPath}`, terms, caseSensitive);
+            const fullHit = titleOnly ? titleHit : textMatchesAll(`${title} ${item.relPath} ${body}`, terms, caseSensitive);
+            if (!fullHit) continue;
+
+            const tNorm = caseSensitive ? title : title.toLowerCase();
+            let score = 0;
+            if (primaryNorm && tNorm === primaryNorm) score += 100;
+            else if (primaryNorm && tNorm.startsWith(primaryNorm)) score += 65;
+            else if (primaryNorm && tNorm.includes(primaryNorm)) score += 45;
+            if (titleHit) score += 18;
+            const bodyMatches = titleOnly ? 0 : countMatches(body, terms, caseSensitive);
+            if (bodyMatches > 0) score += 22 + Math.min(12, bodyMatches * 2);
+            if (v.id === state.activeVaultId) score += 5;
+
+            results.push({
+              id: `note:${v.id}:${item.note.id}`,
+              type: 'note',
+              vault: v,
+              vaultLabel: vLabel,
+              color: vColor,
+              title,
+              ext,
+              path: item.relPath,
+              parentPath: item.parentPath,
+              snippet: buildSnippet(body, terms, caseSensitive),
+              note: item.note,
+              updatedAt: item.note.updatedAt || v.lastOpenedAt,
+              matchCount: countMatches(`${title}\n${body}`, terms, caseSensitive),
+              score,
+            });
+
+            // Headings inside Markdown notes
+            if (ext === '.md' && terms.length) {
+              for (const h of extractHeadings(body)) {
+                if (h.level === 1 && h.text === title) continue;
+                if (!textMatchesAll(h.text, terms, caseSensitive)) continue;
+                results.push({
+                  id: `heading:${v.id}:${item.note.id}:${h.text}`,
+                  type: 'heading',
+                  vault: v,
+                  vaultLabel: vLabel,
+                  color: vColor,
+                  title: h.text,
+                  level: h.level,
+                  ext: `H${h.level}`,
+                  path: item.relPath,
+                  snippet: `位于《${title}》`,
+                  note: item.note,
+                  headingText: h.text,
+                  matchCount: 1,
+                  score: 68 + (v.id === state.activeVaultId ? 4 : 0),
+                });
+              }
+            }
+          }
+
+          // Directories
+          if (!parsed.extFilter) {
+            for (const item of dirs) {
+              if (!textMatchesAll(`${item.dir.name} ${item.relPath}`, terms, caseSensitive)) continue;
+              results.push({
+                id: `dir:${v.id}:${item.dir.id}`,
+                type: 'dir',
+                vault: v,
+                vaultLabel: vLabel,
+                color: vColor,
+                title: item.dir.name,
+                path: item.relPath,
+                dir: item.dir,
+                snippet: `${countTreeNotes(item.dir.children)} 篇笔记`,
+                matchCount: 0,
+                score: 58 + (v.id === state.activeVaultId ? 4 : 0),
+              });
+            }
+          }
+
+          // Attachments
+          for (const att of v.attachments || []) {
+            const ext = att.name.includes('.') ? att.name.slice(att.name.lastIndexOf('.')).toLowerCase() : '';
+            if (parsed.extFilter && ext !== parsed.extFilter) continue;
+            const kindLabel = att.kind === 'video' ? '视频 video' : att.kind === 'audio' ? '音频 audio' : '图片 image';
+            const hay = `${att.name} ${att.rel} ${kindLabel} ${(att.refs || []).join(' ')}`;
+            if (!textMatchesAll(hay, terms, caseSensitive)) continue;
+            results.push({
+              id: `att:${v.id}:${att.id}`,
+              type: 'attachment',
+              vault: v,
+              vaultLabel: vLabel,
+              color: vColor,
+              title: att.name,
+              ext,
+              path: att.rel,
+              attachment: att,
+              snippet: `${att.sizeLabel} · ${att.refs?.length ? `被 ${att.refs.length} 篇笔记引用` : '未被引用'}`,
+              matchCount: 0,
+              score: 52 + (v.id === state.activeVaultId ? 4 : 0),
+            });
+          }
+        }
+
+        // Trash entries (explicitly enabled via toggle or `is:trash`)
+        if (includeTrash) {
+          for (const tr of v.trash || []) {
+            const ext = tr.ext || '.md';
+            if (parsed.extFilter && ext.toLowerCase() !== parsed.extFilter) continue;
+            const hay = titleOnly ? `${tr.name} ${tr.originalPath}` : `${tr.name} ${tr.originalPath} ${tr.content || ''}`;
+            if (!textMatchesAll(hay, terms, caseSensitive)) continue;
+            results.push({
+              id: `trash:${v.id}:${tr.id}`,
+              type: 'trash',
+              vault: v,
+              vaultLabel: vLabel,
+              color: vColor,
+              title: tr.name,
+              ext,
+              path: tr.originalPath,
+              trashEntry: tr,
+              snippet: buildSnippet(tr.content || '', terms, caseSensitive),
+              matchCount: countMatches(`${tr.name}\n${tr.content || ''}`, terms, caseSensitive),
+              score: 36,
+            });
+          }
+        }
+      }
+    }
+
+    // 3. Commands & Settings
+    if (!parsed.extFilter && !parsed.isTrash && !parsed.vaultFilter) {
+      for (const act of buildGlobalActionCatalog()) {
+        const hay = `${act.title} ${act.subtitle} ${act.keywords}`;
+        if (!textMatchesAll(hay, terms, caseSensitive)) continue;
+        results.push({
+          ...act,
+          color: 'var(--accent)',
+          path: act.subtitle,
+          snippet: act.subtitle,
+          score: parsed.commandPrefix ? 100 : 42,
+          matchCount: 0,
+        });
+      }
+    }
+
+    results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'zh-CN'));
+
+    const counts = { all: results.length };
+    for (const r of results) counts[r.type] = (counts[r.type] || 0) + 1;
+
+    let effectiveTab = gs.tab;
+    if (parsed.commandPrefix) effectiveTab = 'action';
+    else if (parsed.isTrash) effectiveTab = 'trash';
+    else if (effectiveTab === 'trash' && !includeTrash) effectiveTab = 'all';
+
+    const visibleItems = effectiveTab === 'all'
+      ? results
+      : results.filter(item => item.type === effectiveTab);
+
+    return {
+      hasQuery: true,
+      parsed,
+      allItems: results,
+      visibleItems,
+      counts,
+      effectiveTab,
+      includeTrash,
+      titleOnly,
+      skippedMissing,
+      availableVaultCount: availableVaults.length,
+    };
+  }
+
+  function openGlobalSearch(options = {}) {
+    closePopovers();
+    document.getElementById('vault-modal').classList.remove('open');
+    document.getElementById('cmd-modal').classList.remove('open');
+    const gs = state.gs;
+    gs.open = true;
+    if (options.scope) {
+      gs.scope = options.scope === 'current' && !activeVault() ? 'all' : options.scope;
+    } else if (state.vaults.length <= 1 && activeVault()) {
+      gs.scope = 'current';
+    } else {
+      gs.scope = 'all';
+    }
+    if (typeof options.query === 'string') gs.query = options.query;
+    gs.focusIndex = 0;
+
+    const modal = document.getElementById('gs-modal');
+    const input = document.getElementById('gs-input');
+    input.value = gs.query;
+    modal.classList.add('open');
+    document.getElementById('rail-search-btn')?.classList.add('open');
+    renderGlobalSearch();
+    setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 15);
+  }
+
+  function closeGlobalSearch() {
+    state.gs.open = false;
+    document.getElementById('gs-modal')?.classList.remove('open');
+    document.getElementById('rail-search-btn')?.classList.remove('open');
+  }
+
+  function recordRecentQuery(q) {
+    const clean = String(q || '').trim();
+    if (!clean) return;
+    state.gs.recentQueries = [clean, ...state.gs.recentQueries.filter(item => item !== clean)].slice(0, 6);
+  }
+
+  function gsIconFor(item) {
+    if (item.type === 'attachment') return GS_ICONS[item.attachment?.kind] || GS_ICONS.image;
+    if (item.type === 'action') return item.subType === 'setting' ? GS_ICONS.setting : GS_ICONS.command;
+    return GS_ICONS[item.type] || GS_ICONS.note;
+  }
+
+  function renderGlobalSearch() {
+    const gs = state.gs;
+    if (!gs.open) return;
+
+    const data = computeGlobalSearch();
+    gs.items = data.visibleItems;
+    if (gs.focusIndex >= gs.items.length) gs.focusIndex = Math.max(0, gs.items.length - 1);
+
+    // Sync header controls
+    document.getElementById('gs-clear-btn').style.display = gs.query ? 'grid' : 'none';
+    document.getElementById('gs-opt-case').setAttribute('aria-pressed', String(gs.caseSensitive));
+    document.getElementById('gs-opt-title').setAttribute('aria-pressed', String(gs.titleOnly || data.parsed.inTitle));
+    document.getElementById('gs-opt-trash').setAttribute('aria-pressed', String(gs.includeTrash || data.parsed.isTrash));
+
+    // Scope selector
+    const scopeEl = document.getElementById('gs-scope-select');
+    const av = activeVault();
+    const scopeOpts = [];
+    if (state.vaults.length > 1) {
+      scopeOpts.push(`<option value="all" ${gs.scope === 'all' ? 'selected' : ''}>全部库 (${state.vaults.filter(v => !v.missing).length})</option>`);
+    }
+    if (av) {
+      scopeOpts.push(`<option value="current" ${gs.scope === 'current' ? 'selected' : ''}>当前库 · ${escapeHtml(av.name)}</option>`);
+    }
+    if (state.vaults.length > 1) {
+      for (const v of state.vaults) {
+        if (v.missing || v.id === av?.id) continue;
+        scopeOpts.push(`<option value="${v.id}" ${gs.scope === v.id ? 'selected' : ''}>仅「${escapeHtml(v.name)}」</option>`);
+      }
+    }
+    if (!scopeOpts.length) {
+      scopeOpts.push('<option value="all" selected>全局命令与设置</option>');
+    }
+    scopeEl.innerHTML = scopeOpts.join('');
+
+    // Tabs
+    const tabsEl = document.getElementById('gs-tabs');
+    const tabDefs = [...GS_TYPE_META];
+    if (gs.includeTrash || data.parsed.isTrash) {
+      tabDefs.push({ id: 'trash', label: '回收站' });
+    }
+    const activeTab = data.hasQuery ? data.effectiveTab : gs.tab;
+    tabsEl.innerHTML = tabDefs.map(tab => {
+      const cnt = data.hasQuery ? (data.counts[tab.id] || 0) : null;
+      return `
+        <button type="button" class="gs-tab ${activeTab === tab.id ? 'active' : ''}" role="tab" aria-selected="${activeTab === tab.id}" data-gs-tab="${tab.id}">
+          <span>${tab.label}</span>
+          ${cnt !== null ? `<span class="gs-tab-count">${cnt}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+    tabsEl.querySelectorAll('[data-gs-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.gsTab !== 'action' && gs.query.trim().startsWith('>')) {
+          gs.query = gs.query.replace(/^\s*>\s*/, '');
+          document.getElementById('gs-input').value = gs.query;
+        }
+        gs.tab = btn.dataset.gsTab;
+        gs.focusIndex = 0;
+        renderGlobalSearch();
+      });
+    });
+
+    // Missing vault skip notice
+    const missingPill = document.getElementById('gs-missing-pill');
+    if (data.skippedMissing.length && gs.scope === 'all') {
+      missingPill.style.display = 'inline-flex';
+      missingPill.textContent = `已跳过 ${data.skippedMissing.length} 个失效库`;
+      missingPill.title = '前往全部库总览重新定位失效路径';
+    } else {
+      missingPill.style.display = 'none';
+    }
+
+    // Results Column
+    const resEl = document.getElementById('gs-results');
+    if (!data.hasQuery) {
+      const recentChips = gs.recentQueries.length
+        ? `
+          <div class="gs-zero-section">
+            <div class="gs-group-head"><span>最近搜索</span></div>
+            <div class="gs-chip-row">
+              ${gs.recentQueries.map(rq => `
+                <span class="gs-chip">
+                  <button type="button" data-gs-fill="${escapeHtml(rq)}">${escapeHtml(rq)}</button>
+                  <button type="button" class="gs-chip-x" data-gs-del-recent="${escapeHtml(rq)}" aria-label="移除">×</button>
+                </span>
+              `).join('')}
+            </div>
+          </div>
+        `
+        : '';
+      const syntaxChips = `
+        <div class="gs-zero-section">
+          <div class="gs-group-head"><span>筛选语法</span></div>
+          <div class="gs-chip-row">
+            <button type="button" class="gs-chip syntax" data-gs-fill="vault:研究库 ">vault:研究库</button>
+            <button type="button" class="gs-chip syntax" data-gs-fill="ext:txt">ext:txt</button>
+            <button type="button" class="gs-chip syntax" data-gs-fill="in:title ">in:title</button>
+            <button type="button" class="gs-chip syntax" data-gs-fill="is:trash ">is:trash</button>
+            <button type="button" class="gs-chip syntax" data-gs-fill=">">&gt; 命令</button>
+          </div>
+        </div>
+      `;
+      const recentList = data.visibleItems.length
+        ? `
+          <div class="gs-group-head"><span>最近笔记</span><span>${data.visibleItems.length}</span></div>
+          ${data.visibleItems.map((item, idx) => renderGsRow(item, idx, '')).join('')}
+        `
+        : '<div class="gs-empty"><p style="margin:0;font-size:12.5px;">输入关键词搜索全部库或输入 > 执行命令</p></div>';
+      resEl.innerHTML = recentChips + syntaxChips + recentList;
+    } else if (!data.visibleItems.length) {
+      const recoveries = [];
+      if (gs.scope !== 'all' && state.vaults.length > 1) {
+        recoveries.push('<button type="button" class="gs-pv-btn primary" data-gs-recover="scope-all">在全部库中搜索</button>');
+      }
+      if (gs.titleOnly || data.parsed.inTitle) {
+        recoveries.push('<button type="button" class="gs-pv-btn" data-gs-recover="full-text">改为搜全文</button>');
+      }
+      if (!gs.includeTrash && !data.parsed.isTrash) {
+        recoveries.push('<button type="button" class="gs-pv-btn" data-gs-recover="with-trash">包含回收站重搜</button>');
+      }
+      if (activeTab !== 'all') {
+        recoveries.push('<button type="button" class="gs-pv-btn" data-gs-recover="tab-all">查看全部分类</button>');
+      }
+      resEl.innerHTML = `
+        <div class="gs-empty">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <div style="font-size:13px;font-weight:600;color:var(--ink);">没有找到匹配结果</div>
+          ${recoveries.length ? `<div class="gs-empty-actions">${recoveries.join('')}</div>` : ''}
+        </div>
+      `;
+    } else if (activeTab === 'all') {
+      const groupOrder = ['note', 'heading', 'dir', 'attachment', 'vault', 'trash', 'action'];
+      const groupLabels = {
+        note: '笔记',
+        heading: '文内标题',
+        dir: '目录',
+        attachment: '附件',
+        vault: '笔记库',
+        trash: '回收站',
+        action: '命令与设置',
+      };
+      let flatIdx = 0;
+      const orderedItems = [];
+      let html = '';
+      for (const gKey of groupOrder) {
+        const groupItems = data.visibleItems.filter(it => it.type === gKey);
+        if (!groupItems.length) continue;
+        html += `<div class="gs-group-head"><span>${groupLabels[gKey]}</span><span>${groupItems.length}</span></div>`;
+        for (const it of groupItems) {
+          orderedItems.push(it);
+          html += renderGsRow(it, flatIdx, data.parsed.cleanQuery);
+          flatIdx += 1;
+        }
+      }
+      gs.items = orderedItems;
+      resEl.innerHTML = html;
+    } else {
+      resEl.innerHTML = data.visibleItems.map((item, idx) => renderGsRow(item, idx, data.parsed.cleanQuery)).join('');
+    }
+
+    // Bind row & zero-state events
+    resEl.querySelectorAll('[data-gs-idx]').forEach(row => {
+      const idx = Number(row.dataset.gsIdx);
+      row.addEventListener('mouseenter', () => {
+        if (gs.focusIndex === idx) return;
+        gs.focusIndex = idx;
+        resEl.querySelectorAll('[data-gs-idx]').forEach(el => {
+          const active = Number(el.dataset.gsIdx) === idx;
+          el.classList.toggle('focused', active);
+          el.setAttribute('aria-selected', String(active));
+        });
+        renderGsPreview(gs.items[idx], data.parsed.cleanQuery);
+      });
+      row.addEventListener('click', () => executeGsItem(gs.items[idx], false));
+    });
+
+    resEl.querySelectorAll('[data-gs-fill]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        gs.query = btn.dataset.gsFill;
+        const inp = document.getElementById('gs-input');
+        inp.value = gs.query;
+        inp.focus();
+        gs.focusIndex = 0;
+        renderGlobalSearch();
+      });
+    });
+    resEl.querySelectorAll('[data-gs-del-recent]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        gs.recentQueries = gs.recentQueries.filter(q => q !== btn.dataset.gsDelRecent);
+        renderGlobalSearch();
+      });
+    });
+    resEl.querySelectorAll('[data-gs-recover]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.gsRecover;
+        if (act === 'scope-all') gs.scope = 'all';
+        else if (act === 'full-text') gs.titleOnly = false;
+        else if (act === 'with-trash') gs.includeTrash = true;
+        else if (act === 'tab-all') gs.tab = 'all';
+        gs.focusIndex = 0;
+        renderGlobalSearch();
+      });
+    });
+
+    // Render Preview Pane
+    renderGsPreview(gs.items[gs.focusIndex] || null, data.parsed.cleanQuery);
+
+    // Footer summary
+    const footEl = document.getElementById('gs-foot-summary');
+    footEl.textContent = data.hasQuery
+      ? `共 ${data.visibleItems.length} 项 · ${data.availableVaultCount} 个可用库`
+      : `${data.availableVaultCount} 个可用库可检索`;
+  }
+
+  function renderGsRow(item, idx, highlightQuery) {
+    const isFocused = idx === state.gs.focusIndex;
+    const cs = state.gs.caseSensitive;
+    const badgeTag = item.type === 'trash'
+      ? '<span class="gs-ext-tag trash">回收站</span>'
+      : item.ext
+        ? `<span class="gs-ext-tag">${escapeHtml(item.ext)}</span>`
+        : '';
+    const vaultChip = item.vault && item.type !== 'vault'
+      ? `<span class="gs-vault-chip"><span class="gs-vault-dot"></span>${escapeHtml(item.vaultLabel)}</span>`
+      : '';
+    const aside = item.matchCount > 0
+      ? `<span class="gs-hit-badge">${item.matchCount} 处</span>`
+      : item.shortcut
+        ? `<kbd>${escapeHtml(item.shortcut)}</kbd>`
+        : item.updatedAt
+          ? `<span>${escapeHtml(item.updatedAt)}</span>`
+          : '';
+    return `
+      <button type="button" class="gs-row ${isFocused ? 'focused' : ''}" role="option" aria-selected="${isFocused}" data-gs-idx="${idx}" style="--row-color:${item.color};">
+        <span class="gs-row-strip" aria-hidden="true"></span>
+        <span class="gs-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${gsIconFor(item)}</svg></span>
+        <span class="gs-row-main">
+          <span class="gs-row-title">
+            <span class="gs-row-title-text">${highlightText(item.title, highlightQuery, cs)}</span>
+            ${badgeTag}
+          </span>
+          <span class="gs-row-meta">
+            ${vaultChip}
+            <span class="gs-row-path">${highlightText(item.path, highlightQuery, cs)}</span>
+          </span>
+          ${item.snippet && item.type !== 'action' ? `<span class="gs-snippet">${highlightText(item.snippet, highlightQuery, cs)}</span>` : ''}
+        </span>
+        <span class="gs-row-aside">${aside}</span>
+      </button>
+    `;
+  }
+
+  function renderGsPreview(item, highlightQuery) {
+    const pv = document.getElementById('gs-preview');
+    if (!item) {
+      pv.innerHTML = `
+        <div class="gs-empty">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+          <span style="font-size:12px;">选中左侧条目在此预览</span>
+        </div>
+      `;
+      return;
+    }
+
+    const cs = state.gs.caseSensitive;
+    const isCrossVault = item.vault && item.vault.id !== state.activeVaultId;
+    const vaultPill = item.vault
+      ? `<span class="gs-vault-chip" style="--row-color:${item.color};"><span class="gs-vault-dot"></span>${escapeHtml(item.vaultLabel)}</span>`
+      : '';
+
+    if (item.type === 'note' || item.type === 'heading') {
+      const note = item.note;
+      const isTxt = (note.ext || '.md') === '.txt';
+      const bodyHtml = isTxt
+        ? `<pre class="gs-pv-plain">${highlightText(note.content, highlightQuery, cs)}</pre>`
+        : `<div class="gs-pv-md">${renderMarkdownPreview(note.content, highlightQuery, cs, item.headingText || '')}</div>`;
+      pv.innerHTML = `
+        <div class="gs-pv-head">
+          <div class="gs-pv-title-block">
+            <div class="gs-pv-crumb">${vaultPill}<span class="gs-row-path">${escapeHtml(item.path)}</span></div>
+            <h3 class="gs-pv-title">${escapeHtml(note.name)}</h3>
+          </div>
+          <div class="gs-pv-actions">
+            <button type="button" class="gs-pv-btn" id="gs-pv-edit">编辑</button>
+            <button type="button" class="gs-pv-btn primary" id="gs-pv-open">${isCrossVault ? '切库打开' : '打开'}</button>
+          </div>
+        </div>
+        <div class="gs-pv-body">${bodyHtml}</div>
+      `;
+      document.getElementById('gs-pv-open')?.addEventListener('click', () => executeGsItem(item, false));
+      document.getElementById('gs-pv-edit')?.addEventListener('click', () => executeGsItem(item, true));
+      pv.querySelector('.is-target, mark')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+
+    if (item.type === 'dir') {
+      const kids = item.dir.children || [];
+      pv.innerHTML = `
+        <div class="gs-pv-head">
+          <div class="gs-pv-title-block">
+            <div class="gs-pv-crumb">${vaultPill}<span class="gs-row-path">${escapeHtml(item.path)}</span></div>
+            <h3 class="gs-pv-title">${escapeHtml(item.dir.name)}</h3>
+          </div>
+          <div class="gs-pv-actions">
+            <button type="button" class="gs-pv-btn primary" id="gs-pv-open">${isCrossVault ? '切库定位' : '在目录树定位'}</button>
+          </div>
+        </div>
+        <div class="gs-pv-body">
+          <div class="gs-pv-list">
+            ${kids.length ? kids.map(k => `
+              <button type="button" class="gs-pv-list-item" data-gs-dir-child="${k.id}">
+                <span>${escapeHtml(k.name)}</span>
+                <span class="gs-ext-tag">${k.kind === 'dir' ? '目录' : escapeHtml(k.ext || '.md')}</span>
+              </button>
+            `).join('') : '<span style="color:var(--muted);font-size:12.5px;">空目录</span>'}
+          </div>
+        </div>
+      `;
+      document.getElementById('gs-pv-open')?.addEventListener('click', () => executeGsItem(item, false));
+      pv.querySelectorAll('[data-gs-dir-child]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const child = kids.find(c => c.id === btn.dataset.gsDirChild);
+          if (child && child.kind === 'note') {
+            executeGsItem({ ...item, type: 'note', note: child, title: child.name }, false);
+          } else {
+            executeGsItem(item, false);
+          }
+        });
+      });
+      return;
+    }
+
+    if (item.type === 'attachment') {
+      const att = item.attachment;
+      const kindText = att.kind === 'video' ? '视频附件' : att.kind === 'audio' ? '音频附件' : '图片附件';
+      const mdRef = att.kind === 'image' ? `![${att.name}](${att.rel})` : `[${att.name}](${att.rel})`;
+      pv.innerHTML = `
+        <div class="gs-pv-head">
+          <div class="gs-pv-title-block">
+            <div class="gs-pv-crumb">${vaultPill}<span class="gs-row-path">${escapeHtml(att.rel)}</span></div>
+            <h3 class="gs-pv-title">${escapeHtml(att.name)}</h3>
+          </div>
+          <div class="gs-pv-actions">
+            <button type="button" class="gs-pv-btn" id="gs-pv-copy-ref">复制引用</button>
+            <button type="button" class="gs-pv-btn primary" id="gs-pv-open">${isCrossVault ? '切库查看' : '打开附件'}</button>
+          </div>
+        </div>
+        <div class="gs-pv-body">
+          <div class="gs-pv-attach-box">
+            <svg width="42" height="42" viewBox="0 0 24 24" stroke="var(--accent)" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${gsIconFor(item)}</svg>
+            <span style="font-size:12px;color:var(--muted);">${kindText} · ${escapeHtml(att.sizeLabel)} · ${escapeHtml(att.updatedAt)}</span>
+          </div>
+          <div class="gs-group-head" style="padding-left:0;"><span>引用此附件的笔记</span></div>
+          <div class="gs-pv-list">
+            ${(att.refs || []).length
+              ? att.refs.map(r => `<div class="gs-pv-list-item"><span class="gs-row-path">${escapeHtml(r)}</span></div>`).join('')
+              : '<span style="font-size:12px;color:var(--muted);">暂无笔记引用</span>'}
+          </div>
+        </div>
+      `;
+      document.getElementById('gs-pv-copy-ref')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(mdRef).catch(() => {});
+        showToast(`已复制 ${mdRef}`);
+      });
+      document.getElementById('gs-pv-open')?.addEventListener('click', () => executeGsItem(item, false));
+      return;
+    }
+
+    if (item.type === 'vault') {
+      const v = item.vault;
+      pv.innerHTML = `
+        <div class="gs-pv-head">
+          <div class="gs-pv-title-block">
+            <div class="gs-pv-crumb"><span class="gs-row-path">${escapeHtml(v.rootPath)}</span></div>
+            <h3 class="gs-pv-title">${escapeHtml(v.name)}</h3>
+          </div>
+          <div class="gs-pv-actions">
+            <button type="button" class="gs-pv-btn primary" id="gs-pv-open">${v.missing ? '处理失效路径' : v.id === state.activeVaultId ? '回到当前库' : '切换至此库'}</button>
+          </div>
+        </div>
+        <div class="gs-pv-body">
+          <div class="gs-pv-meta-grid">
+            <div class="gs-pv-stat"><span>笔记数</span><strong>${countTreeNotes(v.notes)} 篇</strong></div>
+            <div class="gs-pv-stat"><span>同步状态</span><strong>${v.missing ? '路径不存在' : v.sync === 'syncing' ? '同步中' : v.sync === 'cloud' ? '云同步' : '仅本地'}</strong></div>
+          </div>
+          ${!v.missing ? `
+            <div class="gs-pv-list">
+              ${flattenVaultTree(v.notes).notes.slice(0, 4).map(n => `
+                <button type="button" class="gs-pv-list-item" data-gs-vault-note="${n.note.id}">
+                  <span>${escapeHtml(n.note.name)}</span>
+                  <span class="gs-ext-tag">${escapeHtml(n.note.ext || '.md')}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+      document.getElementById('gs-pv-open')?.addEventListener('click', () => executeGsItem(item, false));
+      pv.querySelectorAll('[data-gs-vault-note]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const hit = flattenVaultTree(v.notes).notes.find(n => n.note.id === btn.dataset.gsVaultNote);
+          if (hit) executeGsItem({ ...item, type: 'note', note: hit.note, title: hit.note.name }, false);
+        });
+      });
+      return;
+    }
+
+    if (item.type === 'trash') {
+      const tr = item.trashEntry;
+      pv.innerHTML = `
+        <div class="gs-pv-head">
+          <div class="gs-pv-title-block">
+            <div class="gs-pv-crumb">${vaultPill}<span class="gs-ext-tag trash">回收站 · ${escapeHtml(tr.deletedAt)}</span></div>
+            <h3 class="gs-pv-title">${escapeHtml(tr.name)}</h3>
+          </div>
+          <div class="gs-pv-actions">
+            <button type="button" class="gs-pv-btn primary" id="gs-pv-restore">还原到原路径</button>
+          </div>
+        </div>
+        <div class="gs-pv-body">
+          <div class="gs-pv-stat" style="margin-bottom:12px;">
+            <span>原路径</span>
+            <strong style="font-family:var(--font-mono);font-size:12px;">${escapeHtml(tr.originalPath)}</strong>
+          </div>
+          <pre class="gs-pv-plain">${highlightText(tr.content || '', highlightQuery, cs)}</pre>
+        </div>
+      `;
+      document.getElementById('gs-pv-restore')?.addEventListener('click', () => executeGsItem(item, true));
+      return;
+    }
+
+    // Command / Setting
+    pv.innerHTML = `
+      <div class="gs-pv-head">
+        <div class="gs-pv-title-block">
+          <div class="gs-pv-crumb"><span>${item.subType === 'setting' ? '设置分区' : '可执行命令'}</span>${item.shortcut ? `<kbd>${escapeHtml(item.shortcut)}</kbd>` : ''}</div>
+          <h3 class="gs-pv-title">${escapeHtml(item.title)}</h3>
+        </div>
+        <div class="gs-pv-actions">
+          <button type="button" class="gs-pv-btn primary" id="gs-pv-open">${item.subType === 'setting' ? '前往设置' : '执行'}</button>
+        </div>
+      </div>
+      <div class="gs-pv-body">
+        <div class="gs-pv-stat">
+          <span>所属模块</span>
+          <strong>${escapeHtml(item.subtitle)}</strong>
+        </div>
+      </div>
+    `;
+    document.getElementById('gs-pv-open')?.addEventListener('click', () => executeGsItem(item, false));
+  }
+
+  function executeGsItem(item, secondaryAction = false) {
+    if (!item) return;
+    recordRecentQuery(state.gs.query);
+    const cleanQuery = parseGsQuery(state.gs.query).cleanQuery;
+
+    if (item.type === 'action') {
+      closeGlobalSearch();
+      item.run();
+      return;
+    }
+    if (item.type === 'vault') {
+      closeGlobalSearch();
+      switchVault(item.vault.id);
+      return;
+    }
+    if (item.type === 'note' || item.type === 'heading') {
+      const targetVault = item.vault;
+      const switching = targetVault.id !== state.activeVaultId;
+      if (switching && !commitDirtyIfPossible(`已保存并切至「${targetVault.name}」`)) return;
+      if (!switching && state.dirty && !commitDirtyIfPossible('已自动保存当前笔记')) return;
+      state.activeVaultId = targetVault.id;
+      targetVault.lastSelectedNoteId = item.note.id;
+      // Ensure parent dir is open
+      for (const n of targetVault.notes) {
+        if (n.kind === 'dir' && findNoteById(n.children || [], item.note.id)) n.open = true;
+      }
+      state.view = 'workspace';
+      state.editorMode = secondaryAction ? 'edit' : 'preview';
+      state.highlightTerm = cleanQuery;
+      closeGlobalSearch();
+      render();
+      showToast(
+        item.type === 'heading'
+          ? `已定位到「${targetVault.name}」· ${item.note.name} › ${item.headingText}`
+          : switching
+            ? `已切库并打开「${targetVault.name}」· ${item.note.name}`
+            : `已打开「${item.note.name}」`,
+      );
+      return;
+    }
+    if (item.type === 'dir') {
+      const targetVault = item.vault;
+      if (targetVault.id !== state.activeVaultId && !commitDirtyIfPossible(`已保存并切至「${targetVault.name}」`)) return;
+      state.activeVaultId = targetVault.id;
+      item.dir.open = true;
+      state.sidebarOpen = true;
+      state.view = 'workspace';
+      closeGlobalSearch();
+      render();
+      showToast(`已在「${targetVault.name}」展开目录「${item.path}」`);
+      return;
+    }
+    if (item.type === 'attachment') {
+      const targetVault = item.vault;
+      if (targetVault.id !== state.activeVaultId && !commitDirtyIfPossible(`已保存并切至「${targetVault.name}」`)) return;
+      state.activeVaultId = targetVault.id;
+      state.view = 'workspace';
+      closeGlobalSearch();
+      render();
+      showToast(`已切至「${targetVault.name}」附件：${item.attachment.rel}`);
+      return;
+    }
+    if (item.type === 'trash') {
+      const targetVault = item.vault;
+      const tr = item.trashEntry;
+      if (targetVault.id !== state.activeVaultId && !commitDirtyIfPossible(`已保存并切至「${targetVault.name}」`)) return;
+      // Restore into vault
+      targetVault.trash = (targetVault.trash || []).filter(t => t.id !== tr.id);
+      const restored = makeNote(`n-restored-${Date.now()}`, tr.name, tr.content || `# ${tr.name}\n\n`, tr.ext || '.md', '刚刚还原');
+      targetVault.notes.unshift(restored);
+      state.activeVaultId = targetVault.id;
+      targetVault.lastSelectedNoteId = restored.id;
+      state.view = 'workspace';
+      state.editorMode = 'preview';
+      closeGlobalSearch();
+      render();
+      showToast(`已从回收站还原「${tr.name}」至「${targetVault.name}」`);
+    }
   }
 
   function toggleColorMode() {
@@ -3689,6 +5987,91 @@
   document.getElementById('btn-save-fail').addEventListener('click', e => {
     state.simulateSaveFail = !state.simulateSaveFail;
     e.currentTarget.classList.toggle('on', state.simulateSaveFail);
+  });
+
+  document.getElementById('btn-open-global-search').addEventListener('click', () => {
+    openGlobalSearch({ scope: 'all' });
+  });
+
+  document.getElementById('rail-search-btn').addEventListener('click', () => {
+    if (state.gs.open) closeGlobalSearch();
+    else openGlobalSearch({ scope: 'all' });
+  });
+
+  // Global Search modal wiring
+  const gsInput = document.getElementById('gs-input');
+  gsInput.addEventListener('input', () => {
+    state.gs.query = gsInput.value;
+    state.gs.focusIndex = 0;
+    renderGlobalSearch();
+  });
+  gsInput.addEventListener('keydown', e => {
+    const items = state.gs.items;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!items.length) return;
+      state.gs.focusIndex = (state.gs.focusIndex + 1) % items.length;
+      renderGlobalSearch();
+      document.querySelector('#gs-results .gs-row.focused')?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!items.length) return;
+      state.gs.focusIndex = (state.gs.focusIndex - 1 + items.length) % items.length;
+      renderGlobalSearch();
+      document.querySelector('#gs-results .gs-row.focused')?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && items[state.gs.focusIndex]) {
+      e.preventDefault();
+      executeGsItem(items[state.gs.focusIndex], e.metaKey || e.ctrlKey);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      const tabs = [...document.querySelectorAll('#gs-tabs [data-gs-tab]')].map(b => b.dataset.gsTab);
+      if (!tabs.length) return;
+      const curIdx = Math.max(0, tabs.indexOf(state.gs.tab));
+      const nextIdx = (curIdx + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length;
+      state.gs.tab = tabs[nextIdx];
+      state.gs.focusIndex = 0;
+      renderGlobalSearch();
+    }
+  });
+  document.getElementById('gs-clear-btn').addEventListener('click', () => {
+    state.gs.query = '';
+    gsInput.value = '';
+    state.gs.focusIndex = 0;
+    renderGlobalSearch();
+    gsInput.focus();
+  });
+  document.getElementById('gs-opt-case').addEventListener('click', () => {
+    state.gs.caseSensitive = !state.gs.caseSensitive;
+    state.gs.focusIndex = 0;
+    renderGlobalSearch();
+    gsInput.focus();
+  });
+  document.getElementById('gs-opt-title').addEventListener('click', () => {
+    state.gs.titleOnly = !state.gs.titleOnly;
+    state.gs.focusIndex = 0;
+    renderGlobalSearch();
+    gsInput.focus();
+  });
+  document.getElementById('gs-opt-trash').addEventListener('click', () => {
+    state.gs.includeTrash = !state.gs.includeTrash;
+    state.gs.focusIndex = 0;
+    renderGlobalSearch();
+    gsInput.focus();
+  });
+  document.getElementById('gs-scope-select').addEventListener('change', e => {
+    state.gs.scope = e.target.value;
+    state.gs.focusIndex = 0;
+    renderGlobalSearch();
+    gsInput.focus();
+  });
+  document.getElementById('gs-missing-pill').addEventListener('click', () => {
+    closeGlobalSearch();
+    state.hubFilter = 'missing';
+    state.view = 'hub';
+    render();
+  });
+  document.getElementById('gs-modal').addEventListener('click', e => {
+    if (e.target.id === 'gs-modal') closeGlobalSearch();
   });
 
   const railBrand = document.getElementById('rail-brand');
@@ -3820,18 +6203,68 @@
     if (e.target.id === 'cmd-modal') closeModals();
   });
 
+  // Sidebar View & Create menu actions
+  document.querySelectorAll('#sidebar-view-menu [data-note-group]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.noteGroup = btn.dataset.noteGroup;
+      syncSidebarViewMenuState();
+      render();
+      document.getElementById('sidebar-view-btn')?.setAttribute('aria-expanded', 'true');
+    });
+  });
+  document.querySelectorAll('#sidebar-view-menu [data-note-sort]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.noteSort = btn.dataset.noteSort;
+      syncSidebarViewMenuState();
+      render();
+      document.getElementById('sidebar-view-btn')?.setAttribute('aria-expanded', 'true');
+    });
+  });
+  document.querySelectorAll('#sidebar-create-menu [data-create-kind]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.createKind;
+      closePopovers();
+      if (kind === 'dir') createDirInActiveVault();
+      else createNoteInActiveVault(kind);
+    });
+  });
+
   document.addEventListener('click', e => {
-    if (!e.target.closest('.popover') && !e.target.closest('#rail-add-btn') && !e.target.closest('#vault-header-switcher')) {
+    if (
+      !e.target.closest('.popover') &&
+      !e.target.closest('#rail-add-btn') &&
+      !e.target.closest('#vault-header-switcher') &&
+      !e.target.closest('#sidebar-view-btn') &&
+      !e.target.closest('#new-note-menu-btn')
+    ) {
       closePopovers();
     }
   });
 
-  // Global keyboard shortcuts: Cmd/Ctrl+1..9, Cmd/Ctrl+Shift+K, Esc
+  // Global keyboard shortcuts: Cmd/Ctrl+Shift+F, Cmd/Ctrl+1..9, Cmd/Ctrl+Shift+K, Esc
   document.addEventListener('keydown', e => {
     const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      if (state.gs.open) closeGlobalSearch();
+      else openGlobalSearch({ scope: 'all' });
+      return;
+    }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       openCmdModal();
+      return;
+    }
+    if (mod && !e.altKey && e.key.toLowerCase() === 'n' && state.view === 'workspace' && !state.gs.open) {
+      e.preventDefault();
+      if (e.shiftKey) {
+        const btn = document.getElementById('new-note-menu-btn');
+        const split = document.getElementById('sidebar-create-split');
+        if (btn && split) toggleSidebarPopover('sidebar-create-menu', btn, split);
+      } else {
+        closePopovers();
+        createNoteInActiveVault(state.defaultDocKind);
+      }
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key)) {
@@ -3844,12 +6277,17 @@
       return;
     }
     if (e.key === 'Escape') {
-      if (document.getElementById('vault-modal').classList.contains('open') || document.getElementById('cmd-modal').classList.contains('open')) {
+      if (state.gs.open || document.getElementById('vault-modal').classList.contains('open') || document.getElementById('cmd-modal').classList.contains('open')) {
         e.preventDefault();
         closeModals();
         return;
       }
-      if (document.getElementById('quick-popover').classList.contains('open') || document.getElementById('add-menu').classList.contains('open')) {
+      if (
+        document.getElementById('quick-popover').classList.contains('open') ||
+        document.getElementById('add-menu').classList.contains('open') ||
+        document.getElementById('sidebar-view-menu').classList.contains('open') ||
+        document.getElementById('sidebar-create-menu').classList.contains('open')
+      ) {
         e.preventDefault();
         closePopovers();
         return;

@@ -58,7 +58,6 @@ import {
   type AttachmentKind,
   type VaultAttachment,
 } from '../vault/attachments'
-import { vaultSearch, type SearchHit } from '../vault/search'
 import { emptyTrash, listTrash, moveToTrash, restoreFromTrash, type TrashEntry } from '../vault/trash'
 import type { OpenedVault, VaultRegistryEntry, VaultTreeNode } from '../vault/types'
 import { vaultFs } from '../vault/vaultFs'
@@ -120,6 +119,7 @@ const emit = defineEmits<{
   'create-vault': []
   'edit-appearance': []
   'open-quick-switcher': []
+  'open-global-search': [scope: 'all' | 'current']
 }>()
 
 const tree = ref<VaultTreeNode[]>([])
@@ -269,11 +269,6 @@ function keyboardResizeOutline(event: KeyboardEvent): void {
   }
 }
 
-const searchQuery = ref('')
-const searchHits = ref<SearchHit[]>([])
-const searchBusy = ref(false)
-const searchOpen = ref(false)
-const searchInput = ref<HTMLInputElement | null>(null)
 const showTrash = ref(false)
 const trashEntries = ref<TrashEntry[]>([])
 const pluginRibbons = ref<HostRibbon[]>([])
@@ -392,8 +387,13 @@ const flatNotes = computed(() => {
 
 function toggleSidebarMenu() {
   sidebarMenuOpen.value = !sidebarMenuOpen.value
-  if (sidebarMenuOpen.value) closeTreeMenu()
+  if (sidebarMenuOpen.value) {
+    createMenuOpen.value = false
+    closeTreeMenu()
+  }
 }
+
+const isNonDefaultView = computed(() => noteGroup.value !== 'tree' || noteSort.value !== 'name')
 
 function chooseGroup(group: NoteGroup) {
   noteGroup.value = group
@@ -403,20 +403,8 @@ function chooseSort(sort: NoteSort) {
   noteSort.value = sort
 }
 
-function createFromSidebar(mode: 'note' | 'dir') {
-  sidebarMenuOpen.value = false
-  if (mode === 'note') createNoteRoot()
-  else openCreateDir(null)
-}
-
 function onTreeAddNote(payload: { parent: VaultTreeNode | null; docKind?: string }) {
   openCreateNote(payload.parent, payload.docKind ?? creatableKinds.value[0]?.id ?? MARKDOWN_KIND)
-}
-
-function createFromSidebarKind(docKind: string) {
-  sidebarMenuOpen.value = false
-  createMenuOpen.value = false
-  openCreateNote(null, docKind)
 }
 
 const editorMountEl = ref<HTMLElement | null>(null)
@@ -470,6 +458,8 @@ function applyFontSize(size: number): void {
 }
 
 const syncShortcut = computed(() => getFormattedShortcut('app.sync'))
+const globalSearchShortcut = computed(() => getFormattedShortcut('app.globalSearch'))
+const newShortcut = computed(() => getFormattedShortcut('file.new'))
 const paletteShortcut = computed(() => getFormattedShortcut('palette.open'))
 const sidebarShortcut = computed(() => getFormattedShortcut('view.sidebar'))
 const outlineShortcut = computed(() => getFormattedShortcut('view.outline'))
@@ -847,7 +837,6 @@ watch(
 )
 
 let unwatch: (() => void) | null = null
-let searchTimer: ReturnType<typeof setTimeout> | null = null
 let pendingClose = false
 let narrowQuery: MediaQueryList | null = null
 let narrowOutlineQuery: MediaQueryList | null = null
@@ -1237,24 +1226,15 @@ watch(findQuery, () => {
   findTimer = setTimeout(() => runFind(true), 160)
 })
 
-/* ---------- 搜索 / 命令 / 轻提示 ---------- */
-
-function openSearch() {
-  sidebarMenuOpen.value = false
-  showTrash.value = false
-  searchOpen.value = true
-  void nextTick(() => searchInput.value?.focus())
-}
-
-function closeSearch() {
-  searchOpen.value = false
-  searchQuery.value = ''
-  searchHits.value = []
-}
+/* ---------- 菜单 / 轻提示 ---------- */
 
 function onDocumentPointer(event: PointerEvent) {
   const target = event.target instanceof Element ? event.target : null
-  if (createMenuOpen.value && !target?.closest('.create-menu')) {
+  if (
+    createMenuOpen.value &&
+    !target?.closest('.create-menu') &&
+    !target?.closest('.sidebar-create-split')
+  ) {
     createMenuOpen.value = false
   }
   if (
@@ -1339,7 +1319,6 @@ async function openNote(node: VaultTreeNode) {
     editorMode.value = 'preview'
     touchNoteRecency(node.path)
     outlineTab.value = 'outline'
-    if (searchOpen.value) closeSearch()
     sidebarMenuOpen.value = false
     if (window.matchMedia('(max-width: 800px)').matches) sidebarOpen.value = false
   } catch (error) {
@@ -1777,12 +1756,22 @@ async function createNoteRoot() {
 }
 
 function openCreateMenu() {
-  if (creatableKinds.value.length > 1) {
-    sidebarMenuOpen.value = false
-    createMenuOpen.value = true
+  sidebarMenuOpen.value = false
+  closeTreeMenu()
+  createMenuOpen.value = true
+}
+
+function toggleCreateMenu() {
+  if (createMenuOpen.value) {
+    createMenuOpen.value = false
     return
   }
-  createNoteOfKind(creatableKinds.value[0]?.id ?? MARKDOWN_KIND)
+  openCreateMenu()
+}
+
+function openCreateDirFromMenu() {
+  createMenuOpen.value = false
+  openCreateDir(null)
 }
 
 function createNoteOfKind(docKind: string) {
@@ -1798,27 +1787,6 @@ function createNoteWithPreferredKind() {
   rememberKind(kind?.id ?? MARKDOWN_KIND)
   openCreateNote(null, kind?.id ?? MARKDOWN_KIND)
 }
-
-async function runSearch(query: string) {
-  searchBusy.value = true
-  try {
-    searchHits.value = query.trim()
-      ? await vaultSearch.search(props.vault.rootPath, query, { kinds: noteKinds.value })
-      : []
-  } catch (error) {
-    emit('error', error instanceof Error ? error.message : String(error))
-  } finally {
-    searchBusy.value = false
-  }
-}
-
-watch(searchQuery, value => {
-  if (value.trim()) showTrash.value = false
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    void runSearch(value)
-  }, 220)
-})
 
 async function onExternalChange() {
   try {
@@ -1871,7 +1839,6 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     if (sidebarMenuOpen.value) sidebarMenuOpen.value = false
     if (createMenuOpen.value) closeCreateMenu()
-    if (searchOpen.value) closeSearch()
   }
   const modalBlocking = !!nameDialog.value || !!confirmDialog.value || attachmentOpen.value
   if (!modalBlocking && matchesShortcut(event, getShortcutChord('app.sync'))) {
@@ -1948,11 +1915,9 @@ watch(
     selectedPath.value = null
     content.value = ''
     savedContent.value = ''
-    searchQuery.value = ''
-    searchHits.value = []
-    searchOpen.value = false
     showTrash.value = false
     sidebarMenuOpen.value = false
+    createMenuOpen.value = false
     outlineTab.value = 'outline'
     outlineEntries.value = []
     findQuery.value = ''
@@ -2056,7 +2021,6 @@ onUnmounted(() => {
   narrowQuery = null
   narrowOutlineQuery = null
   if (unwatch) unwatch()
-  if (searchTimer) clearTimeout(searchTimer)
   if (outlineTimer) clearTimeout(outlineTimer)
   if (findTimer) clearTimeout(findTimer)
   if (toastTimer) clearTimeout(toastTimer)
@@ -2068,10 +2032,9 @@ onUnmounted(() => {
 
 async function toggleTrashPanel() {
   sidebarMenuOpen.value = false
-  searchOpen.value = false
+  createMenuOpen.value = false
   showTrash.value = !showTrash.value
   if (showTrash.value) {
-    searchQuery.value = ''
     await refreshTrash()
   }
 }
@@ -2106,10 +2069,84 @@ function reloadExternal() {
   }
 }
 
+async function openNoteByPath(
+  path: string,
+  options?: { edit?: boolean; headingText?: string; query?: string },
+): Promise<void> {
+  const normalized = normalizeVaultPath(path)
+  let node = findTreeNode(tree.value, normalized.identityKey)
+  if (!node) {
+    await refreshTree()
+    node = findTreeNode(tree.value, normalized.identityKey)
+  }
+  if (!node) {
+    node = {
+      path: normalized.displayPath,
+      identityKey: normalized.identityKey,
+      name: normalized.displayPath.split('/').pop() || normalized.displayPath,
+      kind: 'note',
+    }
+  }
+  showTrash.value = false
+  await openNote(node)
+  await ensureEditorMounted()
+  await nextTick()
+  if (options?.edit) {
+    enterWritableMode('edit')
+  }
+  if (options?.headingText) {
+    const targetText = options.headingText.trim()
+    const outline = editorSession.value?.getOutline() ?? []
+    const matched = outline.find(entry => entry.text.trim() === targetText)
+      ?? outline.find(entry => entry.text.trim().toLowerCase() === targetText.toLowerCase())
+    if (matched) {
+      focusOutline(matched.start)
+    } else {
+      const idx = content.value.indexOf(targetText)
+      if (idx >= 0) focusOutline(idx)
+    }
+  } else if (options?.query?.trim()) {
+    const trimmed = options.query.trim()
+    const firstTerm = trimmed.split(/\s+/)[0] || trimmed
+    if (content.value.toLowerCase().includes(firstTerm.toLowerCase())) {
+      findQuery.value = firstTerm
+      openFind()
+      await nextTick()
+      runFind(true)
+    }
+  }
+}
+
+async function revealDirectory(path: string): Promise<void> {
+  showTrash.value = false
+  sidebarOpen.value = true
+  if (noteGroup.value !== 'tree') {
+    noteGroup.value = 'tree'
+  }
+  await refreshTree()
+  status.value = `已定位目录 ${path}`
+}
+
+async function openAttachments(kind: AttachmentKind = 'image'): Promise<void> {
+  await openAttachmentDialog(kind)
+}
+
+async function refreshAfterTrashRestore(restoredPath?: string): Promise<void> {
+  await refreshTrash()
+  await refreshTree()
+  if (restoredPath && docKindOfPathIn(noteKinds.value, restoredPath)) {
+    await openNoteByPath(restoredPath)
+  }
+}
+
 defineExpose({
   isDirty: () => dirty.value,
   save: saveCurrent,
   requestClose,
+  openNoteByPath,
+  revealDirectory,
+  openAttachments,
+  refreshAfterTrashRestore,
 })
 </script>
 
@@ -2303,28 +2340,7 @@ defineExpose({
       </div>
 
       <div class="sidebar-head">
-        <div v-if="searchOpen" class="tree-heading is-search">
-          <div class="inline-search">
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="8.5" cy="8.5" r="5.5" />
-              <path d="m13 13 4 4" />
-            </svg>
-            <input
-              ref="searchInput"
-              v-model="searchQuery"
-              type="search"
-              placeholder="搜索笔记…"
-              autocomplete="off"
-              spellcheck="false"
-              aria-label="搜索笔记"
-              @keydown.esc.stop="closeSearch"
-            />
-            <button type="button" class="search-close" aria-label="关闭搜索" title="关闭搜索" @click="closeSearch">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-            </button>
-          </div>
-        </div>
-        <div v-else class="tree-heading">
+        <div class="tree-heading">
           <span class="tree-heading-label">{{ showTrash ? '回收站' : '笔记' }}</span>
           <div class="tree-controls">
             <template v-if="showTrash">
@@ -2335,7 +2351,13 @@ defineExpose({
               </button>
             </template>
             <template v-else>
-              <button type="button" class="tree-control" title="搜索" aria-label="搜索" @click="openSearch">
+              <button
+                type="button"
+                class="tree-control"
+                :title="globalSearchShortcut ? `搜索当前库（${globalSearchShortcut}）` : '搜索当前库'"
+                :aria-label="globalSearchShortcut ? `搜索当前库（${globalSearchShortcut}）` : '搜索当前库'"
+                @click="emit('open-global-search', 'current')"
+              >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="10.8" cy="10.8" r="6.8" />
                   <path d="m16 16 4.4 4.4" />
@@ -2344,8 +2366,8 @@ defineExpose({
               <button
                 type="button"
                 class="tree-control sidebar-menu-btn"
-                title="笔记视图"
-                aria-label="笔记视图"
+                title="视图与排序"
+                aria-label="视图与排序"
                 aria-haspopup="menu"
                 :aria-expanded="sidebarMenuOpen"
                 @click.stop="toggleSidebarMenu"
@@ -2356,22 +2378,43 @@ defineExpose({
                   <circle cx="15" cy="12" r="2" />
                   <circle cx="8" cy="18" r="2" />
                 </svg>
+                <span v-if="isNonDefaultView" class="sidebar-active-dot" aria-hidden="true" />
               </button>
-              <button type="button" class="tree-control" title="新建目录" aria-label="新建目录" @click="openCreateDir(null)">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M3.5 7.5h6l2 2H20a1 1 0 0 1 1 1v7.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3V8a.5.5 0 0 1 .5-.5Z" />
-                  <path d="M16.5 3.5v6M13.5 6.5h6" />
-                </svg>
-              </button>
+              <div class="sidebar-create-split" :class="{ open: createMenuOpen }">
+                <button
+                  type="button"
+                  class="sidebar-create-main"
+                  :title="`${preferredKind?.newLabel || '新建笔记'}${newShortcut ? `（${newShortcut}）` : ''}`"
+                  :aria-label="`${preferredKind?.newLabel || '新建笔记'}${newShortcut ? `（${newShortcut}）` : ''}`"
+                  @click="createNoteWithPreferredKind"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="sidebar-create-caret"
+                  title="更多新建选项"
+                  aria-label="更多新建选项"
+                  aria-haspopup="menu"
+                  :aria-expanded="createMenuOpen"
+                  @click.stop="toggleCreateMenu"
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+                  </svg>
+                </button>
+              </div>
             </template>
           </div>
         </div>
 
         <div
-          v-if="createMenuOpen && creatableKinds.length > 1"
+          v-if="createMenuOpen && !showTrash"
           class="sidebar-menu create-menu"
           role="menu"
-          aria-label="新建笔记"
+          aria-label="新建"
           @click.stop
         >
           <button
@@ -2382,138 +2425,91 @@ defineExpose({
             class="sidebar-menu-item"
             @click="createNoteOfKind(kind.id)"
           >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5 2.5h6l4 4V17H5zM11 2.8v4h3.7M8 10h4M8 13h4M16.5 12v5M14 14.5h5" />
+            <svg v-if="kind.extension === '.txt'" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M5 2.5h6l4 4V17H5zM11 2.8v4h3.7M7.5 10h5M7.5 13h3.5" />
             </svg>
-            <span>{{ kind.newLabel }}</span>
+            <svg v-else viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M5 2.5h6l4 4V17H5zM11 2.8v4h3.7M7.2 13.5V9.5l2.2 2.2 2.2-2.2v4" />
+            </svg>
+            <span class="create-menu-item-label">{{ kind.newLabel }}</span>
+            <span class="create-menu-ext">{{ kind.extension }}</span>
+          </button>
+          <div class="sidebar-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            class="sidebar-menu-item"
+            @click="openCreateDirFromMenu"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M2.5 6h5.8L10 8h7.5v8H2.5zM13.5 3v5M11 5.5h5" />
+            </svg>
+            <span class="create-menu-item-label">新建目录</span>
           </button>
         </div>
 
         <div
-          v-if="sidebarMenuOpen && !showTrash && !searchOpen"
-          class="sidebar-menu"
-          role="menu"
-          aria-label="笔记视图"
+          v-if="sidebarMenuOpen && !showTrash"
+          class="sidebar-menu sidebar-view-pop"
+          role="dialog"
+          aria-label="视图与排序"
           @click.stop
         >
-          <button type="button" role="menuitem" class="sidebar-menu-item" @click="createFromSidebar('dir')">
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M2.5 6h5.8L10 8h7.5v8H2.5zM13.5 3v5M11 5.5h5" />
-            </svg>
-            <span>新建目录</span>
-          </button>
-          <template v-if="creatableKinds.length > 1">
-            <button
-              v-for="kind in creatableKinds"
-              :key="kind.id"
-              type="button"
-              role="menuitem"
-              class="sidebar-menu-item"
-              @click="createFromSidebarKind(kind.id)"
-            >
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M5 2.5h6l4 4V17H5zM11 2.8v4h3.7M8 10h4M8 13h4M16.5 12v5M14 14.5h5" />
-              </svg>
-              <span>{{ kind.newLabel }}</span>
-            </button>
-          </template>
-          <button
-            v-else
-            type="button"
-            role="menuitem"
-            class="sidebar-menu-item"
-            @click="createFromSidebar('note')"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5 2.5h6l4 4V17H5zM11 2.8v4h3.7M8 10h4M8 13h4M16.5 12v5M14 14.5h5" />
-            </svg>
-            <span>新建笔记</span>
-          </button>
-          <div class="sidebar-menu-sep" role="separator" />
-          <p class="sidebar-menu-label" role="presentation">分组方式</p>
-          <button
-            type="button"
-            role="menuitemradio"
-            class="sidebar-menu-item"
-            :aria-checked="noteGroup === 'tree'"
-            @click="chooseGroup('tree')"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M4 5h5M4 10h5M4 15h5M9 5v10M12 5h4M12 10h4M12 15h4" />
-            </svg>
-            <span>按目录树</span>
-            <svg v-if="noteGroup === 'tree'" class="menu-check" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="m4.5 10.2 3.4 3.4 7.2-7.4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            role="menuitemradio"
-            class="sidebar-menu-item"
-            :aria-checked="noteGroup === 'list'"
-            @click="chooseGroup('list')"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h12" /></svg>
-            <span>单列表</span>
-            <svg v-if="noteGroup === 'list'" class="menu-check" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="m4.5 10.2 3.4 3.4 7.2-7.4" />
-            </svg>
-          </button>
-          <div class="sidebar-menu-sep" role="separator" />
-          <p class="sidebar-menu-label" role="presentation">排序方式</p>
-          <button
-            type="button"
-            role="menuitemradio"
-            class="sidebar-menu-item"
-            :aria-checked="noteSort === 'name'"
-            @click="chooseSort('name')"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h9M4 14h6" /></svg>
-            <span>按名称</span>
-            <svg v-if="noteSort === 'name'" class="menu-check" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="m4.5 10.2 3.4 3.4 7.2-7.4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            role="menuitemradio"
-            class="sidebar-menu-item"
-            :aria-checked="noteSort === 'updated'"
-            @click="chooseSort('updated')"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="10" cy="10" r="6.2" />
-              <path d="M10 6.8V10l2.2 1.6" />
-            </svg>
-            <span>最近更新</span>
-            <svg v-if="noteSort === 'updated'" class="menu-check" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="m4.5 10.2 3.4 3.4 7.2-7.4" />
-            </svg>
-          </button>
+          <div class="sidebar-pop-section">
+            <div class="sidebar-pop-label">分组方式</div>
+            <div class="sidebar-seg" role="radiogroup" aria-label="分组方式">
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="noteGroup === 'tree'"
+                @click="chooseGroup('tree')"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M4 5h5M4 10h5M4 15h5M9 5v10M12 5h4M12 10h4M12 15h4" />
+                </svg>
+                <span>目录树</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="noteGroup === 'list'"
+                @click="chooseGroup('list')"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h12" /></svg>
+                <span>单列表</span>
+              </button>
+            </div>
+          </div>
+          <div class="sidebar-pop-section">
+            <div class="sidebar-pop-label">排序方式</div>
+            <div class="sidebar-seg" role="radiogroup" aria-label="排序方式">
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="noteSort === 'name'"
+                @click="chooseSort('name')"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h9M4 14h6" /></svg>
+                <span>按名称</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="noteSort === 'updated'"
+                @click="chooseSort('updated')"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="10" cy="10" r="6.2" />
+                  <path d="M10 6.8V10l2.2 1.6" />
+                </svg>
+                <span>最近更新</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div v-if="searchOpen && searchQuery.trim()" class="tree-scroll search-results">
-        <p v-if="searchBusy" class="empty-tree">搜索中…</p>
-        <p v-else-if="!searchHits.length" class="empty-tree">没有找到匹配的笔记</p>
-        <ul v-else class="hit-list">
-          <li v-for="hit in searchHits" :key="hit.identityKey">
-            <button
-              type="button"
-              class="search-hit"
-              @click="openNote({ path: hit.path, identityKey: hit.identityKey, name: hit.path.split('/').pop() || hit.title, kind: 'note' })"
-            >
-              <TreeIcon kind="note" />
-              <span class="search-hit-copy">
-                <strong>{{ hit.title }}</strong>
-                <span>{{ hit.snippet || hit.path }}</span>
-              </span>
-            </button>
-          </li>
-        </ul>
-      </div>
-
-      <div v-else-if="showTrash" class="tree-scroll trash-panel">
+      <div v-if="showTrash" class="tree-scroll trash-panel">
         <div class="trash-head">
           <p>回收站只保留在本机，永不同步。</p>
           <button

@@ -140,6 +140,19 @@ onBeforeUnmount(() => {
         </button>
 
         <button
+          v-if="node.kind === 'dir'"
+          type="button"
+          class="tree-quick-add"
+          :aria-label="`在 ${node.name} 中新建笔记`"
+          :title="`在 ${node.name} 中新建笔记`"
+          @click.stop="emit('addNote', { parent: node })"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 3.2v9.6M3.2 8h9.6" />
+          </svg>
+        </button>
+
+        <button
           type="button"
           class="tree-more"
           :aria-expanded="activeTreeMenu?.key === node.identityKey"

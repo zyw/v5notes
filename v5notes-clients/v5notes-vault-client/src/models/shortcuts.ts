@@ -7,6 +7,7 @@ export type ShortcutGroupId = 'app' | 'vault' | 'file' | 'mode' | 'view'
 
 export type ShortcutActionId =
   | 'palette.open'
+  | 'app.globalSearch'
   | 'app.settings'
   | 'app.sync'
   | 'vault.quickSwitch'
@@ -57,6 +58,7 @@ export const SHORTCUT_GROUP_LABELS: Record<ShortcutGroupId, string> = {
 
 export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: 'palette.open', group: 'app', label: '命令面板', defaultChord: 'Mod+K' },
+  { id: 'app.globalSearch', group: 'app', label: '全局搜索', defaultChord: 'Mod+Shift+F' },
   { id: 'app.settings', group: 'app', label: '打开设置', defaultChord: 'Mod+,' },
   { id: 'app.sync', group: 'app', label: '立即同步', defaultChord: 'Mod+Shift+S' },
   { id: 'vault.quickSwitch', group: 'vault', label: '快速切换库', defaultChord: 'Mod+Shift+K' },
