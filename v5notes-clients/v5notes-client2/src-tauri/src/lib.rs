@@ -524,6 +524,141 @@ fn autostart_is_supported() -> bool {
     !cfg!(any(target_os = "android", target_os = "ios"))
 }
 
+const GH_STATUS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const GH_STAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// GitHub 仓库地址；star 引导与更新源共用同一个仓库。
+fn github_repo_slug() -> &'static str {
+    "zyw/v5notes"
+}
+
+#[derive(serde::Serialize)]
+struct GithubStarStatus {
+    /// 本机 gh CLI 已登录，可以在应用内直接 star。
+    gh_available: bool,
+    /// 已 star 过该仓库（含 gh 探测与本地记忆）。
+    starred: bool,
+}
+
+/// 借用用户本机 gh CLI 的登录凭据查询 star 状态；不需要应用自己持有 token。
+/// 任何失败或超时都按「gh 不可用」处理，前端回退到系统浏览器。
+#[tauri::command]
+async fn github_star_status() -> GithubStarStatus {
+    tauri::async_runtime::spawn_blocking(probe_github_star_status)
+        .await
+        .unwrap_or(GithubStarStatus {
+            gh_available: false,
+            starred: false,
+        })
+}
+
+/// 应用内直接 star：复用 gh CLI 凭据，成功返回 true。
+#[tauri::command]
+async fn github_star() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(|| gh_star_repo(github_repo_slug()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn gh_candidates() -> [&'static str; 4] {
+    // GUI 应用继承的 PATH 通常不含 Homebrew 路径，依次探测常见安装位置。
+    if cfg!(target_os = "macos") {
+        ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh", "gh"]
+    } else {
+        ["gh", "/usr/local/bin/gh", "/opt/homebrew/bin/gh", "/usr/bin/gh"]
+    }
+}
+
+fn spawn_gh_program(program: &str, args: &[&str]) -> Result<std::process::Child, std::io::Error> {
+    use std::process::Stdio;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env("GH_PROMPT_DISABLED", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command.spawn()
+}
+
+fn spawn_gh(args: &[&str]) -> Result<(&'static str, std::process::Child), String> {
+    let mut last_error: Option<String> = None;
+    for program in gh_candidates() {
+        if program.starts_with('/') && !std::path::Path::new(program).is_file() {
+            continue;
+        }
+        match spawn_gh_program(program, args) {
+            Ok(child) => return Ok((program, child)),
+            Err(error) => last_error = Some(error.to_string()),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "gh not found".into()))
+}
+
+fn wait_with_timeout(
+    mut child: std::process::Child,
+    timeout: std::time::Duration,
+) -> Result<bool, String> {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status.success()),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err("gh timed out".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
+fn probe_github_star_status() -> GithubStarStatus {
+    // GET user/starred/{repo}：204 表示已 star，404 表示未 star；已 star 时必然已认证，直接短路。
+    let endpoint = format!("user/starred/{}", github_repo_slug());
+    let Ok((program, child)) = spawn_gh(&["api", &endpoint]) else {
+        return GithubStarStatus {
+            gh_available: false,
+            starred: false,
+        };
+    };
+    match wait_with_timeout(child, GH_STATUS_TIMEOUT) {
+        Ok(true) => GithubStarStatus {
+            gh_available: true,
+            starred: true,
+        },
+        Ok(false) => {
+            let gh_available = spawn_gh_program(program, &["auth", "status"])
+                .ok()
+                .and_then(|auth_child| wait_with_timeout(auth_child, GH_STATUS_TIMEOUT).ok())
+                .unwrap_or(false);
+            GithubStarStatus {
+                gh_available,
+                starred: false,
+            }
+        }
+        Err(_) => GithubStarStatus {
+            gh_available: false,
+            starred: false,
+        },
+    }
+}
+
+fn gh_star_repo(slug: &str) -> Result<bool, String> {
+    let endpoint = format!("user/starred/{slug}");
+    let (_, child) = spawn_gh(&["api", "-X", "PUT", &endpoint])?;
+    wait_with_timeout(child, GH_STAR_TIMEOUT)
+}
+
+
 #[tauri::command]
 fn autostart_is_enabled(app: tauri::AppHandle) -> Result<bool, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -903,6 +1038,8 @@ pub fn run() {
             set_app_locale,
             open_project_link,
             open_external_url,
+            github_star_status,
+            github_star,
             export_pdf,
             fetch_image_data_url,
             autostart_is_supported,

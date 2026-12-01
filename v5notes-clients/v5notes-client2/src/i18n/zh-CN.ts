@@ -583,6 +583,16 @@ export const zhCN = {
     checkLater: '暂时无法检查更新，请稍后重试',
     downloadInterrupted: '下载中断，请重试',
   },
+  star: {
+    title: '喜欢 V5Notes 吗？',
+    message: '在 GitHub 上点一个 Star，帮更多开发者发现它',
+    action: '在 GitHub 上点 Star',
+    later: '稍后',
+    starring: '正在 Star…',
+    inAppHint: '使用本机 gh 账号直接 Star',
+    browserHint: '将打开浏览器前往仓库页面',
+    failed: '直接 Star 失败，可改用浏览器打开仓库',
+  },
   find: {
     emptyMatch: '空匹配',
     noResults: '无结果',

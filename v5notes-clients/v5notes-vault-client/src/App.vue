@@ -15,6 +15,7 @@ import VaultAppearanceDialog from './components/VaultAppearanceDialog.vue'
 import VaultQuickSwitcher from './components/VaultQuickSwitcher.vue'
 import VaultRegistryDialog from './components/VaultRegistryDialog.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
+import StarDialog from './components/StarDialog.vue'
 import type { OpenedVault, VaultRegistryEntry } from './vault/types'
 import type { AttachmentKind } from './vault/attachments'
 import type { GlobalSearchActionItem, GlobalSearchScope } from './vault/globalSearch'
@@ -51,6 +52,7 @@ import {
   liveDocKinds,
 } from './extension/runtime'
 import { useAppUpdate } from './update'
+import { useGithubStar } from './update/useGithubStar'
 import { applyColorModeChange, isValidColorMode, syncTrayColorMode } from './desktop/traySettings'
 import {
   VAULT_SLOT_CHORD_PREFIX,
@@ -567,6 +569,26 @@ const {
 } = useAppUpdate({
   currentVault: () => (page.value === 'workspace' ? vault.value : null),
   savePristine,
+})
+
+const {
+  starVisible,
+  ghAvailable: starGhAvailable,
+  starBusy,
+  starFailed,
+  starInApp,
+  openInBrowser: openStarInBrowser,
+  promptLater: starPromptLater,
+} = useGithubStar({
+  canReveal: () =>
+    page.value === 'workspace' &&
+    vault.value !== null &&
+    !createOpen.value &&
+    appearanceTarget.value === null &&
+    !quickSwitcherOpen.value &&
+    !globalSearchOpen.value &&
+    !scanDialogOpen.value &&
+    !updateState.value.visible,
 })
 
 const settingsShortcut = computed(() => getFormattedShortcut('app.settings'))
@@ -1470,6 +1492,16 @@ onUnmounted(() => {
       @later="dismissUpdateLater"
       @close="closeUpdate"
       @cancel="cancelUpdateDownload"
+    />
+
+    <StarDialog
+      v-if="starVisible"
+      :gh-available="starGhAvailable"
+      :busy="starBusy"
+      :failed="starFailed"
+      @star="starInApp"
+      @open-browser="openStarInBrowser"
+      @later="starPromptLater"
     />
   </div>
 </template>

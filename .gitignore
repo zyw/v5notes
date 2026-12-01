@@ -54,3 +54,4 @@ v5notes-clients/v5notes-client2/design-demos/.chrome-profile
 v5notes-website/node_modules
 .playwright-cli
 .vite
+/node_modules/

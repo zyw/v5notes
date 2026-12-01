@@ -585,6 +585,16 @@ export const zhTW: Messages = {
     checkLater: '暫時無法檢查更新，請稍後重試',
     downloadInterrupted: '下載中斷，請重試',
   },
+  star: {
+    title: '喜歡 V5Notes 嗎？',
+    message: '在 GitHub 上點一個 Star，幫更多開發者發現它',
+    action: '在 GitHub 上點 Star',
+    later: '稍後',
+    starring: '正在 Star…',
+    inAppHint: '使用本機 gh 帳號直接 Star',
+    browserHint: '將開啟瀏覽器前往儲存庫頁面',
+    failed: '直接 Star 失敗，可改用瀏覽器開啟儲存庫',
+  },
   find: {
     emptyMatch: '空白相符',
     noResults: '沒有結果',

@@ -585,6 +585,16 @@ export const en: Messages = {
     checkLater: 'Could not check for updates. Please try again later.',
     downloadInterrupted: 'The download was interrupted. Please try again.',
   },
+  star: {
+    title: 'Enjoying V5Notes?',
+    message: 'Give it a Star on GitHub to help other developers discover it',
+    action: 'Star on GitHub',
+    later: 'Later',
+    starring: 'Starring…',
+    inAppHint: 'Star directly via your local gh account',
+    browserHint: 'Opens the repository page in your browser',
+    failed: 'Direct star failed. Open the repository in your browser instead.',
+  },
   find: {
     emptyMatch: 'Empty match',
     noResults: 'No results',
