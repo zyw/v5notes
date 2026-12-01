@@ -15,7 +15,6 @@ import type { LibraryImage, MediaKind } from '../service/api'
 import { canReplace, closeFindView, findStatus, matchPreview, openFindView, type FindKind, type FindMatchPreview, type FindSidebarState, type SidebarView } from '../models/findSidebar'
 import { buildEditorCommands, modeSwitchLabel, type CommandActions, type CommandContext, type EditorCommand, type ExportFormat, type WorkspaceMode } from '../models/editorCommands'
 import { PDF_CONTENT_HEIGHT, PDF_CONTENT_WIDTH, buildMarkdownDocument, buildRenderedDocument, computePdfSlices, downloadBlob, downloadText, exportFileName, fetchImageDataUrl, renderNotePdf, renderNotePng, rewriteImageSources, snapshotRenderedHtml, type PdfBlock } from '../utils/exportFile'
-import { installEditorScrollGuard, type EditorScrollGuard } from '../utils/editorScrollGuard'
 import { modShortcut } from '../utils/platform'
 const { t, locale } = useI18n()
 const { sessionExpired, reauthenticate, error, notice, trialExpired, draft, directoryVisible, focusMode, toggleSidebar, editorMode, sourceMode, toggleSourceMode, toolbarVisible, toggleToolbar, outlineVisible, editorInstance, activeActionMenu, syncActionMenu, renameNote, copyNoteContent, deleteNote, finishEditing, save, openHistory, selectedId, content, api, editorReady, newNote, server } = useWorkspaceContext()
@@ -34,8 +33,6 @@ const findHits = ref<FindMatchPreview[]>([])
 const currentMatch = ref<{ from: number, to: number } | null>(null)
 const findInput = ref<HTMLInputElement | null>(null)
 const findList = ref<HTMLElement | null>(null)
-const editorScrollEl = ref<HTMLElement | null>(null)
-let scrollGuard: EditorScrollGuard | null = null
 const libraryOpen = ref(false)
 const libraryKind = ref<MediaKind>('image')
 const findOptions = computed<FindOptions>(() => ({
@@ -378,12 +375,6 @@ function insertLibraryMedia(item: LibraryImage): void {
 function onEditorReady(instance: Parameters<typeof editorReady>[0]): void {
   editorReady(instance)
   instance.setOutlineVisible(false)
-  scrollGuard?.destroy()
-  scrollGuard = null
-  const doc = instance.getContentElement()
-  if (editorScrollEl.value && doc) {
-    scrollGuard = installEditorScrollGuard(editorScrollEl.value, doc)
-  }
   if (sidebarView.value === 'find') refreshFind(false)
 }
 
@@ -582,8 +573,6 @@ function keyboardResizeOutline(event: KeyboardEvent): void {
 onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
-  scrollGuard?.destroy()
-  scrollGuard = null
 })
 </script>
 
@@ -671,7 +660,7 @@ onBeforeUnmount(() => {
           <button v-if="editorMode === 'edit' && !sourceMode && !toolbarVisible" class="toolbar-reveal" type="button" :title="t('editor.showToolbarTitle', { shortcut: modShortcut('/') })" :aria-label="t('editor.showToolbar')" @click="toggleToolbar">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 7.5 4.5 4.5 4.5-4.5"/></svg>{{ t('editor.format') }}<kbd>{{ modShortcut('/') }}</kbd>
           </button>
-          <div ref="editorScrollEl" class="editor-scroll" :class="{ 'preview-scroll': editorMode === 'preview', 'edit-scroll': editorMode === 'edit' }">
+          <div class="editor-scroll" :class="{ 'preview-scroll': editorMode === 'preview', 'edit-scroll': editorMode === 'edit' }">
             <div class="editor-paper">
               <div class="editor-mount">
                 <V5Editor :key="selectedId" v-model="content" :locale="editorLocale(locale)" :theme="editorTheme" :placeholder="t('editor.placeholder')" :editable="editorMode === 'edit'" :plugins="editorPlugins" :on-upload-image="api.upload" :on-pick-image="openImageLibrary" :on-ready="onEditorReady" :on-find-request="onFindRequest" />

@@ -9,8 +9,6 @@ import { attachmentRelFromImageUrl } from '../../vault/attachments'
 export interface RelativeImageRewriterOptions {
   /** Resolve a vault-relative path (decoded, forward slashes) to a displayable URL. */
   resolve(relativePath: string): Promise<string>
-  /** Invoked when an async resolution updates at least one connected media element. */
-  onResolved?: () => void
 }
 
 type MediaSrcElement = HTMLImageElement | HTMLSourceElement | HTMLVideoElement | HTMLAudioElement
@@ -29,7 +27,6 @@ function isMediaSrcElement(node: unknown): node is MediaSrcElement {
 export class RelativeImageRewriter {
   private readonly container: HTMLElement
   private readonly resolve: (relativePath: string) => Promise<string>
-  private readonly onResolved?: () => void
   private readonly resolved = new Map<string, string>()
   private readonly pending = new Map<string, Promise<void>>()
   private readonly waiters = new Map<string, MediaSrcElement[]>()
@@ -38,7 +35,6 @@ export class RelativeImageRewriter {
   constructor(container: HTMLElement, options: RelativeImageRewriterOptions) {
     this.container = container
     this.resolve = options.resolve
-    this.onResolved = options.onResolved
     this.observer = new MutationObserver((records) => this.scan(records))
     this.observer.observe(this.container, {
       childList: true,
@@ -50,6 +46,12 @@ export class RelativeImageRewriter {
     // still get one retry via the error listener.
     this.scanAll()
     container.addEventListener('error', this.onError, true)
+  }
+
+  /** Return a previously resolved URL synchronously so render passes avoid IPC. */
+  resolveAssetUrl = (url: string): string | undefined => {
+    const rel = attachmentRelFromImageUrl(url)
+    return rel ? this.resolved.get(rel) : undefined
   }
 
   private onError = (event: Event): void => {
@@ -86,18 +88,10 @@ export class RelativeImageRewriter {
     }
   }
 
-  /** Synchronously rewrite any cached relative media elements inside a DOM subtree or fragment. */
-  rewriteIn(root: ParentNode): void {
-    if (isMediaSrcElement(root)) {
-      this.handle(root)
-    }
-    for (const el of Array.from(root.querySelectorAll(MEDIA_SELECTOR))) {
+  scanAll(): void {
+    for (const el of Array.from(this.container.querySelectorAll(MEDIA_SELECTOR))) {
       if (isMediaSrcElement(el)) this.handle(el)
     }
-  }
-
-  scanAll(): void {
-    this.rewriteIn(this.container)
   }
 
   handle(el: MediaSrcElement): void {
@@ -130,13 +124,10 @@ export class RelativeImageRewriter {
           return
         }
         this.resolved.set(rel, url)
-        let updated = false
         for (const node of nodes) {
           if (!node.isConnected || !attachmentRelFromImageUrl(node.getAttribute('src'))) continue
           this.applyUrl(node, url)
-          updated = true
         }
-        if (updated) this.onResolved?.()
       })
     this.pending.set(rel, promise)
   }
