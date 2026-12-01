@@ -393,16 +393,78 @@
   }
 
   .rail-account {
-    width: 28px;
-    height: 28px;
+    position: relative;
+    width: 30px;
+    height: 30px;
     border-radius: 50%;
     display: grid;
     place-items: center;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
     margin-top: 2px;
+    flex: 0 0 auto;
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    color: #fffefa;
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--accent) 88%, #ffffff) 0%,
+      var(--accent) 58%,
+      color-mix(in srgb, var(--accent) 78%, #000000) 100%
+    );
+    border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 3px rgba(24, 34, 28, 0.16);
+    transition: transform 0.15s ease, box-shadow 0.16s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  :root[data-color-mode='dark'] .rail-account:not(.logged-out) {
+    color: #16221b;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 4px rgba(0, 0, 0, 0.35);
+  }
+  .rail-account:hover,
+  .rail-account:focus-visible {
+    transform: translateY(-1px);
+    outline: none;
+    box-shadow: 0 0 0 2px var(--rail), 0 0 0 3.5px color-mix(in srgb, var(--accent) 55%, transparent), 0 3px 8px rgba(24, 34, 28, 0.16);
+  }
+  .rail-account:active {
+    transform: translateY(0);
+  }
+  .rail-account-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4ea076;
+    border: 1.8px solid var(--rail);
+  }
+  :root[data-color-mode='dark'] .rail-account-dot {
+    background: #7fb59a;
+  }
+  .rail-account.logged-out {
+    background: color-mix(in srgb, var(--panel) 82%, var(--rail));
+    color: var(--muted);
+    border: 1.25px dashed color-mix(in srgb, var(--muted) 60%, var(--line));
+    box-shadow: none;
+  }
+  .rail-account.logged-out:hover,
+  .rail-account.logged-out:focus-visible {
+    border-style: solid;
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+    box-shadow: 0 2px 6px rgba(24, 34, 28, 0.1);
+  }
+  .rail-account svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* ==================== Floating Rail Tooltip ==================== */
@@ -1907,6 +1969,36 @@
     border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
   }
   .settings-row:first-child { padding-top: 0; border-top: 0; }
+  .settings-sync-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .settings-sync-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .hub-section-title {
+    margin: 24px 0 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hub-section-title:first-child { margin-top: 0; }
+  .vault-card.cloud-remote {
+    border-style: dashed;
+    background: color-mix(in srgb, var(--panel) 72%, var(--bg));
+  }
 
   /* ==================== Modals (Appearance/Create & Cmd+Shift+K Switcher) ==================== */
   .modal-backdrop {
@@ -2078,6 +2170,228 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  /* ==================== Cloud Sync & Bind Modals ==================== */
+  .modal-card.cloud-card {
+    width: min(500px, 100%);
+  }
+  .modal-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .icon-btn-sm {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: background 0.12s, color 0.12s;
+  }
+  .icon-btn-sm:hover {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--ink);
+  }
+  .icon-btn-sm svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cloud-list {
+    max-height: 260px;
+    overflow-y: auto;
+    display: grid;
+    gap: 8px;
+  }
+  .cloud-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    text-align: left;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .cloud-row:hover {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  }
+  .cloud-row.selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .cloud-row.is-bound {
+    opacity: 0.72;
+  }
+  .cloud-radio {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 1.5px solid var(--muted);
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+  }
+  .cloud-row.selected .cloud-radio {
+    border-color: var(--accent);
+  }
+  .cloud-row.selected .cloud-radio::after {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .cloud-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--cb-color, var(--accent));
+    color: var(--cb-on, #fffefa);
+    display: grid;
+    place-items: center;
+    font-size: 12.5px;
+    font-weight: 700;
+    flex: 0 0 auto;
+  }
+  .cloud-copy {
+    flex: 1;
+    min-width: 0;
+  }
+  .cloud-name {
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cloud-meta {
+    margin-top: 2px;
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cloud-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    flex: 0 0 auto;
+  }
+  .cloud-pill.synced {
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    color: var(--accent);
+  }
+  .cloud-pill.empty {
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .cloud-open-btn {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    flex: 0 0 auto;
+  }
+  .cloud-open-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .cloud-path-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .cloud-path-row .text-input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .cloud-progress {
+    padding: 14px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    display: grid;
+    gap: 10px;
+  }
+  .cloud-progress-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .cloud-progress-track {
+    height: 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .cloud-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 0.28s ease;
+  }
+
+  .cloud-strategy {
+    padding: 9px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .cloud-strategy.is-pull {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  }
+  .cloud-strategy.is-merge {
+    border-color: color-mix(in srgb, #b8732a 45%, var(--line));
+    background: color-mix(in srgb, #b8732a 9%, var(--panel));
+  }
+  .cloud-strategy.is-upload {
+    border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+    background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+  }
+
+  .cloud-auth-box {
+    display: grid;
+    gap: 12px;
+  }
+  .cloud-server-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    padding: 5px 10px;
+    border-radius: 8px;
+    width: fit-content;
   }
 
   /* Command Palette Vault Switcher */
@@ -2710,6 +3024,10 @@
       <span class="proto-dot"></span>
       <span id="theme-label">浅色模式</span>
     </button>
+    <button type="button" class="proto-toggle on" id="btn-auth-toggle">
+      <span class="proto-dot"></span>
+      <span id="auth-toggle-label">已登录</span>
+    </button>
     <button type="button" class="proto-toggle" id="btn-dirty">
       <span class="proto-dot"></span>
       <span>模拟未保存</span>
@@ -2764,7 +3082,10 @@
             <path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.28 7.28 0 0 0-1.73-1l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65a7.28 7.28 0 0 0-1.73 1l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.09.73 1.73 1l.38 2.65c.04.24.25.42.49.42h4c.24 0 .46-.18.49-.42l.38-2.65a7.28 7.28 0 0 0 1.73-1l2.49 1a.5.5 0 0 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2" />
           </svg>
         </button>
-        <span class="rail-account" title="账户：J">J</span>
+        <button type="button" class="rail-account" id="rail-account" title="账户：J（已登录）" aria-label="账户：J（已登录）">
+          <span aria-hidden="true">J</span>
+          <span class="rail-account-dot" aria-hidden="true"></span>
+        </button>
       </div>
     </aside>
 
@@ -2787,6 +3108,10 @@
     <button type="button" class="menu-item" data-add-action="open">
       <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
       <span>打开已有文件夹…</span>
+    </button>
+    <button type="button" class="menu-item" data-add-action="cloud-pull">
+      <svg viewBox="0 0 24 24"><path d="M7 18a4.6 4.4 0 0 1-.8-8.7A5.5 5.5 0 0 1 17 7.6 4.2 4.2 0 0 1 18.2 16M12 12v8m0 0-3-3m3 3 3-3" /></svg>
+      <span>从云端同步库…</span>
     </button>
     <button type="button" class="menu-item" data-add-action="scan">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -2900,6 +3225,39 @@
         <button type="button" class="btn" id="vault-modal-cancel">取消</button>
         <button type="button" class="btn primary" id="vault-modal-save">保存</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Pull Cloud Vault Modal (New Machine / Remote Sync) -->
+  <div class="modal-backdrop" id="cloud-pull-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-pull-title">
+    <div class="modal-card cloud-card">
+      <div class="modal-head">
+        <h3 id="cloud-pull-title">从云端同步库</h3>
+        <div class="modal-head-actions">
+          <button type="button" class="icon-btn-sm" id="cloud-pull-refresh" aria-label="刷新云端库列表" title="刷新云端库列表">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+          </button>
+          <button type="button" class="icon-btn-sm" id="cloud-pull-close" aria-label="关闭">
+            <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="modal-body" id="cloud-pull-body"></div>
+      <div class="modal-foot" id="cloud-pull-foot"></div>
+    </div>
+  </div>
+
+  <!-- Bind Existing Local Vault to Cloud Modal -->
+  <div class="modal-backdrop" id="cloud-bind-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-bind-title">
+    <div class="modal-card cloud-card">
+      <div class="modal-head">
+        <h3 id="cloud-bind-title">绑定云端库</h3>
+        <button type="button" class="icon-btn-sm" id="cloud-bind-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="cloud-bind-body"></div>
+      <div class="modal-foot" id="cloud-bind-foot"></div>
     </div>
   </div>
 
@@ -3035,6 +3393,7 @@
         pinned: true,
         hiddenInRail: false,
         sync: 'cloud',
+        cloudVaultId: '2124471526135001090',
         missing: false,
         lastOpenedAt: '2 分钟前',
         order: 1,
@@ -3072,6 +3431,7 @@
         pinned: true,
         hiddenInRail: false,
         sync: 'cloud',
+        cloudVaultId: '2124471526135001091',
         missing: false,
         lastOpenedAt: '1 小时前',
         order: 2,
@@ -3148,6 +3508,7 @@
         pinned: false,
         hiddenInRail: false,
         sync: 'syncing',
+        cloudVaultId: '2124471526135001092',
         missing: false,
         lastOpenedAt: '3 天前',
         order: 4,
@@ -3172,6 +3533,7 @@
         pinned: false,
         hiddenInRail: false,
         sync: 'cloud',
+        cloudVaultId: '2124471526135001093',
         missing: false,
         lastOpenedAt: '5 天前',
         order: 5,
@@ -3246,9 +3608,101 @@
     ];
   }
 
+  function initialCloudVaults() {
+    return [
+      {
+        cloudVaultId: '2124471526135001090',
+        name: '研究库',
+        slug: 'research-vault',
+        colorId: 'hanlu',
+        badgeText: '研',
+        noteCount: 14,
+        sizeLabel: '2.4 MB',
+        updatedAt: '10 分钟前',
+        replicaCount: 2,
+        empty: false,
+        notes: [
+          makeNote('n-cloud-res-1', '多库导航模型调研', '# 多库导航模型调研\n\n从云端拉取的完整笔记与目录结构。\n\n## 核心原则\n\n- 新机器登录后可直接选择云端库拉取\n- 保持节气库色与目录树一致', '.md', '10 分钟前'),
+          makeNote('n-cloud-res-2', '实验记录', '# 实验记录\n\n已完成新机器增量同步基准测试。', '.md', '昨天'),
+        ],
+      },
+      {
+        cloudVaultId: '2124471526135001091',
+        name: 'notes',
+        slug: 'work-notes',
+        colorId: 'yushui',
+        badgeText: '工',
+        noteCount: 28,
+        sizeLabel: '8.1 MB',
+        updatedAt: '1 小时前',
+        replicaCount: 1,
+        empty: false,
+        notes: [
+          makeNote('n-cloud-work-1', 'Q4 架构演进', '# Q4 架构演进\n\n云端同步的工作笔记库，包含全部会议纪要与架构设计。', '.md', '1 小时前'),
+        ],
+      },
+      {
+        cloudVaultId: '2124471526135001098',
+        name: '读书笔记',
+        slug: 'reading-cloud',
+        colorId: 'qiufen',
+        badgeText: '读',
+        noteCount: 42,
+        sizeLabel: '5.6 MB',
+        updatedAt: '昨天',
+        replicaCount: 1,
+        empty: false,
+        notes: [
+          {
+            id: 'f-cloud-book-1',
+            kind: 'dir',
+            name: '系统设计',
+            open: true,
+            children: [
+              makeNote('n-cloud-book-1', '数据密集型应用系统设计', '# 数据密集型应用系统设计\n\n从云端同步至新机器的阅读笔记。\n\n## 第 5 章 · 复制\n\n- 单主复制与多主复制的冲突消解\n- 基于因果序的版本向量与增量 manifest', '.md', '昨天'),
+              makeNote('n-cloud-book-2', '设计心理学摘录', '# 设计心理学摘录\n\n示能（Affordance）与意符（Signifier）让用户通过布局直接理解交互，而不靠长篇说明。', '.md', '3 天前'),
+            ],
+          },
+          makeNote('n-cloud-book-3', '2026 年度书单', '# 2026 年度书单\n\n- 《数据密集型应用系统设计》\n- 《设计心理学》\n- 《UNIX 编程艺术》', '.md', '上周'),
+        ],
+      },
+      {
+        cloudVaultId: '2124471526135001105',
+        name: '灵感碎片',
+        slug: 'ideas-vault',
+        colorId: 'lixia',
+        badgeText: '灵',
+        noteCount: 9,
+        sizeLabel: '320 KB',
+        updatedAt: '3 天前',
+        replicaCount: 1,
+        empty: false,
+        notes: [
+          makeNote('n-cloud-idea-1', '产品交互备忘', '# 产品交互备忘\n\n记录零散的产品灵感与交互细节。', '.md', '3 天前'),
+          makeNote('n-cloud-idea-2', '周末摄影清单', '# 周末摄影清单\n\n- 携带 35mm 定焦镜头\n- 清晨逆光构图练习', '.md', '5 天前'),
+        ],
+      },
+      {
+        cloudVaultId: '2124471526135001112',
+        name: '临时草稿',
+        slug: 'temp-drafts',
+        colorId: 'guyu',
+        badgeText: '草',
+        noteCount: 0,
+        sizeLabel: '0 KB',
+        updatedAt: '5 天前',
+        replicaCount: 1,
+        empty: true,
+        notes: [],
+      },
+    ];
+  }
+
   const state = {
     scenario: 'multi',
+    loggedIn: true,
     vaults: initialMultiVaults(),
+    cloudVaults: initialCloudVaults(),
     activeVaultId: 'v-research',
     view: 'workspace', // 'launch' | 'workspace' | 'hub' | 'settings'
     previousWorkspaceView: 'workspace',
@@ -3268,6 +3722,22 @@
     qpFocusIndex: 0,
     cmdFocusIndex: 0,
     modal: null, // { mode: 'edit' | 'create', vaultId?: string, name, badgeType, badgeText, badgeIcon, colorId }
+    cloudPull: {
+      open: false,
+      selectedId: null,
+      targetDir: '',
+      pulling: false,
+      progress: 0,
+      stageText: '',
+    },
+    cloudBind: {
+      open: false,
+      vaultId: null,
+      mode: 'existing', // 'existing' | 'new'
+      selectedCloudId: null,
+      newName: '',
+      busy: false,
+    },
     toastTimer: null,
     highlightTerm: '',
     gs: {
@@ -3300,6 +3770,36 @@
       }
     }
     return map;
+  }
+
+  function findLocalByCloudId(cloudVaultId) {
+    if (!cloudVaultId) return null;
+    return state.vaults.find(v => v.cloudVaultId === cloudVaultId) || null;
+  }
+
+  function countVaultNotes(vault) {
+    return countTreeNotes(vault?.notes || []);
+  }
+
+  function cloneNotesTree(nodes) {
+    if (!Array.isArray(nodes)) return [];
+    return nodes.map(n => n.kind === 'dir'
+      ? { ...n, id: `${n.id}-${Date.now()}`, children: cloneNotesTree(n.children) }
+      : { ...n, id: `${n.id}-${Date.now()}` });
+  }
+
+  function planBootstrapMode(cloudHasContent, localNoteCount) {
+    if (!cloudHasContent) {
+      return { mode: 'upload-local', cls: 'is-upload', label: '云端为空：本机增量上传建立权威' };
+    }
+    if (localNoteCount === 0) {
+      return { mode: 'pull-cloud', cls: 'is-pull', label: '本机为空：以云端为基线拉取' };
+    }
+    return {
+      mode: 'merge-cloud-baseline',
+      cls: 'is-merge',
+      label: '两端都有内容：云端为基线；同路径冲突生成副本；仅本机独有文件再上传',
+    };
   }
 
   function badgeHtml(vault) {
@@ -3418,6 +3918,8 @@
 
   function switchScenario(scenario) {
     state.scenario = scenario;
+    state.cloudPull.pulling = false;
+    state.cloudVaults = initialCloudVaults();
     closePopovers();
     closeModals();
     setDirty(false);
@@ -3510,11 +4012,24 @@
     const container = document.getElementById('rail-scroll');
     const hubBtn = document.getElementById('rail-hub-btn');
     const settingsBtn = document.getElementById('rail-settings-btn');
+    const accountBtn = document.getElementById('rail-account');
     const hasVaults = state.vaults.length > 0;
 
     hubBtn.style.display = hasVaults ? 'grid' : 'none';
     hubBtn.setAttribute('aria-current', state.view === 'hub' ? 'page' : 'false');
     settingsBtn.setAttribute('aria-current', state.view === 'settings' ? 'page' : 'false');
+    if (accountBtn) {
+      accountBtn.classList.toggle('logged-out', !state.loggedIn);
+      if (state.loggedIn) {
+        accountBtn.innerHTML = '<span aria-hidden="true">J</span><span class="rail-account-dot" aria-hidden="true"></span>';
+        accountBtn.title = '账户：J（已登录）';
+        accountBtn.setAttribute('aria-label', '账户：J（已登录）');
+      } else {
+        accountBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="3.6"/><path d="M5.5 19.2a6.5 6.5 0 0 1 13 0"/></svg>';
+        accountBtn.title = '未登录（点击登录）';
+        accountBtn.setAttribute('aria-label', '未登录，点击登录或同步云端库');
+      }
+    }
 
     if (!hasVaults) {
       container.innerHTML = '';
@@ -3662,7 +4177,7 @@
         </div>
         <div class="sys-st-row">
           <span class="sys-st-label">账户</span>
-          <span class="sys-st-val">已登录 · J</span>
+          <span class="sys-st-val${state.loggedIn ? '' : ' warn'}">${state.loggedIn ? '已登录 · J' : '未登录'}</span>
         </div>
         <div class="sys-st-row">
           <span class="sys-st-label">本地库</span>
@@ -3713,6 +4228,10 @@
   }
 
   function renderLaunchView() {
+    const unsyncedCount = state.cloudVaults.filter(cv => !findLocalByCloudId(cv.cloudVaultId)).length;
+    const cloudSub = state.loggedIn
+      ? (unsyncedCount > 0 ? `${unsyncedCount} 个云端库可拉取` : '查看云端库')
+      : '登录账号后拉取云端库';
     return `
       <section class="launch-view" aria-label="首次打开">
         <div class="launch-card">
@@ -3729,6 +4248,13 @@
               <div>
                 <strong>创建新库</strong>
                 <span>选择位置、库色与短标</span>
+              </div>
+            </button>
+            <button type="button" class="launch-btn" id="launch-cloud-pull">
+              <svg viewBox="0 0 24 24"><path d="M7 18a4.6 4.4 0 0 1-.8-8.7A5.5 5.5 0 0 1 17 7.6 4.2 4.2 0 0 1 18.2 16M12 12v8m0 0-3-3m3 3 3-3"/></svg>
+              <div>
+                <strong>从云端同步库</strong>
+                <span>${escapeHtml(cloudSub)}</span>
               </div>
             </button>
             <button type="button" class="launch-btn" id="launch-open">
@@ -3759,6 +4285,7 @@
 
   function bindLaunchView() {
     document.getElementById('launch-create').addEventListener('click', () => openCreateVaultModal());
+    document.getElementById('launch-cloud-pull').addEventListener('click', () => openCloudPullModal());
     document.getElementById('launch-open').addEventListener('click', () => simulateOpenFolder());
     document.getElementById('launch-default').addEventListener('click', () => createQuickDefaultVault());
     document.getElementById('launch-scan').addEventListener('click', () => simulateScanRecover());
@@ -4148,6 +4675,9 @@
     }
 
     const av = activeVault();
+    const unsyncedCloud = (state.loggedIn && (state.hubFilter === 'all' || state.hubFilter === 'cloud'))
+      ? state.cloudVaults.filter(cv => !findLocalByCloudId(cv.cloudVaultId) && (!q || cv.name.toLowerCase().includes(q)))
+      : [];
 
     return `
       <section class="hub-view" aria-label="全部库总览">
@@ -4161,6 +4691,10 @@
                 返回「${escapeHtml(av.name)}」
               </button>
             ` : ''}
+            <button type="button" class="btn" id="hub-cloud-btn">
+              <svg viewBox="0 0 24 24"><path d="M7 18a4.6 4.4 0 0 1-.8-8.7A5.5 5.5 0 0 1 17 7.6 4.2 4.2 0 0 1 18.2 16M12 12v8m0 0-3-3m3 3 3-3"/></svg>
+              从云端同步
+            </button>
             <button type="button" class="btn" id="hub-scan-btn">
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               扫描找回
@@ -4232,6 +4766,39 @@
               }).join('')}
             </div>
           ` : '<p style="color:var(--muted);font-size:13px;">没有符合条件的库。</p>'}
+          ${unsyncedCloud.length ? `
+            <h2 class="hub-section-title">
+              <span>云端库（未拉取）</span>
+              <span class="hub-count">${unsyncedCloud.length}</span>
+            </h2>
+            <div class="hub-grid">
+              ${unsyncedCloud.map(cv => {
+                const hex = colorHex(cv.colorId);
+                const on = vaultOnColor(hex);
+                const glyph = escapeHtml(cv.badgeText || Array.from(cv.name)[0] || '云');
+                return `
+                  <article class="vault-card cloud-remote" data-pull-cloud="${cv.cloudVaultId}" style="--card-color:${hex};--card-on:${on};">
+                    <div class="vc-top">
+                      <div class="vc-badge">${glyph}</div>
+                      <div class="vc-title-wrap">
+                        <div class="vc-name-row">
+                          <span class="vc-name">${escapeHtml(cv.name)}</span>
+                          <span class="vc-pill cloud">${cv.empty ? '空云端库' : '云端'}</span>
+                        </div>
+                        <div class="vc-path">${cv.noteCount} 篇笔记 · ${escapeHtml(cv.sizeLabel)} · ${cv.replicaCount} 副本</div>
+                      </div>
+                    </div>
+                    <div class="vc-foot">
+                      <span>更新于 ${escapeHtml(cv.updatedAt)}</span>
+                      <div class="vc-actions">
+                        <button type="button" class="vc-open-text" data-pull-cloud="${cv.cloudVaultId}">拉取到本地</button>
+                      </div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
         </div>
       </section>
     `;
@@ -4242,7 +4809,15 @@
     if (back) back.addEventListener('click', () => { state.view = 'workspace'; render(); });
 
     document.getElementById('hub-create-btn').addEventListener('click', () => openCreateVaultModal());
+    document.getElementById('hub-cloud-btn').addEventListener('click', () => openCloudPullModal());
     document.getElementById('hub-scan-btn').addEventListener('click', () => simulateScanRecover());
+
+    document.querySelectorAll('[data-pull-cloud]').forEach(el => {
+      el.addEventListener('click', e => {
+        e.stopPropagation();
+        openCloudPullModal(el.dataset.pullCloud);
+      });
+    });
 
     const searchInput = document.getElementById('hub-search-input');
     searchInput.addEventListener('input', () => {
@@ -4312,6 +4887,9 @@
   /* ==================== Settings Stub View ==================== */
   function renderSettingsView() {
     const av = activeVault();
+    const boundCloud = av?.cloudVaultId
+      ? state.cloudVaults.find(cv => cv.cloudVaultId === av.cloudVaultId)
+      : null;
     return `
       <section class="settings-view" aria-label="设置">
         <aside class="settings-side">
@@ -4330,6 +4908,27 @@
                   <div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(av.rootPath)}</div>
                 </div>
                 <button type="button" class="btn primary" id="settings-edit-look">修改外观与短标</button>
+              </div>
+              <div class="settings-row">
+                <div>
+                  <strong style="font-size:14px;">云同步</strong>
+                  <div class="settings-sync-meta">
+                    ${!state.loggedIn
+                      ? '<span>未登录账号</span>'
+                      : av.cloudVaultId
+                        ? `<span>云端库：${escapeHtml(boundCloud ? boundCloud.name : av.name)}</span><span class="vc-pill cloud">${av.sync === 'syncing' ? '同步中' : '已同步'}</span>`
+                        : '<span>未绑定云端库</span>'
+                    }
+                  </div>
+                </div>
+                <div class="settings-sync-actions">
+                  ${!state.loggedIn
+                    ? '<button type="button" class="btn primary" id="settings-cloud-login">去登录</button>'
+                    : av.cloudVaultId
+                      ? `<button type="button" class="btn" id="settings-sync-now">立即同步</button><button type="button" class="btn" id="settings-cloud-unbind">更换 / 断开</button>`
+                      : '<button type="button" class="btn primary" id="settings-cloud-bind">绑定并同步</button>'
+                  }
+                </div>
               </div>
               <div class="settings-row">
                 <div>
@@ -4375,6 +4974,31 @@
     if (togglePin && av) {
       togglePin.addEventListener('click', () => {
         av.pinned = !av.pinned;
+        render();
+      });
+    }
+    const cloudLoginBtn = document.getElementById('settings-cloud-login');
+    if (cloudLoginBtn && av) {
+      cloudLoginBtn.addEventListener('click', () => openCloudBindModal(av.id));
+    }
+    const cloudBindBtn = document.getElementById('settings-cloud-bind');
+    if (cloudBindBtn && av) {
+      cloudBindBtn.addEventListener('click', () => openCloudBindModal(av.id));
+    }
+    const syncNowBtn = document.getElementById('settings-sync-now');
+    if (syncNowBtn && av) {
+      syncNowBtn.addEventListener('click', () => {
+        av.sync = 'cloud';
+        showToast(`已完成「${av.name}」云端增量同步`);
+        render();
+      });
+    }
+    const cloudUnbindBtn = document.getElementById('settings-cloud-unbind');
+    if (cloudUnbindBtn && av) {
+      cloudUnbindBtn.addEventListener('click', () => {
+        av.cloudVaultId = null;
+        av.sync = 'local';
+        showToast(`已断开「${av.name}」的云端绑定（云端笔记保留）`);
         render();
       });
     }
@@ -4825,10 +5449,459 @@
   }
 
   function closeModals() {
+    if (state.cloudPull.pulling) return;
     document.getElementById('vault-modal').classList.remove('open');
     document.getElementById('cmd-modal').classList.remove('open');
+    document.getElementById('cloud-pull-modal')?.classList.remove('open');
+    document.getElementById('cloud-bind-modal')?.classList.remove('open');
     closeGlobalSearch();
     state.modal = null;
+    state.cloudPull.open = false;
+    state.cloudBind.open = false;
+  }
+
+  /* ==================== Cloud Pull & Bind Controllers ==================== */
+  function syncAuthToggleUi() {
+    const btn = document.getElementById('btn-auth-toggle');
+    const lbl = document.getElementById('auth-toggle-label');
+    if (btn) btn.classList.toggle('on', state.loggedIn);
+    if (lbl) lbl.textContent = state.loggedIn ? '已登录' : '未登录';
+  }
+
+  function setLoggedInState(next) {
+    state.loggedIn = Boolean(next);
+    syncAuthToggleUi();
+    render();
+    if (state.cloudPull.open) renderCloudPullModal();
+    if (state.cloudBind.open) renderCloudBindModal();
+  }
+
+  function defaultTargetPathForCloud(cv) {
+    const slug = cv?.slug || 'cloud-vault';
+    return `~/Documents/V5Notes/${slug}`;
+  }
+
+  function openCloudPullModal(preselectCloudId = null) {
+    closePopovers();
+    const firstAvailable = preselectCloudId
+      || state.cloudVaults.find(cv => !findLocalByCloudId(cv.cloudVaultId))?.cloudVaultId
+      || state.cloudVaults[0]?.cloudVaultId
+      || null;
+    const chosen = state.cloudVaults.find(cv => cv.cloudVaultId === firstAvailable) || null;
+    state.cloudPull = {
+      open: true,
+      selectedId: firstAvailable,
+      targetDir: chosen ? defaultTargetPathForCloud(chosen) : '~/Documents/V5Notes/vault',
+      pulling: false,
+      progress: 0,
+      stageText: '',
+    };
+    renderCloudPullModal();
+    document.getElementById('cloud-pull-modal').classList.add('open');
+  }
+
+  function renderCloudPullModal() {
+    const body = document.getElementById('cloud-pull-body');
+    const foot = document.getElementById('cloud-pull-foot');
+    const refreshBtn = document.getElementById('cloud-pull-refresh');
+    const closeBtn = document.getElementById('cloud-pull-close');
+    if (!body || !foot) return;
+
+    if (refreshBtn) {
+      refreshBtn.style.display = state.loggedIn && !state.cloudPull.pulling ? 'grid' : 'none';
+    }
+    if (closeBtn) {
+      closeBtn.disabled = state.cloudPull.pulling;
+    }
+
+    if (!state.loggedIn) {
+      body.innerHTML = `
+        <div class="cloud-auth-box">
+          <div class="cloud-server-pill">服务器 · https://notes.v5ai.xin</div>
+          <div>
+            <label class="field-label" for="cp-login-user">账号</label>
+            <input type="text" id="cp-login-user" class="text-input" value="jingyuan@v5ai.xin" autocomplete="username" />
+          </div>
+          <div>
+            <label class="field-label" for="cp-login-pass">密码</label>
+            <input type="password" id="cp-login-pass" class="text-input" value="••••••••••••" autocomplete="current-password" />
+          </div>
+        </div>
+      `;
+      foot.innerHTML = `
+        <button type="button" class="btn" id="cp-cancel-btn">取消</button>
+        <button type="button" class="btn primary" id="cp-login-btn">登录并获取云端库</button>
+      `;
+      document.getElementById('cp-cancel-btn').addEventListener('click', closeModals);
+      document.getElementById('cp-login-btn').addEventListener('click', () => {
+        setLoggedInState(true);
+        showToast('已登录，已拉取云端库列表');
+      });
+      return;
+    }
+
+    if (state.cloudPull.pulling) {
+      const cv = state.cloudVaults.find(c => c.cloudVaultId === state.cloudPull.selectedId);
+      body.innerHTML = `
+        <div class="cloud-progress">
+          <div class="cloud-progress-head">
+            <span>正在拉取「${escapeHtml(cv?.name || '云端库')}」</span>
+            <span>${state.cloudPull.progress}%</span>
+          </div>
+          <div class="cloud-progress-track">
+            <div class="cloud-progress-fill" style="width:${state.cloudPull.progress}%"></div>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">${escapeHtml(state.cloudPull.stageText)}</div>
+          <div style="font-size:11.5px;color:var(--muted);font-family:var(--font-mono);">${escapeHtml(state.cloudPull.targetDir)}</div>
+        </div>
+      `;
+      foot.innerHTML = `<button type="button" class="btn" disabled>同步进行中…</button>`;
+      return;
+    }
+
+    const selectedCloud = state.cloudVaults.find(c => c.cloudVaultId === state.cloudPull.selectedId) || null;
+    const selectedBoundLocal = selectedCloud ? findLocalByCloudId(selectedCloud.cloudVaultId) : null;
+
+    body.innerHTML = `
+      <div>
+        <span class="field-label">选择云端库（${state.cloudVaults.length}）</span>
+        <div class="cloud-list" role="radiogroup" aria-label="云端库列表">
+          ${state.cloudVaults.map(cv => {
+            const local = findLocalByCloudId(cv.cloudVaultId);
+            const isSelected = cv.cloudVaultId === state.cloudPull.selectedId;
+            const hex = colorHex(cv.colorId);
+            const on = vaultOnColor(hex);
+            const glyph = escapeHtml(cv.badgeText || Array.from(cv.name)[0] || '云');
+            return `
+              <div class="cloud-row ${isSelected ? 'selected' : ''} ${local ? 'is-bound' : ''}" data-cp-select="${cv.cloudVaultId}" role="radio" aria-checked="${isSelected}" tabindex="0">
+                <span class="cloud-radio" aria-hidden="true"></span>
+                <span class="cloud-badge" style="--cb-color:${hex};--cb-on:${on};">${glyph}</span>
+                <span class="cloud-copy">
+                  <div class="cloud-name">${escapeHtml(cv.name)}</div>
+                  <div class="cloud-meta">${cv.noteCount} 篇笔记 · ${escapeHtml(cv.sizeLabel)} · 更新于 ${escapeHtml(cv.updatedAt)} · ${cv.replicaCount} 副本</div>
+                </span>
+                ${local
+                  ? `<button type="button" class="cloud-open-btn" data-cp-open-local="${local.id}">本机已同步 · 打开</button>`
+                  : cv.empty
+                    ? '<span class="cloud-pill empty">空库</span>'
+                    : '<span class="cloud-pill synced">可拉取</span>'
+                }
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      ${selectedCloud && !selectedBoundLocal ? `
+        <div>
+          <label class="field-label" for="cp-target-dir">本地保存路径</label>
+          <div class="cloud-path-row">
+            <input type="text" id="cp-target-dir" class="text-input" value="${escapeHtml(state.cloudPull.targetDir)}" />
+            <button type="button" class="btn" id="cp-pick-dir">更改目录…</button>
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    foot.innerHTML = `
+      <button type="button" class="btn" id="cp-cancel-btn">取消</button>
+      ${selectedBoundLocal
+        ? `<button type="button" class="btn primary" id="cp-open-existing-btn">打开本地库</button>`
+        : `<button type="button" class="btn primary" id="cp-start-btn" ${!selectedCloud ? 'disabled' : ''}>拉取并打开</button>`
+      }
+    `;
+
+    body.querySelectorAll('[data-cp-select]').forEach(row => {
+      row.addEventListener('click', e => {
+        if (e.target.closest('[data-cp-open-local]')) return;
+        const cid = row.dataset.cpSelect;
+        const cv = state.cloudVaults.find(c => c.cloudVaultId === cid);
+        state.cloudPull.selectedId = cid;
+        if (cv && !findLocalByCloudId(cid)) {
+          state.cloudPull.targetDir = defaultTargetPathForCloud(cv);
+        }
+        renderCloudPullModal();
+      });
+    });
+
+    body.querySelectorAll('[data-cp-open-local]').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const lid = btn.dataset.cpOpenLocal;
+        closeModals();
+        switchVault(lid);
+      });
+    });
+
+    const dirInput = document.getElementById('cp-target-dir');
+    if (dirInput) {
+      dirInput.addEventListener('input', e => {
+        state.cloudPull.targetDir = e.target.value;
+      });
+    }
+    const pickBtn = document.getElementById('cp-pick-dir');
+    if (pickBtn && selectedCloud) {
+      pickBtn.addEventListener('click', () => {
+        const alt = `~/Desktop/V5Notes/${selectedCloud.slug || 'vault'}`;
+        const def = defaultTargetPathForCloud(selectedCloud);
+        state.cloudPull.targetDir = state.cloudPull.targetDir === def ? alt : def;
+        renderCloudPullModal();
+      });
+    }
+
+    document.getElementById('cp-cancel-btn').addEventListener('click', closeModals);
+    document.getElementById('cp-open-existing-btn')?.addEventListener('click', () => {
+      if (!selectedBoundLocal) return;
+      closeModals();
+      switchVault(selectedBoundLocal.id);
+    });
+    document.getElementById('cp-start-btn')?.addEventListener('click', startCloudPull);
+  }
+
+  function startCloudPull() {
+    const cv = state.cloudVaults.find(c => c.cloudVaultId === state.cloudPull.selectedId);
+    if (!cv || state.cloudPull.pulling) return;
+    const targetDir = (state.cloudPull.targetDir || defaultTargetPathForCloud(cv)).trim();
+    if (!targetDir) {
+      showToast('请指定本地保存路径', true);
+      return;
+    }
+    state.cloudPull.targetDir = targetDir;
+    state.cloudPull.pulling = true;
+    state.cloudPull.progress = 18;
+    state.cloudPull.stageText = '正在登记本机副本…';
+    renderCloudPullModal();
+
+    setTimeout(() => {
+      if (!state.cloudPull.open) return;
+      state.cloudPull.progress = 64;
+      state.cloudPull.stageText = `正在拉取清单与 ${cv.noteCount} 篇笔记…`;
+      renderCloudPullModal();
+    }, 320);
+
+    setTimeout(() => {
+      if (!state.cloudPull.open) return;
+      state.cloudPull.progress = 100;
+      state.cloudPull.stageText = '校验完整性并打开工作区…';
+      renderCloudPullModal();
+    }, 640);
+
+    setTimeout(() => {
+      const clonedNotes = cloneNotesTree(cv.notes);
+      const firstNote = flattenVaultTree(clonedNotes).notes[0]?.note || null;
+      const newId = `v-cloud-${Date.now()}`;
+      const newVault = {
+        id: newId,
+        name: cv.name,
+        rootPath: targetDir,
+        colorId: cv.colorId || 'hanlu',
+        badgeType: 'text',
+        badgeText: cv.badgeText || Array.from(cv.name)[0] || '云',
+        badgeIcon: 'book',
+        pinned: state.vaults.length < 3,
+        hiddenInRail: false,
+        sync: 'cloud',
+        cloudVaultId: cv.cloudVaultId,
+        missing: false,
+        lastOpenedAt: '刚刚同步',
+        order: -10 - state.vaults.length,
+        lastSelectedNoteId: firstNote ? firstNote.id : null,
+        attachments: [],
+        trash: [],
+        notes: clonedNotes,
+      };
+      cv.replicaCount += 1;
+      cv.updatedAt = '刚刚';
+      state.vaults.unshift(newVault);
+      state.activeVaultId = newId;
+      state.view = 'workspace';
+      state.editorMode = 'preview';
+      state.cloudPull.pulling = false;
+      closeModals();
+      render();
+      showToast(`已从云端拉取「${cv.name}」（${cv.noteCount} 篇笔记）`);
+    }, 960);
+  }
+
+  function openCloudBindModal(localVaultId) {
+    closePopovers();
+    const lv = state.vaults.find(v => v.id === localVaultId);
+    if (!lv) return;
+    const defaultCloud = state.cloudVaults.find(cv => cv.name === lv.name && !findLocalByCloudId(cv.cloudVaultId))
+      || state.cloudVaults.find(cv => !findLocalByCloudId(cv.cloudVaultId))
+      || state.cloudVaults[0];
+    state.cloudBind = {
+      open: true,
+      vaultId: localVaultId,
+      mode: 'existing',
+      selectedCloudId: defaultCloud?.cloudVaultId || null,
+      newName: lv.name,
+      busy: false,
+    };
+    renderCloudBindModal();
+    document.getElementById('cloud-bind-modal').classList.add('open');
+  }
+
+  function renderCloudBindModal() {
+    const body = document.getElementById('cloud-bind-body');
+    const foot = document.getElementById('cloud-bind-foot');
+    if (!body || !foot) return;
+
+    if (!state.loggedIn) {
+      body.innerHTML = `
+        <div class="cloud-auth-box">
+          <div class="cloud-server-pill">服务器 · https://notes.v5ai.xin</div>
+          <div>
+            <label class="field-label" for="cb-login-user">账号</label>
+            <input type="text" id="cb-login-user" class="text-input" value="jingyuan@v5ai.xin" autocomplete="username" />
+          </div>
+          <div>
+            <label class="field-label" for="cb-login-pass">密码</label>
+            <input type="password" id="cb-login-pass" class="text-input" value="••••••••••••" autocomplete="current-password" />
+          </div>
+        </div>
+      `;
+      foot.innerHTML = `
+        <button type="button" class="btn" id="cb-cancel-btn">取消</button>
+        <button type="button" class="btn primary" id="cb-login-btn">登录并继续</button>
+      `;
+      document.getElementById('cb-cancel-btn').addEventListener('click', closeModals);
+      document.getElementById('cb-login-btn').addEventListener('click', () => {
+        setLoggedInState(true);
+        showToast('已登录，可选择云端库绑定');
+      });
+      return;
+    }
+
+    const lv = state.vaults.find(v => v.id === state.cloudBind.vaultId);
+    if (!lv) return;
+    const localCount = countVaultNotes(lv);
+    const selectedCloud = state.cloudVaults.find(c => c.cloudVaultId === state.cloudBind.selectedCloudId) || null;
+    const strategy = state.cloudBind.mode === 'existing' && selectedCloud
+      ? planBootstrapMode(!selectedCloud.empty, localCount)
+      : planBootstrapMode(false, localCount);
+
+    body.innerHTML = `
+      <div>
+        <div class="proto-seg" id="cb-mode-seg" role="tablist" aria-label="绑定方式">
+          <button type="button" role="tab" data-cb-mode="existing" class="${state.cloudBind.mode === 'existing' ? 'active' : ''}">绑定已有云端库</button>
+          <button type="button" role="tab" data-cb-mode="new" class="${state.cloudBind.mode === 'new' ? 'active' : ''}">新建云端库</button>
+        </div>
+      </div>
+
+      ${state.cloudBind.mode === 'existing' ? `
+        <div class="cloud-list" role="radiogroup" aria-label="已有云端库">
+          ${state.cloudVaults.map(cv => {
+            const isSelected = cv.cloudVaultId === state.cloudBind.selectedCloudId;
+            const boundOther = findLocalByCloudId(cv.cloudVaultId);
+            const hex = colorHex(cv.colorId);
+            const on = vaultOnColor(hex);
+            const glyph = escapeHtml(cv.badgeText || Array.from(cv.name)[0] || '云');
+            return `
+              <div class="cloud-row ${isSelected ? 'selected' : ''}" data-cb-select="${cv.cloudVaultId}" role="radio" aria-checked="${isSelected}" tabindex="0">
+                <span class="cloud-radio" aria-hidden="true"></span>
+                <span class="cloud-badge" style="--cb-color:${hex};--cb-on:${on};">${glyph}</span>
+                <span class="cloud-copy">
+                  <div class="cloud-name">${escapeHtml(cv.name)}</div>
+                  <div class="cloud-meta">${cv.noteCount} 篇笔记 · ${escapeHtml(cv.sizeLabel)} · ${cv.replicaCount} 副本</div>
+                </span>
+                ${boundOther
+                  ? `<span class="cloud-pill synced">本机已有「${escapeHtml(boundOther.name)}」</span>`
+                  : cv.empty
+                    ? '<span class="cloud-pill empty">空云端库</span>'
+                    : '<span class="cloud-pill synced">可合并</span>'
+                }
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : `
+        <div>
+          <label class="field-label" for="cb-new-name">新建云端库名称</label>
+          <input type="text" id="cb-new-name" class="text-input" maxlength="100" value="${escapeHtml(state.cloudBind.newName)}" placeholder="输入云端库名称" />
+        </div>
+      `}
+
+      <div class="cloud-strategy ${strategy.cls}">
+        <strong>同步策略 · ${localCount} 篇本地笔记：</strong>${escapeHtml(strategy.label)}
+      </div>
+    `;
+
+    foot.innerHTML = `
+      <button type="button" class="btn" id="cb-cancel-btn">取消</button>
+      <button type="button" class="btn primary" id="cb-confirm-btn" ${state.cloudBind.mode === 'existing' && !selectedCloud ? 'disabled' : ''}>绑定并同步</button>
+    `;
+
+    body.querySelectorAll('[data-cb-mode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.cloudBind.mode = btn.dataset.cbMode;
+        renderCloudBindModal();
+      });
+    });
+    body.querySelectorAll('[data-cb-select]').forEach(row => {
+      row.addEventListener('click', () => {
+        state.cloudBind.selectedCloudId = row.dataset.cbSelect;
+        renderCloudBindModal();
+      });
+    });
+    const newNameInput = document.getElementById('cb-new-name');
+    if (newNameInput) {
+      newNameInput.addEventListener('input', e => {
+        state.cloudBind.newName = e.target.value;
+      });
+    }
+    document.getElementById('cb-cancel-btn').addEventListener('click', closeModals);
+    document.getElementById('cb-confirm-btn').addEventListener('click', confirmCloudBind);
+  }
+
+  function confirmCloudBind() {
+    const lv = state.vaults.find(v => v.id === state.cloudBind.vaultId);
+    if (!lv) return;
+    const localCount = countVaultNotes(lv);
+
+    if (state.cloudBind.mode === 'new') {
+      const name = (state.cloudBind.newName || lv.name).trim();
+      if (!name) {
+        showToast('请输入云端库名称', true);
+        return;
+      }
+      const newCid = `21244715261350${Date.now().toString().slice(-5)}`;
+      state.cloudVaults.unshift({
+        cloudVaultId: newCid,
+        name,
+        slug: `vault-${Date.now().toString().slice(-4)}`,
+        colorId: lv.colorId,
+        badgeText: lv.badgeText || Array.from(name)[0] || '云',
+        noteCount: localCount,
+        sizeLabel: localCount ? `${Math.max(12, localCount * 18)} KB` : '0 KB',
+        updatedAt: '刚刚',
+        replicaCount: 1,
+        empty: localCount === 0,
+        notes: cloneNotesTree(lv.notes),
+      });
+      lv.cloudVaultId = newCid;
+      lv.sync = 'cloud';
+      closeModals();
+      render();
+      showToast(`已新建云端库「${name}」并绑定同步`);
+      return;
+    }
+
+    const cv = state.cloudVaults.find(c => c.cloudVaultId === state.cloudBind.selectedCloudId);
+    if (!cv) return;
+    const strategy = planBootstrapMode(!cv.empty, localCount);
+    if (localCount === 0 && !cv.empty) {
+      lv.notes = cloneNotesTree(cv.notes);
+      const firstNote = flattenVaultTree(lv.notes).notes[0]?.note || null;
+      if (firstNote) lv.lastSelectedNoteId = firstNote.id;
+    }
+    lv.cloudVaultId = cv.cloudVaultId;
+    lv.sync = 'cloud';
+    cv.replicaCount += 1;
+    cv.updatedAt = '刚刚';
+    closeModals();
+    render();
+    showToast(`已绑定「${cv.name}」· ${strategy.label}`);
   }
 
   /* ==================== Global Search Engine & Modal ==================== */
@@ -4921,6 +5994,16 @@
         keywords: '新建 创建 库 vault create',
         shortcut: '',
         run: () => openCreateVaultModal(),
+      },
+      {
+        id: 'act-cloud-pull',
+        type: 'action',
+        subType: 'command',
+        title: '从云端同步库',
+        subtitle: '云同步 · 选择云端库并拉取到本地',
+        keywords: '云端 同步 拉取 新机器 cloud pull',
+        shortcut: '',
+        run: () => openCloudPullModal(),
       },
       {
         id: 'act-hub',
@@ -5975,6 +7058,11 @@
 
   document.getElementById('btn-theme').addEventListener('click', toggleColorMode);
 
+  document.getElementById('btn-auth-toggle').addEventListener('click', () => {
+    setLoggedInState(!state.loggedIn);
+    showToast(state.loggedIn ? '已切换为：已登录（新机器可同步云端库）' : '已切换为：未登录');
+  });
+
   document.getElementById('btn-dirty').addEventListener('click', () => {
     if (!activeVault() || state.view !== 'workspace') {
       showToast('请先进入一个库的工作区', true);
@@ -6117,8 +7205,14 @@
       const act = btn.dataset.addAction;
       if (act === 'create') openCreateVaultModal();
       else if (act === 'open') simulateOpenFolder();
+      else if (act === 'cloud-pull') openCloudPullModal();
       else if (act === 'scan') simulateScanRecover();
     });
+  });
+
+  document.getElementById('rail-account')?.addEventListener('click', () => {
+    closePopovers();
+    openCloudPullModal();
   });
 
   // Quick-switch popover keyboard & filter
@@ -6202,6 +7296,18 @@
   document.getElementById('cmd-modal').addEventListener('click', e => {
     if (e.target.id === 'cmd-modal') closeModals();
   });
+  document.getElementById('cloud-pull-close').addEventListener('click', closeModals);
+  document.getElementById('cloud-pull-refresh').addEventListener('click', () => {
+    renderCloudPullModal();
+    showToast('已刷新云端库列表');
+  });
+  document.getElementById('cloud-pull-modal').addEventListener('click', e => {
+    if (e.target.id === 'cloud-pull-modal') closeModals();
+  });
+  document.getElementById('cloud-bind-close').addEventListener('click', closeModals);
+  document.getElementById('cloud-bind-modal').addEventListener('click', e => {
+    if (e.target.id === 'cloud-bind-modal') closeModals();
+  });
 
   // Sidebar View & Create menu actions
   document.querySelectorAll('#sidebar-view-menu [data-note-group]').forEach(btn => {
@@ -6277,7 +7383,13 @@
       return;
     }
     if (e.key === 'Escape') {
-      if (state.gs.open || document.getElementById('vault-modal').classList.contains('open') || document.getElementById('cmd-modal').classList.contains('open')) {
+      if (
+        state.gs.open ||
+        document.getElementById('vault-modal').classList.contains('open') ||
+        document.getElementById('cmd-modal').classList.contains('open') ||
+        document.getElementById('cloud-pull-modal')?.classList.contains('open') ||
+        document.getElementById('cloud-bind-modal')?.classList.contains('open')
+      ) {
         e.preventDefault();
         closeModals();
         return;

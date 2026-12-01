@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { formatBytes } from '../account'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import VaultBadge from '../components/VaultBadge.vue'
-import { resolveVaultColor } from '../appearance/vaultColors'
+import { resolveCloudVaultColor, resolveVaultColor } from '../appearance/vaultColors'
 import { disambiguateVaultPaths, resolveVaultBadge } from '../appearance/vaultBadge'
+import { findUnsyncedCloudVaults, type VaultSpaceSummary } from '../sync'
 import type { OpenedVault, VaultRegistryEntry } from '../vault/types'
 
-type HubFilter = 'all' | 'pinned' | 'missing'
+type HubFilter = 'all' | 'pinned' | 'cloud' | 'missing'
 type HubSort = 'recent' | 'name'
 
 const props = defineProps<{
@@ -17,11 +19,15 @@ const props = defineProps<{
   missingPaths: ReadonlySet<string>
   probing?: boolean
   colorRevision?: number
+  loggedIn?: boolean
+  cloudVaults?: readonly VaultSpaceSummary[]
+  localCloudMap?: ReadonlyMap<string, string>
 }>()
 
 const emit = defineEmits<{
   back: []
   create: []
+  'pull-cloud': [cloudVaultId?: string]
   'open-existing': []
   scan: []
   reprobe: []
@@ -39,11 +45,22 @@ const unregisterTarget = ref<VaultRegistryEntry | null>(null)
 
 const disambiguated = computed(() => disambiguateVaultPaths(props.entries))
 
+const localSyncedPaths = computed(() => {
+  const set = new Set<string>()
+  if (props.localCloudMap) {
+    for (const rootPath of props.localCloudMap.values()) set.add(rootPath)
+  }
+  return set
+})
+
 const filteredEntries = computed(() => {
   void props.colorRevision
   const q = searchQuery.value.trim().toLowerCase()
   const list = props.entries.filter(entry => {
     if (filter.value === 'pinned' && !entry.pinned) return false
+    if (filter.value === 'cloud' && !localSyncedPaths.value.has(entry.rootPath) && !isSyncing(entry.rootPath)) {
+      return false
+    }
     if (filter.value === 'missing' && !props.missingPaths.has(entry.rootPath)) return false
     if (q && !entry.name.toLowerCase().includes(q) && !entry.rootPath.toLowerCase().includes(q)) {
       return false
@@ -58,6 +75,16 @@ const filteredEntries = computed(() => {
     ...list.filter(entry => entry.pinned),
     ...list.filter(entry => !entry.pinned),
   ]
+})
+
+const unsyncedCloudVaults = computed(() => {
+  if (!props.loggedIn) return []
+  if (filter.value !== 'all' && filter.value !== 'cloud') return []
+  return findUnsyncedCloudVaults(
+    props.cloudVaults ?? [],
+    props.localCloudMap ?? new Map(),
+    searchQuery.value,
+  )
 })
 
 function colorOf(rootPath: string): string {
@@ -110,6 +137,12 @@ function confirmUnregister() {
         <button type="button" class="hub-btn" :disabled="probing" @click="emit('reprobe')">
           {{ probing ? '检查中…' : '检查路径' }}
         </button>
+        <button type="button" class="hub-btn" @click="emit('pull-cloud')">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 18a4.6 4.4 0 0 1-.8-8.7A5.5 5.5 0 0 1 17 7.6 4.2 4.2 0 0 1 18.2 16M12 12v8m0 0-3-3m3 3 3-3" />
+          </svg>
+          从云端同步
+        </button>
         <button type="button" class="hub-btn" @click="emit('scan')">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
@@ -144,6 +177,7 @@ function confirmUnregister() {
         <div class="hub-filter-pills" role="group" aria-label="筛选">
           <button type="button" :class="{ active: filter === 'all' }" @click="filter = 'all'">全部</button>
           <button type="button" :class="{ active: filter === 'pinned' }" @click="filter = 'pinned'">已置顶</button>
+          <button type="button" :class="{ active: filter === 'cloud' }" @click="filter = 'cloud'">云同步</button>
           <button type="button" :class="{ active: filter === 'missing' }" @click="filter = 'missing'">路径失效</button>
         </div>
 
@@ -179,6 +213,7 @@ function confirmUnregister() {
                 <span class="vc-name">{{ entry.name }}</span>
                 <span v-if="activeVault?.rootPath === entry.rootPath" class="vc-pill current">当前</span>
                 <span v-if="isSyncing(entry.rootPath)" class="vc-pill syncing">同步中</span>
+                <span v-else-if="localSyncedPaths.has(entry.rootPath)" class="vc-pill cloud">云同步</span>
                 <span v-if="missingPaths.has(entry.rootPath)" class="vc-pill missing">路径不存在</span>
                 <span v-if="entry.hidden" class="vc-pill hidden-rail">轨道已隐藏</span>
               </div>
@@ -252,7 +287,53 @@ function confirmUnregister() {
           </div>
         </article>
       </div>
-      <p v-else class="hub-empty">没有符合条件的库记录。</p>
+      <p v-else-if="!unsyncedCloudVaults.length" class="hub-empty">没有符合条件的库记录。</p>
+
+      <template v-if="unsyncedCloudVaults.length">
+        <h2 class="hub-section-title">
+          <span>云端库（未拉取）</span>
+          <span class="hub-count">{{ unsyncedCloudVaults.length }}</span>
+        </h2>
+        <div class="hub-grid">
+          <article
+            v-for="cv in unsyncedCloudVaults"
+            :key="cv.vaultId"
+            class="vault-card cloud-remote"
+            :style="{ '--card-color': resolveCloudVaultColor(cv.vaultId) }"
+            @click="emit('pull-cloud', cv.vaultId)"
+          >
+            <div class="vc-top">
+              <VaultBadge
+                :name="cv.name"
+                :color="resolveCloudVaultColor(cv.vaultId)"
+                :badge="{ badgeType: 'auto' }"
+                size="md"
+              />
+              <div class="vc-title-wrap">
+                <div class="vc-name-row">
+                  <span class="vc-name">{{ cv.name }}</span>
+                  <span class="vc-pill cloud">{{ cv.empty ? '空云端库' : '云端' }}</span>
+                </div>
+                <div class="vc-path">
+                  {{ cv.empty ? '空库 · 可绑定或拉取' : formatBytes(cv.usedBytes) }}
+                </div>
+              </div>
+            </div>
+            <div class="vc-foot">
+              <span>云端 ID · {{ cv.vaultId.slice(-6) }}</span>
+              <div class="vc-actions">
+                <button
+                  type="button"
+                  class="vc-open-text"
+                  @click.stop="emit('pull-cloud', cv.vaultId)"
+                >
+                  拉取到本地
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </template>
     </div>
 
     <ConfirmDialog

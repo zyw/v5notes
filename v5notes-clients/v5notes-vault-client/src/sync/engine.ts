@@ -1094,6 +1094,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     startBackgroundSync,
     stopBackgroundSync,
     refreshQuota,
+    listVaults: () => api.listVaults(),
     listSyncableFiles,
     listReplicas,
     kickReplica,

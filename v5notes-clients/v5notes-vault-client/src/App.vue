@@ -3,12 +3,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
-import { useSyncCoordinator } from './sync'
+import { findUnsyncedCloudVaults, listCloudVaults, useSyncCoordinator, type VaultSpaceSummary } from './sync'
 import WelcomeView from './views/WelcomeView.vue'
 import VaultHubView from './views/VaultHubView.vue'
 import SettingsView from './views/SettingsView.vue'
 import WorkspaceView from './views/WorkspaceView.vue'
 import VaultBadge from './components/VaultBadge.vue'
+import CloudPullDialog from './components/CloudPullDialog.vue'
 import CreateVaultDialog from './components/CreateVaultDialog.vue'
 import GlobalSearchModal from './components/GlobalSearchModal.vue'
 import VaultAppearanceDialog from './components/VaultAppearanceDialog.vue'
@@ -80,6 +81,10 @@ const colorRevision = ref(0)
 
 const createOpen = ref(false)
 const createError = ref<string | null>(null)
+const cloudPullOpen = ref(false)
+const cloudPullPreselect = ref<string | null>(null)
+const cloudVaults = ref<VaultSpaceSummary[]>([])
+const localCloudMap = ref<Map<string, string>>(new Map())
 const scanDialogOpen = ref(false)
 const quickSwitcherOpen = ref(false)
 const globalSearchOpen = ref(false)
@@ -113,6 +118,48 @@ const workspaceRef = ref<{
 
 const account = useAccount()
 const sync = useSyncCoordinator(account)
+
+const unsyncedCloudCount = computed(
+  () => findUnsyncedCloudVaults(cloudVaults.value, localCloudMap.value).length,
+)
+
+const accountInitial = computed(() =>
+  (account.profile.value?.nickName || account.username.value || '用').slice(0, 1).toUpperCase(),
+)
+
+async function refreshCloudVaults(): Promise<void> {
+  if (!account.loggedIn.value) {
+    cloudVaults.value = []
+    return
+  }
+  try {
+    cloudVaults.value = await listCloudVaults(account)
+  } catch {
+    /* 离线或令牌待刷新时保留现有缓存 */
+  }
+}
+
+watch(
+  () => account.loggedIn.value,
+  loggedIn => {
+    if (loggedIn) {
+      void refreshCloudVaults()
+    } else {
+      cloudVaults.value = []
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [sync.syncStatus.value?.cloudVaultId, sync.vault.value?.rootPath] as const,
+  ([cid, rootPath]) => {
+    if (!cid || !rootPath || localCloudMap.value.get(cid) === rootPath) return
+    const next = new Map(localCloudMap.value)
+    next.set(cid, rootPath)
+    localCloudMap.value = next
+  },
+)
 
 /**
  * 设置页当前正在看哪个库。它可以是没在工作区打开的那个库：
@@ -203,15 +250,22 @@ async function probeAllEntries(): Promise<void> {
     const entries = [...registryEntries.value]
     const results = await Promise.all(entries.map(entry => vaultWorkspace.probeVaultRoot(entry.rootPath)))
     const nextMissing = new Set<string>()
+    const nextCloudMap = new Map<string, string>()
     entries.forEach((entry, index) => {
       const result = results[index]
       if (!result?.ok) {
         nextMissing.add(entry.rootPath)
-      } else if (result.name && result.name !== entry.name) {
-        vaultWorkspace.renameRegisteredVault(entry.rootPath, result.name)
+      } else {
+        if (result.name && result.name !== entry.name) {
+          vaultWorkspace.renameRegisteredVault(entry.rootPath, result.name)
+        }
+        if (result.cloudVaultId) {
+          nextCloudMap.set(result.cloudVaultId, entry.rootPath)
+        }
       }
     })
     missingPaths.value = nextMissing
+    localCloudMap.value = nextCloudMap
     refreshRegistryList()
   } finally {
     probingRegistry.value = false
@@ -258,9 +312,38 @@ function onOpened(opened: OpenedVault) {
   const nextMissing = new Set(missingPaths.value)
   nextMissing.delete(opened.rootPath)
   missingPaths.value = nextMissing
+  const cid = opened.config.binding?.cloudVaultId
+  if (cid && localCloudMap.value.get(cid) !== opened.rootPath) {
+    const nextCloudMap = new Map(localCloudMap.value)
+    nextCloudMap.set(cid, opened.rootPath)
+    localCloudMap.value = nextCloudMap
+  }
   refreshRegistryList()
   void hydrateEntryAppearance(opened.rootPath)
   page.value = 'workspace'
+}
+
+function openCloudPullDialog(preselectCloudId?: string) {
+  addMenuOpen.value = false
+  cloudPullPreselect.value = preselectCloudId ?? null
+  cloudPullOpen.value = true
+}
+
+async function handleCloudOpenLocal(rootPath: string) {
+  cloudPullOpen.value = false
+  await switchToVault(rootPath)
+}
+
+function handleCloudPulled(opened: OpenedVault) {
+  cloudPullOpen.value = false
+  cloudPullPreselect.value = null
+  onOpened(opened)
+  void refreshCloudVaults()
+  const message = `已从云端拉取「${opened.name}」`
+  banner.value = message
+  window.setTimeout(() => {
+    if (banner.value === message) banner.value = null
+  }, 3000)
 }
 
 async function switchToVault(rootPath: string): Promise<void> {
@@ -403,7 +486,10 @@ function openHub() {
     return
   }
   page.value = page.value === 'hub' && vault.value ? 'workspace' : 'hub'
-  if (page.value === 'hub') void probeAllEntries()
+  if (page.value === 'hub') {
+    void probeAllEntries()
+    void refreshCloudVaults()
+  }
 }
 
 async function goSettings() {
@@ -643,6 +729,14 @@ const globalSearchActions = computed<GlobalSearchActionItem[]>(() => {
       subtitle: '全局操作',
       keywords: 'new vault create 新建库 创建',
       run: () => openCreateDialog(),
+    },
+    {
+      id: 'cmd:pull-cloud-vault',
+      subType: 'command',
+      title: '从云端同步库',
+      subtitle: '云同步 · 选择云端库并拉取到本地',
+      keywords: 'cloud pull sync 云端 同步 拉取 新机器',
+      run: () => openCloudPullDialog(),
     },
     {
       id: 'cmd:open-existing',
@@ -985,6 +1079,7 @@ function onWindowKeydown(event: KeyboardEvent) {
   if (
     event.key === 'Escape' &&
     !createOpen.value &&
+    !cloudPullOpen.value &&
     !scanDialogOpen.value &&
     !quickSwitcherOpen.value &&
     !globalSearchOpen.value &&
@@ -1249,13 +1344,23 @@ onUnmounted(() => {
           </svg>
         </button>
 
-        <span
-          v-if="account.loggedIn.value"
+        <button
+          type="button"
           class="ribbon-account"
-          :title="account.username.value || undefined"
+          :class="{ 'logged-out': !account.loggedIn.value }"
+          :title="account.loggedIn.value ? `账户：${account.profile.value?.nickName || account.username.value || '已登录'}（点击同步云端库）` : '未登录（点击登录或同步云端库）'"
+          :aria-label="account.loggedIn.value ? `账户：${account.profile.value?.nickName || account.username.value || '已登录'}` : '未登录，点击登录或同步云端库'"
+          @click="openCloudPullDialog()"
         >
-          {{ (account.profile.value?.nickName || account.username.value || '已登录').slice(0, 1) }}
-        </span>
+          <template v-if="account.loggedIn.value">
+            <span aria-hidden="true">{{ accountInitial }}</span>
+            <span class="ribbon-account-dot" aria-hidden="true" />
+          </template>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="8.2" r="3.6" />
+            <path d="M5.5 19.2a6.5 6.5 0 0 1 13 0" />
+          </svg>
+        </button>
       </div>
     </aside>
 
@@ -1273,7 +1378,10 @@ onUnmounted(() => {
           v-if="page === 'launch'"
           :busy="busy"
           :error="banner"
+          :logged-in="account.loggedIn.value"
+          :unsynced-cloud-count="unsyncedCloudCount"
           @create="openCreateDialog"
+          @pull-cloud="openCloudPullDialog()"
           @open-existing="openExistingVault"
           @open-default="openDefaultVault"
           @scan="openScanDialog"
@@ -1288,8 +1396,12 @@ onUnmounted(() => {
           :missing-paths="missingPaths"
           :probing="probingRegistry"
           :color-revision="colorRevision"
+          :logged-in="account.loggedIn.value"
+          :cloud-vaults="cloudVaults"
+          :local-cloud-map="localCloudMap"
           @back="page = 'workspace'"
           @create="openCreateDialog"
+          @pull-cloud="openCloudPullDialog($event)"
           @open-existing="openExistingVault"
           @scan="openScanDialog"
           @reprobe="probeAllEntries"
@@ -1423,6 +1535,10 @@ onUnmounted(() => {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
           <span>打开已有文件夹…</span>
         </button>
+        <button type="button" class="rail-add-item" role="menuitem" @click="openCloudPullDialog()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.6 4.4 0 0 1-.8-8.7A5.5 5.5 0 0 1 17 7.6 4.2 4.2 0 0 1 18.2 16M12 12v8m0 0-3-3m3 3 3-3" /></svg>
+          <span>从云端同步库…</span>
+        </button>
         <button type="button" class="rail-add-item" role="menuitem" @click="openScanDialog">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <span>扫描目录找回…</span>
@@ -1436,6 +1552,16 @@ onUnmounted(() => {
       :error="createError"
       @cancel="createOpen = false"
       @submit="submitCreate"
+    />
+
+    <CloudPullDialog
+      :open="cloudPullOpen"
+      :account="account"
+      :local-cloud-map="localCloudMap"
+      :preselect-cloud-id="cloudPullPreselect"
+      @close="cloudPullOpen = false"
+      @open-local="handleCloudOpenLocal"
+      @pulled="handleCloudPulled"
     />
 
     <VaultAppearanceDialog

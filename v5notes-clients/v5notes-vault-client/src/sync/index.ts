@@ -1,4 +1,5 @@
 export { createVaultSyncApi, VaultSyncApiError, type VaultSyncApi } from './api'
+export { findUnsyncedCloudVaults, listCloudVaults } from './cloudVaults'
 export {
   attachmentBadgeLabel,
   classifyFileKind,

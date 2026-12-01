@@ -199,3 +199,16 @@ export function applyPendingWelcomeColor(): VaultColorSwatch {
 export function commitPendingWelcomeColor(rootPath: string): VaultColorSwatch {
   return setVaultColor(rootPath, getPendingWelcomeColor().id)
 }
+
+/**
+ * Resolve a cloud vault's display color: use its real local vault color when
+ * already synced on this machine, otherwise map its snowflake ID deterministically
+ * onto the seasonal palette.
+ */
+export function resolveCloudVaultColor(cloudVaultId: string, localRootPath?: string | null): string {
+  if (localRootPath) {
+    return resolveVaultColor(localRootPath).color
+  }
+  const index = hashPath(cloudVaultId) % VAULT_COLOR_PALETTE.length
+  return VAULT_COLOR_PALETTE[index]!.color
+}

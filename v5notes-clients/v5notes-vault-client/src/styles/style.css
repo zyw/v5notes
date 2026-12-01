@@ -162,16 +162,90 @@ code {
 .ribbon-spacer { flex: 1; }
 
 .ribbon-account {
-  width: 28px;
-  height: 28px;
+  position: relative;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-family: var(--font-ui);
-  font-size: 0.72rem;
+  margin-top: 2px;
+  flex: 0 0 auto;
+  font-family: var(--font-display);
+  font-size: 13px;
   font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #fffefa;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent) 88%, #ffffff) 0%,
+    var(--accent) 58%,
+    color-mix(in srgb, var(--accent) 78%, #000000) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 3px rgba(24, 34, 28, 0.16);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.16s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+:root[data-color-mode='dark'] .ribbon-account:not(.logged-out) {
+  color: #16221b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.ribbon-account:hover,
+.ribbon-account:focus-visible {
+  transform: translateY(-1px);
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--rail, var(--surface)),
+    0 0 0 3.5px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 3px 8px rgba(24, 34, 28, 0.16);
+}
+
+.ribbon-account:active {
+  transform: translateY(0);
+}
+
+.ribbon-account-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ea076;
+  border: 1.8px solid var(--rail, var(--surface));
+}
+
+:root[data-color-mode='dark'] .ribbon-account-dot {
+  background: #7fb59a;
+}
+
+.ribbon-account.logged-out {
+  background: color-mix(in srgb, var(--panel) 82%, var(--rail, var(--surface)));
+  color: var(--muted);
+  border: 1.25px dashed color-mix(in srgb, var(--muted) 60%, var(--line));
+  box-shadow: none;
+}
+
+.ribbon-account.logged-out:hover,
+.ribbon-account.logged-out:focus-visible {
+  border-style: solid;
+  border-color: var(--accent);
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  box-shadow: 0 2px 6px rgba(24, 34, 28, 0.1);
+}
+
+.ribbon-account svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .main {
@@ -6932,6 +7006,30 @@ button.dock-save:hover:not(:disabled) {
   font-size: 13px;
 }
 
+.hub-section-title {
+  margin: 24px 0 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hub-section-title:first-child {
+  margin-top: 0;
+}
+
+.vault-card.cloud-remote {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--panel) 72%, var(--bg));
+}
+
+.vc-pill.cloud {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  color: var(--accent);
+}
+
 /* Vault Appearance & Create Vault Dialog Extensions */
 .vault-appearance-card {
   width: min(468px, 100%);
@@ -8024,4 +8122,276 @@ button.dock-save:hover:not(:disabled) {
   .gs-results {
     border-right: 0;
   }
+}
+
+/* Cloud Pull & Cloud Bind Dialogs */
+.modal-card.cloud-dialog-card {
+  width: min(500px, 100%);
+  padding: 20px 22px;
+  display: grid;
+  gap: 14px;
+}
+
+.cloud-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cloud-dialog-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.cloud-dialog-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cloud-dialog-body {
+  display: grid;
+  gap: 14px;
+  max-height: min(68vh, 540px);
+  overflow-y: auto;
+}
+
+.cloud-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.cloud-list {
+  max-height: 250px;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+}
+
+.cloud-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.cloud-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.cloud-row.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.cloud-row.is-bound {
+  opacity: 0.78;
+}
+
+.cloud-radio {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.cloud-row.selected .cloud-radio {
+  border-color: var(--accent);
+}
+
+.cloud-row.selected .cloud-radio::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cloud-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+
+.cloud-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.cloud-name {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloud-meta {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloud-pill {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.cloud-pill.synced {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  color: var(--accent);
+}
+
+.cloud-pill.empty {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.cloud-open-btn {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.cloud-open-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.cloud-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cloud-path-box {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloud-path-box.is-placeholder {
+  color: var(--muted);
+  font-family: var(--font-ui);
+}
+
+.cloud-progress {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.cloud-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.cloud-progress-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.cloud-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.28s ease;
+}
+
+.cloud-strategy {
+  padding: 9px 11px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.cloud-strategy.is-pull {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+.cloud-strategy.is-merge {
+  border-color: color-mix(in srgb, #b8732a 45%, var(--line));
+  background: color-mix(in srgb, #b8732a 9%, var(--panel));
+}
+
+.cloud-strategy.is-upload {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel));
+}
+
+.cloud-empty-box {
+  padding: 20px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--line);
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.cloud-dialog-body .account-panel {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.cloud-dialog-body .account-panel > h2 {
+  display: none;
 }

@@ -117,6 +117,7 @@ async function readVaultForSettings(rootPath: string): Promise<OpenedVault> {
 export interface VaultProbeResult {
   ok: boolean
   name?: string
+  cloudVaultId?: string | null
 }
 
 
@@ -182,13 +183,15 @@ async function probeVaultRoot(rootPath: string): Promise<VaultProbeResult> {
       return { ok: false }
     }
     const config = await readVaultConfig(rootPath)
-    return { ok: true, name: config.name }
+    return { ok: true, name: config.name, cloudVaultId: config.binding?.cloudVaultId ?? null }
   } catch {
     return { ok: false }
   }
 }
 
 export interface VaultWorkspace {
+  pickParentDirectory(title?: string): Promise<string | null>
+  createVaultInParent(parentPath: string, name: string, options?: { welcomeNote?: boolean }): Promise<OpenedVault>
   pickAndCreateVault(name: string, options?: { welcomeNote?: boolean }): Promise<OpenedVault | null>
   pickAndOpenVault(): Promise<OpenedVault | null>
   openDefaultVault(): Promise<OpenedVault>
@@ -209,16 +212,20 @@ export interface VaultWorkspace {
 }
 
 export const vaultWorkspace: VaultWorkspace = {
-  async pickAndCreateVault(rawName: string, options?: { welcomeNote?: boolean }) {
-    const name = normalizeVaultName(rawName)
-    const welcomeNote = options?.welcomeNote ?? loadCreateWelcomeNotePref()
+  async pickParentDirectory(title = '选择新库的父目录') {
     const parent = await open({
       directory: true,
       multiple: false,
       recursive: true,
-      title: '选择新库的父目录',
+      title,
     })
     if (!parent || Array.isArray(parent)) return null
+    return parent
+  },
+
+  async createVaultInParent(parent: string, rawName: string, options?: { welcomeNote?: boolean }) {
+    const name = normalizeVaultName(rawName)
+    const welcomeNote = options?.welcomeNote ?? loadCreateWelcomeNotePref()
 
     // Dialog already granted recursive scope on `parent`; reinforce before mkdir so
     // vault folder + `.v5notes` are covered even when glob skips leading-dot names.
@@ -253,6 +260,12 @@ export const vaultWorkspace: VaultWorkspace = {
       }
       throw error
     }
+  },
+
+  async pickAndCreateVault(rawName: string, options?: { welcomeNote?: boolean }) {
+    const parent = await this.pickParentDirectory('选择新库的父目录')
+    if (!parent) return null
+    return this.createVaultInParent(parent, rawName, options)
   },
 
   async pickAndOpenVault() {

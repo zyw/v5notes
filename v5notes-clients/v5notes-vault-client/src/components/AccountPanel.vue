@@ -14,6 +14,7 @@ import {
   bootstrapModeLabel,
   createSyncEngine,
   describeDeviceLabel,
+  listCloudVaults,
   replicaLimitMessage,
   kickBlockedLabel,
   kickBlockedReason,
@@ -23,7 +24,9 @@ import {
   type SyncEngine,
   type SyncEngineStatus,
   type VaultReplicaInfo,
+  type VaultSpaceSummary,
 } from '../sync'
+import CloudBindDialog from './CloudBindDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { liveDocKinds } from '../extension/runtime'
 import type { OpenedVault } from '../vault/types'
@@ -76,6 +79,11 @@ const localReplicaId = ref<string | null>(null)
 /** Cloud library this local vault is bound to; null until 绑定并同步. */
 const cloudVaultId = ref<string | null>(null)
 const bound = computed(() => Boolean(cloudVaultId.value))
+const bindDialogOpen = ref(false)
+const bindCloudVaults = ref<VaultSpaceSummary[]>([])
+const bindLoading = ref(false)
+const bindError = ref<string | null>(null)
+const bindLocalFileCount = ref(0)
 // Local fallback engine for standalone mounting (tests/storybook); the real
 // one is owned by the App-level coordinator and passed through `sync`.
 let fallbackEngine: SyncEngine | null = null
@@ -416,8 +424,32 @@ function reportCycle(status: SyncEngineStatus, note?: string) {
   syncMessageLocal.value = note ?? status.message
 }
 
+async function loadBindDialogData() {
+  bindLoading.value = true
+  bindError.value = null
+  try {
+    const engine = makeEngine()
+    const [vaults, localFiles] = await Promise.all([
+      listCloudVaults(props.account),
+      engine.listSyncableFiles(),
+    ])
+    bindCloudVaults.value = vaults
+    bindLocalFileCount.value = localFiles.length
+  } catch (cause) {
+    bindError.value = cause instanceof Error ? cause.message : '无法加载云端库列表'
+  } finally {
+    bindLoading.value = false
+  }
+}
+
 async function onBindAndSync() {
   if (!canSync.value) return
+  await refreshLocalReplicaId()
+  if (!bound.value) {
+    bindDialogOpen.value = true
+    void loadBindDialogData()
+    return
+  }
   syncBusyLocal.value = true
   syncMessageLocal.value = ''
   try {
@@ -428,10 +460,43 @@ async function onBindAndSync() {
       reportCycle(status, `${bootstrapModeLabel(plan.mode)} · ${status.message}`)
     }
     await (props.sync?.runExclusive(cycle) ?? cycle())
+    await refreshReplicas()
     await props.account.refreshProfileAndPlan()
   } catch (cause) {
     const msg = cause instanceof Error ? cause.message : '同步失败'
     const shown = msg.includes('设备') || msg.includes('副本') ? `${msg}（${replicaLimitMessage()}）` : msg
+    setSyncMessage(shown)
+  } finally {
+    syncBusyLocal.value = false
+  }
+}
+
+async function onConfirmBind(
+  payload: { mode: 'existing'; cloudVaultId: string; cloudVaultName: string } | { mode: 'new'; vaultName: string },
+) {
+  if (!canSync.value) return
+  syncBusyLocal.value = true
+  bindError.value = null
+  syncMessageLocal.value = ''
+  try {
+    const cycle = async () => {
+      const engine = makeEngine()
+      const plan = await engine.bind(
+        payload.mode === 'existing'
+          ? { existingVaultId: payload.cloudVaultId }
+          : { vaultName: payload.vaultName },
+      )
+      const status = await engine.pushPull()
+      reportCycle(status, `${bootstrapModeLabel(plan.mode)} · ${status.message}`)
+    }
+    await (props.sync?.runExclusive(cycle) ?? cycle())
+    await refreshReplicas()
+    await props.account.refreshProfileAndPlan()
+    bindDialogOpen.value = false
+  } catch (cause) {
+    const msg = cause instanceof Error ? cause.message : '绑定并同步失败'
+    const shown = msg.includes('设备') || msg.includes('副本') ? `${msg}（${replicaLimitMessage()}）` : msg
+    bindError.value = shown
     setSyncMessage(shown)
   } finally {
     syncBusyLocal.value = false
@@ -1017,6 +1082,20 @@ onBeforeUnmount(() => {
       danger
       @cancel="kickConfirm = null"
       @confirm="kickConfirm && onKick(kickConfirm)"
+    />
+
+    <CloudBindDialog
+      :open="bindDialogOpen"
+      :vault-name="vault?.name ?? 'MyVault'"
+      :local-file-count="bindLocalFileCount"
+      :cloud-vaults="bindCloudVaults"
+      :format-bytes="account.formatBytes"
+      :loading="bindLoading"
+      :busy="syncBusy"
+      :error="bindError"
+      @cancel="bindDialogOpen = false"
+      @refresh="loadBindDialogData"
+      @confirm="onConfirmBind"
     />
 
     <ConfirmDialog
