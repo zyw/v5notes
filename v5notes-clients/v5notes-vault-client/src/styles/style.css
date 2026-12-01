@@ -3989,24 +3989,65 @@ button.dock-save:hover:not(:disabled) {
   pointer-events: none;
 }
 
+.app-toast,
 .workspace-toast {
-  position: absolute;
-  z-index: 8;
   left: 50%;
-  bottom: 20px;
+  bottom: 26px;
   transform: translateX(-50%);
-  max-width: min(480px, calc(100% - 40px));
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(480px, calc(100vw - 48px));
   margin: 0;
-  padding: 8px 14px;
-  border: 1px solid var(--ws-line);
-  border-radius: 9px;
-  background: var(--ws-paper);
-  box-shadow: var(--ws-shadow);
-  color: var(--ws-foot-text);
+  padding: 10px 15px;
+  border: none;
+  border-radius: 10px;
+  color: #f4faf5;
+  background: #20342a;
+  box-shadow: 0 14px 34px #1a2b222e;
   font-family: var(--font-ui);
   font-size: 12px;
-  line-height: 1.5;
-  text-align: center;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.app-toast {
+  position: fixed;
+  z-index: 141;
+}
+
+.workspace-toast {
+  position: absolute;
+  z-index: 20;
+  max-width: min(480px, calc(100% - 40px));
+}
+
+.app-toast svg,
+.workspace-toast svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  fill: none;
+  stroke: #97c3a4;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.app-toast-enter-active,
+.app-toast-leave-active,
+.workspace-toast-enter-active,
+.workspace-toast-leave-active {
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.app-toast-enter-from,
+.app-toast-leave-to,
+.workspace-toast-enter-from,
+.workspace-toast-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 6px);
 }
 
 /* ---------- 右侧大纲 / 查找 ---------- */

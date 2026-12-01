@@ -2799,7 +2799,12 @@ defineExpose({
           @done="leaveEdit"
         />
 
-        <p v-if="toast" class="workspace-toast" role="status">{{ toast }}</p>
+        <Transition name="workspace-toast">
+          <div v-if="toast" class="workspace-toast" role="status" aria-live="polite">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.4 3.4 7.6-7.6" /></svg>
+            <span>{{ toast }}</span>
+          </div>
+        </Transition>
 
         <EditorPalette
           :open="paletteOpen"

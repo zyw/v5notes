@@ -20,19 +20,23 @@ const vaultConfigs: Record<string, { schemaVersion: number; localVaultId: string
 }
 
 const invokeMock = vi.fn(async () => undefined)
+const existingDirs = new Set<string>()
 const existsMock = vi.fn(
   async (path: string) =>
+    existingDirs.has(path) ||
     Object.prototype.hasOwnProperty.call(mtimes, path) ||
     Object.prototype.hasOwnProperty.call(vaultConfigs, path) ||
-    path.includes('/v'),
+    /\/v\d+(?:\/|$)/.test(path),
 )
 const readTextFileMock = vi.fn(async (path: string) => {
   const cfg = vaultConfigs[path]
   return cfg ? JSON.stringify(cfg) : ''
 })
+const removeMock = vi.fn(async () => undefined)
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: invokeMock,
+  isTauri: () => false,
 }))
 
 vi.mock('@tauri-apps/api/path', () => ({
@@ -59,7 +63,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   writeTextFile: async () => undefined,
   mkdir: async () => undefined,
   exists: existsMock,
-  remove: async () => undefined,
+  remove: removeMock,
   rename: async () => undefined,
   writeFile: async () => undefined,
 }))
@@ -69,6 +73,9 @@ beforeEach(() => {
   invokeMock.mockResolvedValue(undefined)
   existsMock.mockClear()
   readTextFileMock.mockClear()
+  removeMock.mockReset()
+  removeMock.mockResolvedValue(undefined)
+  existingDirs.clear()
 })
 
 describe('vault last note change', () => {
@@ -144,5 +151,36 @@ describe('vault openForSettings', () => {
     invokeMock.mockRejectedValueOnce(new Error('permission denied'))
     await expect(vaultWorkspace.openForSettings('/tmp/v5vaulttest/v1')).rejects.toThrow('无法授权访问该目录')
     expect(existsMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('createVaultInParent deferred registration & discardCreatedVault', () => {
+  it('removes the whole newly created root when discarded', async () => {
+    const { vaultWorkspace } = await import('./workspace')
+    const { listVaultRegistry } = await import('./recent')
+
+    const opened = await vaultWorkspace.createVaultInParent('/tmp/pull-parent', '测试4', {
+      welcomeNote: false,
+      register: false,
+    })
+
+    expect(opened.rootPath).toBe('/tmp/pull-parent/测试4')
+    expect(listVaultRegistry().some(entry => entry.rootPath === opened.rootPath)).toBe(false)
+
+    await vaultWorkspace.discardCreatedVault(opened.rootPath)
+    expect(removeMock).toHaveBeenCalledWith('/tmp/pull-parent/测试4', { recursive: true })
+  })
+
+  it('removes only .v5notes when discarding a vault created inside a pre-existing folder', async () => {
+    const { vaultWorkspace } = await import('./workspace')
+    existingDirs.add('/tmp/pull-parent/测试4')
+
+    const opened = await vaultWorkspace.createVaultInParent('/tmp/pull-parent', '测试4', {
+      welcomeNote: false,
+      register: false,
+    })
+
+    await vaultWorkspace.discardCreatedVault(opened.rootPath)
+    expect(removeMock).toHaveBeenCalledWith('/tmp/pull-parent/测试4/.v5notes', { recursive: true })
   })
 })

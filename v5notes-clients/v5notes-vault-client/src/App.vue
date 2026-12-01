@@ -71,6 +71,8 @@ type Page = 'launch' | 'workspace' | 'hub' | 'settings'
 const page = ref<Page>('launch')
 const vault = ref<OpenedVault | null>(null)
 const banner = ref<string | null>(null)
+const appToast = ref<string | null>(null)
+let appToastTimer: ReturnType<typeof setTimeout> | null = null
 const workspaceDirty = ref(false)
 const busy = ref(false)
 
@@ -228,6 +230,15 @@ function explain(errorValue: unknown): string {
   return errorValue instanceof Error ? errorValue.message : String(errorValue)
 }
 
+function showAppToast(message: string, durationMs = 2600): void {
+  appToast.value = message
+  if (appToastTimer) clearTimeout(appToastTimer)
+  appToastTimer = setTimeout(() => {
+    appToast.value = null
+    appToastTimer = null
+  }, durationMs)
+}
+
 async function hydrateEntryAppearance(rootPath: string): Promise<void> {
   try {
     const appearance = await readAppearanceFile(rootPath)
@@ -339,11 +350,7 @@ function handleCloudPulled(opened: OpenedVault) {
   cloudPullPreselect.value = null
   onOpened(opened)
   void refreshCloudVaults()
-  const message = `已从云端拉取「${opened.name}」`
-  banner.value = message
-  window.setTimeout(() => {
-    if (banner.value === message) banner.value = null
-  }, 3000)
+  showAppToast(`已从云端拉取「${opened.name}」`, 3000)
 }
 
 async function switchToVault(rootPath: string): Promise<void> {
@@ -910,17 +917,14 @@ async function handleGlobalRestoreTrash(payload: { rootPath: string; entry: Tras
         )
       }
     }
-    banner.value = `已还原 ${payload.entry.originalPath}`
+    showAppToast(`已还原 ${payload.entry.originalPath}`)
   } catch (error) {
     banner.value = explain(error)
   }
 }
 
 function handleGlobalCopyNotice(message: string) {
-  banner.value = message
-  window.setTimeout(() => {
-    if (banner.value === message) banner.value = null
-  }, 2600)
+  showAppToast(message, 2600)
 }
 
 const systemStatus = computed(() => {
@@ -1176,6 +1180,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (appToastTimer) {
+    clearTimeout(appToastTimer)
+    appToastTimer = null
+  }
   unlistenTrayExit?.()
   unlistenTrayExit = null
   unlistenTrayOpenSettings?.()
@@ -1544,6 +1552,13 @@ onUnmounted(() => {
           <span>扫描目录找回…</span>
         </button>
       </div>
+
+      <Transition name="app-toast">
+        <div v-if="appToast" class="app-toast" role="status" aria-live="polite">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.4 3.4 7.6-7.6" /></svg>
+          <span>{{ appToast }}</span>
+        </div>
+      </Transition>
     </Teleport>
 
     <CreateVaultDialog

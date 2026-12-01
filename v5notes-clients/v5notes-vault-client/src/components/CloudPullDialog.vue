@@ -6,7 +6,7 @@ import { DEFAULT_CLIENT_ID } from '../account/constants'
 import { resolveCloudVaultColor } from '../appearance/vaultColors'
 import { resolveVaultBadge, type VaultBadgeConfig } from '../appearance/vaultBadge'
 import { liveDocKinds } from '../extension/runtime'
-import { createSyncEngine, listCloudVaults, type VaultSpaceSummary } from '../sync'
+import { createSyncEngine, listCloudVaults, pullCloudVault, type VaultSpaceSummary } from '../sync'
 import type { OpenedVault } from '../vault/types'
 import { vaultWorkspace } from '../vault/workspace'
 import AccountPanel from './AccountPanel.vue'
@@ -144,53 +144,34 @@ async function startPull() {
 
   pulling.value = true
   error.value = null
-  progress.value = 20
-  stageText.value = '正在创建本地库目录…'
 
   try {
-    const opened = await vaultWorkspace.createVaultInParent(targetParent, cv.name, {
-      welcomeNote: false,
-    })
-
-    progress.value = 45
-    stageText.value = '正在登记本机副本…'
-    const engine = createSyncEngine({
-      rootPath: opened.rootPath,
-      getAuth: () => ({
-        server: props.account.server.value,
-        clientId: props.account.clientId || DEFAULT_CLIENT_ID,
-        token: props.account.token.value,
-      }),
-      onUnauthorized: () => {
-        void props.account.logout()
+    const syncedOpened = await pullCloudVault({
+      parentDir: targetParent,
+      cloudVault: cv,
+      server: props.account.server.value,
+      createVault: (parent, name) =>
+        vaultWorkspace.createVaultInParent(parent, name, { welcomeNote: false, register: false }),
+      registerVault: opened => vaultWorkspace.registerCreatedVault(opened),
+      discardVault: rootPath => vaultWorkspace.discardCreatedVault(rootPath),
+      createEngine: rootPath =>
+        createSyncEngine({
+          rootPath,
+          getAuth: () => ({
+            server: props.account.server.value,
+            clientId: props.account.clientId || DEFAULT_CLIENT_ID,
+            token: props.account.token.value,
+          }),
+          onUnauthorized: () => {
+            void props.account.logout()
+          },
+          docKinds: () => liveDocKinds(),
+        }),
+      onProgress: (p, text) => {
+        progress.value = p
+        stageText.value = text
       },
-      docKinds: () => liveDocKinds(),
     })
-
-    await engine.bind({ existingVaultId: cv.vaultId })
-
-    progress.value = 75
-    stageText.value = '正在拉取云端笔记与附件…'
-    const status = await engine.pushPull()
-    if (status.status === 'error' || status.status === 'over-quota') {
-      error.value = status.message || '同步失败'
-      return
-    }
-
-    progress.value = 100
-    stageText.value = '拉取完成，正在打开工作区…'
-    const syncedOpened: OpenedVault = {
-      ...opened,
-      config: {
-        ...opened.config,
-        binding: {
-          ...opened.config.binding,
-          server: props.account.server.value,
-          cloudVaultId: cv.vaultId,
-          lastCursor: status.lastCursor,
-        },
-      },
-    }
     emit('pulled', syncedOpened)
   } catch (err) {
     error.value = err instanceof Error ? err.message : '拉取云端库失败'

@@ -12,6 +12,7 @@ import {
   removeRecentVault,
   registerVault,
   renameVaultInRegistry,
+  unregisterVault,
 } from './recent'
 import {
   APPEARANCE_REL,
@@ -189,9 +190,19 @@ async function probeVaultRoot(rootPath: string): Promise<VaultProbeResult> {
   }
 }
 
+const newlyCreatedRoots = new Set<string>()
+
 export interface VaultWorkspace {
   pickParentDirectory(title?: string): Promise<string | null>
-  createVaultInParent(parentPath: string, name: string, options?: { welcomeNote?: boolean }): Promise<OpenedVault>
+  createVaultInParent(
+    parentPath: string,
+    name: string,
+    options?: { welcomeNote?: boolean; register?: boolean },
+  ): Promise<OpenedVault>
+  /** Register a vault that was created with `{ register: false }` once downstream setup succeeds. */
+  registerCreatedVault(opened: OpenedVault): void
+  /** Roll back a failed newly created vault without touching pre-existing folders outside `.v5notes`. */
+  discardCreatedVault(rootPath: string): Promise<void>
   pickAndCreateVault(name: string, options?: { welcomeNote?: boolean }): Promise<OpenedVault | null>
   pickAndOpenVault(): Promise<OpenedVault | null>
   openDefaultVault(): Promise<OpenedVault>
@@ -223,9 +234,14 @@ export const vaultWorkspace: VaultWorkspace = {
     return parent
   },
 
-  async createVaultInParent(parent: string, rawName: string, options?: { welcomeNote?: boolean }) {
+  async createVaultInParent(
+    parent: string,
+    rawName: string,
+    options?: { welcomeNote?: boolean; register?: boolean },
+  ) {
     const name = normalizeVaultName(rawName)
     const welcomeNote = options?.welcomeNote ?? loadCreateWelcomeNotePref()
+    const shouldRegister = options?.register !== false
 
     // Dialog already granted recursive scope on `parent`; reinforce before mkdir so
     // vault folder + `.v5notes` are covered even when glob skips leading-dot names.
@@ -247,11 +263,16 @@ export const vaultWorkspace: VaultWorkspace = {
       await scopeVaultRoot(rootPath, { required: true })
       const config = await ensureSkeleton(rootPath, name, { welcomeNote })
       const opened: OpenedVault = { rootPath, name: config.name, config }
-      rememberRecentVault({ rootPath, name: opened.name })
-      registerVault({ rootPath, name: opened.name, createdAt: config.createdAt }, 'created')
+      if (createdRoot) {
+        newlyCreatedRoots.add(rootPath)
+      }
+      if (shouldRegister) {
+        this.registerCreatedVault(opened)
+      }
       return opened
     } catch (error) {
       if (createdRoot) {
+        newlyCreatedRoots.delete(rootPath)
         try {
           await remove(rootPath, { recursive: true })
         } catch {
@@ -259,6 +280,27 @@ export const vaultWorkspace: VaultWorkspace = {
         }
       }
       throw error
+    }
+  },
+
+  registerCreatedVault(opened: OpenedVault) {
+    newlyCreatedRoots.delete(opened.rootPath)
+    rememberRecentVault({ rootPath: opened.rootPath, name: opened.name })
+    registerVault({ rootPath: opened.rootPath, name: opened.name, createdAt: opened.config.createdAt }, 'created')
+  },
+
+  async discardCreatedVault(rootPath: string) {
+    removeRecentVault(rootPath)
+    unregisterVault(rootPath)
+    const createdWholeRoot = newlyCreatedRoots.delete(rootPath)
+    try {
+      if (createdWholeRoot) {
+        await remove(rootPath, { recursive: true })
+      } else {
+        await remove(await join(rootPath, V5NOTES_DIR), { recursive: true })
+      }
+    } catch {
+      // Best-effort cleanup; ignore if already gone or inaccessible.
     }
   },
 
