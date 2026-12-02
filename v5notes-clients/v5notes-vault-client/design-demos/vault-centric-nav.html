@@ -3009,6 +3009,334 @@
     background: var(--danger);
     color: #fffefa;
   }
+
+  /* ==================== Publish & Share (Quick Share + Site Publish) ==================== */
+  .share-live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: 0 0 auto;
+  }
+  .tree-pub-mark {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    margin-left: auto;
+    background: var(--accent);
+    opacity: 0.85;
+  }
+  .tree-pub-mark.site {
+    background: #6a8a9a;
+  }
+  .tree-pub-mark.dirty {
+    background: var(--warn);
+  }
+  .modal-card.publish-card {
+    width: min(540px, 100%);
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+  }
+  .modal-card.publish-card .modal-body {
+    overflow-y: auto;
+  }
+  .modal-card.pub-preview-card {
+    width: min(980px, 100%);
+    height: min(680px, calc(100vh - 48px));
+    display: flex;
+    flex-direction: column;
+  }
+  .pub-browser-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--bg);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    flex: 0 0 auto;
+  }
+  .pub-url-pill {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 11px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pub-url-badge {
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 650;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    color: var(--accent);
+    flex: 0 0 auto;
+  }
+  .pub-url-badge.locked {
+    background: color-mix(in srgb, var(--warn) 16%, var(--panel));
+    color: var(--warn);
+  }
+  .pub-preview-shell {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  .pub-preview-shell.with-tree {
+    grid-template-columns: 220px minmax(0, 1fr) 170px;
+  }
+  .pub-preview-shell.single-mode {
+    grid-template-columns: minmax(0, 1fr) 180px;
+  }
+  .pub-preview-tree {
+    border-right: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    background: var(--panel);
+    padding: 14px 10px;
+    overflow-y: auto;
+    display: grid;
+    align-content: start;
+    gap: 4px;
+  }
+  .pub-site-brand {
+    font-size: 13px;
+    font-weight: 700;
+    padding: 4px 8px 10px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  }
+  .pub-tree-group {
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--muted);
+    padding: 8px 8px 2px;
+  }
+  .pub-tree-item {
+    width: 100%;
+    text-align: left;
+    padding: 6px 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pub-tree-item:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .pub-tree-item.active {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+    font-weight: 650;
+  }
+  .pub-preview-article {
+    overflow-y: auto;
+    padding: 28px 36px;
+    background: var(--panel);
+  }
+  .pub-preview-article-inner {
+    max-width: 680px;
+    margin: 0 auto;
+  }
+  .pub-article-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .pub-preview-outline {
+    border-left: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    padding: 18px 14px;
+    overflow-y: auto;
+    background: var(--bg);
+  }
+  .pub-gate-wrap {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 32px;
+    background: var(--bg);
+  }
+  .pub-gate-card {
+    width: min(360px, 100%);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px;
+    display: grid;
+    gap: 12px;
+    box-shadow: var(--shadow-soft);
+  }
+  .pub-gate-card h4 { margin: 0; font-size: 15px; font-weight: 700; }
+  .pub-link-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pub-link-row .text-input {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .pub-switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+  }
+  .pub-switch-btn {
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 40%, transparent);
+    position: relative;
+    transition: background 0.15s ease;
+    flex: 0 0 auto;
+  }
+  .pub-switch-btn::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fffefa;
+    transition: transform 0.15s ease;
+  }
+  .pub-switch-btn.on { background: var(--accent); }
+  .pub-switch-btn.on::after { transform: translateX(16px); }
+  .pub-diff-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .pub-stat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  .pub-stat-chip.new { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+  .pub-stat-chip.mod { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+  .pub-stat-chip.live { color: #6a8a9a; border-color: color-mix(in srgb, #6a8a9a 40%, var(--line)); }
+  .pub-stat-chip.off { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+  .pub-tree-box {
+    max-height: 280px;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px;
+    background: var(--bg);
+    display: grid;
+    gap: 2px;
+  }
+  .pub-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .pub-check-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .pub-check-row input[type="checkbox"] {
+    accent-color: var(--accent);
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    flex: 0 0 auto;
+  }
+  .pub-check-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pub-dirty-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--line));
+    font-size: 12px;
+  }
+  .settings-section-block {
+    display: grid;
+    gap: 12px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  }
+  .settings-grid-two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .slug-input-wrap {
+    display: flex;
+    align-items: center;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .slug-input-wrap:focus-within { border-color: var(--accent); }
+  .slug-prefix {
+    padding: 8px 0 8px 10px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .slug-input-wrap input {
+    border: 0;
+    background: transparent;
+    padding: 8px 10px 8px 2px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    width: 100%;
+    outline: none;
+  }
+  @media (max-width: 760px) {
+    .pub-preview-shell.with-tree,
+    .pub-preview-shell.single-mode { grid-template-columns: 1fr; }
+    .pub-preview-tree,
+    .pub-preview-outline { display: none; }
+    .settings-grid-two { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
@@ -3027,6 +3355,14 @@
     <button type="button" class="proto-toggle on" id="btn-auth-toggle">
       <span class="proto-dot"></span>
       <span id="auth-toggle-label">已登录</span>
+    </button>
+    <button type="button" class="proto-toggle on" id="btn-cfg-share" title="模拟 sys_config: vault.share.enable">
+      <span class="proto-dot"></span>
+      <span id="cfg-share-label">单篇分享开</span>
+    </button>
+    <button type="button" class="proto-toggle on" id="btn-cfg-site" title="模拟 sys_config: vault.publish.site.enable">
+      <span class="proto-dot"></span>
+      <span id="cfg-site-label">站点发布开</span>
     </button>
     <button type="button" class="proto-toggle" id="btn-dirty">
       <span class="proto-dot"></span>
@@ -3324,6 +3660,48 @@
     </div>
   </div>
 
+  <!-- Single Note Share Modal -->
+  <div class="modal-backdrop" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+    <div class="modal-card publish-card">
+      <div class="modal-head">
+        <h3 id="share-modal-title">分享笔记</h3>
+        <button type="button" class="icon-btn-sm" id="share-modal-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="share-modal-body"></div>
+      <div class="modal-foot" id="share-modal-foot"></div>
+    </div>
+  </div>
+
+  <!-- Vault Site Publish Changes Modal -->
+  <div class="modal-backdrop" id="publish-changes-modal" role="dialog" aria-modal="true" aria-labelledby="publish-changes-title">
+    <div class="modal-card publish-card">
+      <div class="modal-head">
+        <h3 id="publish-changes-title">发布站点变更</h3>
+        <button type="button" class="icon-btn-sm" id="publish-changes-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="publish-changes-body"></div>
+      <div class="modal-foot" id="publish-changes-foot"></div>
+    </div>
+  </div>
+
+  <!-- Simulated Public Reader Preview Modal -->
+  <div class="modal-backdrop" id="public-preview-modal" role="dialog" aria-modal="true" aria-labelledby="public-preview-title">
+    <div class="modal-card pub-preview-card">
+      <div class="modal-head">
+        <h3 id="public-preview-title">公开阅读预览</h3>
+        <button type="button" class="icon-btn-sm" id="public-preview-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="pub-browser-bar" id="public-preview-bar"></div>
+      <div class="pub-preview-shell" id="public-preview-shell"></div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -3398,6 +3776,17 @@
         lastOpenedAt: '2 分钟前',
         order: 1,
         lastSelectedNoteId: 'n-res-1',
+        publishSite: {
+          enabled: true,
+          title: '研究公开笔记',
+          slug: 'research-notes',
+          visibility: 'public',
+          passwordEnabled: false,
+          password: '',
+          publishedIds: ['n-res-1', 'n-res-2'],
+          modifiedIds: ['n-res-1'],
+          lastPublishedAt: '10 分钟前',
+        },
         attachments: [
           { id: 'att-res-1', rel: 'attachments/vault-rail-map.png', name: 'vault-rail-map.png', kind: 'image', sizeLabel: '248 KB', updatedAt: '今天', refs: ['文献综述/多库导航模型调研.md'] },
           { id: 'att-res-2', rel: 'attachments/interview-clip.m4a', name: 'interview-clip.m4a', kind: 'audio', sizeLabel: '3.4 MB', updatedAt: '昨天', refs: ['实验记录.md'] },
@@ -3412,7 +3801,7 @@
             name: '文献综述',
             open: true,
             children: [
-              makeNote('n-res-1', '多库导航模型调研', '# 多库导航模型调研\n\n本地库即工作区：用户打开客户端后直接落入最近库，不再经过静态欢迎页拦截。\n\n## 核心原则\n\n- 左侧 48px 轨道承载所有已置顶与常用库\n- 节气库色 + 1~2 字短标或极简图标形成稳定空间记忆\n- 切换库自动保存当前草稿，失败则原地停留\n\n## 全局搜索设计要点\n\n跨库检索需要同时展示库色标识、相对路径与上下文高亮，并支持先预览再切换。\n\n> 「工作区」不是一个独立页面，而是当前激活库本身。', '.md', '2 分钟前'),
+              { ...makeNote('n-res-1', '多库导航模型调研', '# 多库导航模型调研\n\n本地库即工作区：用户打开客户端后直接落入最近库，不再经过静态欢迎页拦截。\n\n## 核心原则\n\n- 左侧 48px 轨道承载所有已置顶与常用库\n- 节气库色 + 1~2 字短标或极简图标形成稳定空间记忆\n- 切换库自动保存当前草稿，失败则原地停留\n\n## 全局搜索设计要点\n\n跨库检索需要同时展示库色标识、相对路径与上下文高亮，并支持先预览再切换。\n\n> 「工作区」不是一个独立页面，而是当前激活库本身。', '.md', '2 分钟前'), share: { enabled: true, token: 'r8k2m9x4p1q7', passwordEnabled: false, password: '', expiresIn: '30d', includeAssets: true, dirty: false, lastSyncedAt: '10 分钟前' } },
               makeNote('n-res-2', '节气色彩对比度笔记', '# 节气色彩对比度笔记\n\n针对秋分（#c4a882）与谷雨（#9aab8c）等浅色库标，自动计算前景墨色以保障可读性。\n\n## 对比度校验表\n\n确保深浅模式下高亮与图标均满足 WCAG AA 标准。', '.md', '今天'),
             ],
           },
@@ -3436,6 +3825,17 @@
         lastOpenedAt: '1 小时前',
         order: 2,
         lastSelectedNoteId: 'n-work-1',
+        publishSite: {
+          enabled: false,
+          title: '工作工程笔记',
+          slug: 'work-arch',
+          visibility: 'private',
+          passwordEnabled: false,
+          password: '',
+          publishedIds: [],
+          modifiedIds: [],
+          lastPublishedAt: '',
+        },
         attachments: [
           { id: 'att-work-1', rel: 'attachments/sync-flow.svg', name: 'sync-flow.svg', kind: 'image', sizeLabel: '42 KB', updatedAt: '2 天前', refs: ['Q4 架构演进.md'] },
           { id: 'att-work-2', rel: 'attachments/demo-capture.mp4', name: 'demo-capture.mp4', kind: 'video', sizeLabel: '8.2 MB', updatedAt: '上周', refs: ['周会纪要.md'] },
@@ -3480,6 +3880,17 @@
         lastOpenedAt: '昨天',
         order: 3,
         lastSelectedNoteId: 'n-per-1',
+        publishSite: {
+          enabled: false,
+          title: '个人随笔花园',
+          slug: 'personal-garden',
+          visibility: 'private',
+          passwordEnabled: false,
+          password: '',
+          publishedIds: [],
+          modifiedIds: [],
+          lastPublishedAt: '',
+        },
         attachments: [
           { id: 'att-per-1', rel: 'attachments/pour-over-ratio.png', name: 'pour-over-ratio.png', kind: 'image', sizeLabel: '612 KB', updatedAt: '昨天', refs: ['周末书单与咖啡.md'] },
         ],
@@ -3738,6 +4149,29 @@
       newName: '',
       busy: false,
     },
+    shareModal: {
+      open: false,
+      vaultId: null,
+      noteId: null,
+    },
+    publishChanges: {
+      open: false,
+      vaultId: null,
+      selectedIds: [],
+      includeAssets: true,
+    },
+    publicPreview: {
+      open: false,
+      mode: 'single', // 'single' | 'site'
+      vaultId: null,
+      noteId: null,
+      unlocked: false,
+      passwordError: '',
+    },
+    sysConfig: {
+      shareEnabled: true,
+      sitePublishEnabled: true,
+    },
     toastTimer: null,
     highlightTerm: '',
     gs: {
@@ -3849,6 +4283,85 @@
       }
     }
     return null;
+  }
+
+  function ensureVaultPublishSite(vault) {
+    if (!vault) return null;
+    if (!vault.publishSite) {
+      const slugBase = (vault.rootPath || vault.name || 'vault')
+        .split('/')
+        .filter(Boolean)
+        .pop()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'my-vault';
+      vault.publishSite = {
+        enabled: false,
+        title: vault.name || '公开站点',
+        slug: slugBase,
+        visibility: 'private',
+        passwordEnabled: false,
+        password: '',
+        publishedIds: [],
+        modifiedIds: [],
+        lastPublishedAt: '',
+      };
+    }
+    return vault.publishSite;
+  }
+
+  function ensureNoteShare(note) {
+    if (!note) return null;
+    if (!note.share) {
+      note.share = {
+        enabled: false,
+        token: '',
+        passwordEnabled: false,
+        password: '',
+        expiresIn: '30d',
+        includeAssets: true,
+        dirty: false,
+        lastSyncedAt: '',
+      };
+    }
+    return note.share;
+  }
+
+  function generateShareToken() {
+    const alphabet = '23456789abcdefghjkmnpqrstuvwxyz';
+    let token = '';
+    for (let i = 0; i < 12; i += 1) {
+      token += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    return token;
+  }
+
+  function flattenNotesForPublish(nodes, parentPath = '') {
+    const list = [];
+    for (const node of nodes || []) {
+      if (node.kind === 'dir') {
+        const nextPath = parentPath ? `${parentPath}/${node.name}` : node.name;
+        list.push(...flattenNotesForPublish(node.children || [], nextPath));
+      } else {
+        list.push({ note: node, parentPath });
+      }
+    }
+    return list;
+  }
+
+  function collectDirNoteIds(dirNode) {
+    const ids = [];
+    for (const ch of dirNode.children || []) {
+      if (ch.kind === 'dir') ids.push(...collectDirNoteIds(ch));
+      else ids.push(ch.id);
+    }
+    return ids;
+  }
+
+  function noteAttachmentCount(vault, note) {
+    if (!vault || !note) return 0;
+    const fileKey = `${note.name}${note.ext || '.md'}`;
+    return (vault.attachments || []).filter(att => (att.refs || []).some(ref => ref.endsWith(fileKey))).length;
   }
 
   function applyThemeAndVaultColor() {
@@ -4303,6 +4816,24 @@
     });
   }
 
+  function renderNotePubMark(node) {
+    const av = activeVault();
+    const site = av ? ensureVaultPublishSite(av) : null;
+    const isShared = Boolean(state.sysConfig.shareEnabled && node.share?.enabled);
+    const isPublished = Boolean(state.sysConfig.sitePublishEnabled && site && site.publishedIds.includes(node.id));
+    if (!isShared && !isPublished) return '';
+    const isDirty = Boolean((isShared && node.share?.dirty) || (isPublished && site.modifiedIds.includes(noteIdForMark(node))));
+    const tipParts = [];
+    if (isShared) tipParts.push(node.share?.dirty ? '单篇已分享（有未同步改动）' : '单篇已分享');
+    if (isPublished) tipParts.push(site.modifiedIds.includes(node.id) ? '已发布到站点（有未同步改动）' : '已发布到站点');
+    const cls = isDirty ? 'dirty' : isShared ? '' : 'site';
+    return `<span class="tree-pub-mark ${cls}" title="${escapeHtml(tipParts.join(' · '))}" aria-label="${escapeHtml(tipParts.join(' · '))}"></span>`;
+  }
+
+  function noteIdForMark(node) {
+    return node?.id;
+  }
+
   function renderTreeNodes(nodes, selectedId) {
     return sortSidebarNodes(nodes).map(node => {
       if (node.kind === 'dir') {
@@ -4322,12 +4853,14 @@
         `;
       }
       const extTag = node.ext === '.txt' ? '<span class="tree-note-ext">txt</span>' : '';
+      const pubMark = renderNotePubMark(node);
       return `
         <button type="button" class="tree-row ${node.id === selectedId ? 'active' : ''}" data-open-note="${node.id}">
           <span style="width:12px;flex:0 0 auto;"></span>
           <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(node.name)}</span>
           ${extTag}
+          ${pubMark}
         </button>
       `;
     }).join('');
@@ -4346,6 +4879,7 @@
         <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(note.name)}</span>
         ${note.ext === '.txt' ? '<span class="tree-note-ext">txt</span>' : parentPath ? `<span class="tree-row-sub">${escapeHtml(parentPath)}</span>` : ''}
+        ${renderNotePubMark(note)}
       </button>
     `).join('');
   }
@@ -4508,12 +5042,26 @@
               <span>切换库</span>
               <kbd>⌘⇧K</kbd>
             </button>
-            ${note ? `
-              <button type="button" class="toolbar-pill ${state.editorMode === 'edit' ? 'primary' : ''}" id="toggle-edit-btn">
-                <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-                <span>${state.editorMode === 'edit' ? '完成' : '编辑'}</span>
-              </button>
-            ` : ''}
+            ${note ? (() => {
+              const site = ensureVaultPublishSite(v);
+              const isLive = Boolean(
+                (state.sysConfig.shareEnabled && note.share?.enabled)
+                || (state.sysConfig.sitePublishEnabled && site && site.publishedIds.includes(note.id)),
+              );
+              return `
+                ${state.sysConfig.shareEnabled ? `
+                  <button type="button" class="toolbar-pill" id="share-note-btn" title="单篇分享 / 查看发布状态">
+                    <svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+                    <span>分享</span>
+                    ${isLive ? '<span class="share-live-dot" aria-hidden="true"></span>' : ''}
+                  </button>
+                ` : ''}
+                <button type="button" class="toolbar-pill ${state.editorMode === 'edit' ? 'primary' : ''}" id="toggle-edit-btn">
+                  <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                  <span>${state.editorMode === 'edit' ? '完成' : '编辑'}</span>
+                </button>
+              `;
+            })() : ''}
             <button type="button" class="icon-btn-sm" id="toggle-outline-btn" title="切换大纲" aria-label="切换大纲">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
             </button>
@@ -4627,8 +5175,23 @@
     if (area) {
       area.addEventListener('input', () => {
         const note = findNoteById(v.notes, v.lastSelectedNoteId);
-        if (note) note.content = area.value;
+        if (note) {
+          note.content = area.value;
+          if (note.share?.enabled) note.share.dirty = true;
+          const site = ensureVaultPublishSite(v);
+          if (site && site.publishedIds.includes(note.id) && !site.modifiedIds.includes(note.id)) {
+            site.modifiedIds.push(note.id);
+          }
+        }
         setDirty(true);
+      });
+    }
+
+    const shareNoteBtn = document.getElementById('share-note-btn');
+    if (shareNoteBtn) {
+      shareNoteBtn.addEventListener('click', () => {
+        const note = findNoteById(v.notes, v.lastSelectedNoteId);
+        if (note) openShareModal(v.id, note.id);
       });
     }
 
@@ -4936,6 +5499,65 @@
                 </div>
                 <button type="button" class="btn" id="settings-toggle-pin">${av.pinned ? '已置顶' : '置顶到顶部'}</button>
               </div>
+              ${state.sysConfig.sitePublishEnabled ? (() => {
+                const site = ensureVaultPublishSite(av);
+                const totalCount = countVaultNotes(av);
+                const pubCount = site.publishedIds.length;
+                const modCount = site.modifiedIds.filter(id => site.publishedIds.includes(id)).length;
+                const visLabel = site.visibility === 'public' ? '公开' : site.visibility === 'unlisted' ? '不公开链接' : '私有';
+                const summary = !state.loggedIn
+                  ? '需登录后发布站点到云端'
+                  : pubCount > 0
+                    ? `已发布 ${pubCount} / ${totalCount} 篇${modCount ? ` · ${modCount} 篇待更新` : ''} · ${visLabel}`
+                    : `尚未发布任何笔记（默认全私有，需勾选上线）`;
+                return `
+                  <div class="settings-section-block" id="settings-publish-block">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                      <div>
+                        <strong style="font-size:14px;">官方发布 / 分享（库级站点）</strong>
+                        <div class="settings-sync-meta">
+                          <span>${escapeHtml(summary)}</span>
+                        </div>
+                      </div>
+                      <div class="settings-sync-actions">
+                        <button type="button" class="btn" id="settings-publish-select">选择发布内容…</button>
+                        ${pubCount > 0 && site.visibility !== 'private' ? '<button type="button" class="btn" id="settings-publish-preview">预览站点</button>' : ''}
+                      </div>
+                    </div>
+                    <div class="settings-grid-two">
+                      <div>
+                        <label class="field-label" for="sp-site-title">站点标题</label>
+                        <input type="text" id="sp-site-title" class="text-input" maxlength="100" value="${escapeHtml(site.title)}" placeholder="例如：公开读书笔记" />
+                      </div>
+                      <div>
+                        <label class="field-label" for="sp-site-slug">站点路径</label>
+                        <div class="slug-input-wrap">
+                          <span class="slug-prefix">notes.v5ai.xin/p/</span>
+                          <input type="text" id="sp-site-slug" maxlength="64" value="${escapeHtml(site.slug)}" placeholder="my-vault" />
+                        </div>
+                      </div>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                      <div>
+                        <span class="field-label" style="margin-bottom:4px;">可见性</span>
+                        <div class="proto-seg" role="group" aria-label="站点可见性">
+                          <button type="button" data-sp-vis="private" class="${site.visibility === 'private' ? 'active' : ''}">私有</button>
+                          <button type="button" data-sp-vis="unlisted" class="${site.visibility === 'unlisted' ? 'active' : ''}">不公开链接</button>
+                          <button type="button" data-sp-vis="public" class="${site.visibility === 'public' ? 'active' : ''}">公开</button>
+                        </div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:10px;">
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                          <input type="checkbox" id="sp-pwd-toggle" ${site.passwordEnabled ? 'checked' : ''} style="accent-color:var(--accent);" />
+                          <span>全站访问密码</span>
+                        </label>
+                        ${site.passwordEnabled ? `<input type="text" id="sp-pwd-input" class="text-input" style="width:128px;" value="${escapeHtml(site.password || '')}" placeholder="输入密码" />` : ''}
+                        <button type="button" class="btn primary" id="sp-save-btn">保存站点设置</button>
+                      </div>
+                    </div>
+                  </div>
+                `;
+              })() : ''}
             ` : `
               <div class="settings-row">
                 <div>
@@ -5004,6 +5626,60 @@
     }
     const toggleTheme = document.getElementById('settings-toggle-theme');
     if (toggleTheme) toggleTheme.addEventListener('click', toggleColorMode);
+
+    if (av && state.settingsScope === 'vault') {
+      const site = ensureVaultPublishSite(av);
+      const titleInput = document.getElementById('sp-site-title');
+      const slugInput = document.getElementById('sp-site-slug');
+      const pwdToggle = document.getElementById('sp-pwd-toggle');
+      const pwdInput = document.getElementById('sp-pwd-input');
+
+      document.querySelectorAll('[data-sp-vis]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          site.visibility = btn.dataset.spVis;
+          render();
+        });
+      });
+      if (pwdToggle) {
+        pwdToggle.addEventListener('change', () => {
+          site.passwordEnabled = pwdToggle.checked;
+          if (site.passwordEnabled && !site.password) site.password = '2026';
+          render();
+        });
+      }
+      if (pwdInput) {
+        pwdInput.addEventListener('input', () => {
+          site.password = pwdInput.value;
+        });
+      }
+      document.getElementById('sp-save-btn')?.addEventListener('click', () => {
+        const nextTitle = (titleInput?.value || '').trim();
+        const nextSlug = (slugInput?.value || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+        if (!nextTitle) {
+          showToast('请填写站点标题', true);
+          return;
+        }
+        if (!nextSlug || nextSlug.length < 3) {
+          showToast('站点路径至少需要 3 位小写字母、数字或连字符', true);
+          return;
+        }
+        if (site.passwordEnabled && !(site.password || '').trim()) {
+          showToast('已启用密码保护，请设置访问密码', true);
+          return;
+        }
+        site.title = nextTitle;
+        site.slug = nextSlug;
+        site.enabled = true;
+        showToast(`已保存「${site.title}」站点设置`);
+        render();
+      });
+      document.getElementById('settings-publish-select')?.addEventListener('click', () => {
+        openPublishChangesModal(av.id);
+      });
+      document.getElementById('settings-publish-preview')?.addEventListener('click', () => {
+        openPublicPreviewModal({ mode: 'site', vaultId: av.id, noteId: site.publishedIds[0] || null });
+      });
+    }
   }
 
   /* ==================== Sidebar Header Quick-Switch Popover ==================== */
@@ -5454,10 +6130,16 @@
     document.getElementById('cmd-modal').classList.remove('open');
     document.getElementById('cloud-pull-modal')?.classList.remove('open');
     document.getElementById('cloud-bind-modal')?.classList.remove('open');
+    document.getElementById('share-modal')?.classList.remove('open');
+    document.getElementById('publish-changes-modal')?.classList.remove('open');
+    document.getElementById('public-preview-modal')?.classList.remove('open');
     closeGlobalSearch();
     state.modal = null;
     state.cloudPull.open = false;
     state.cloudBind.open = false;
+    state.shareModal.open = false;
+    state.publishChanges.open = false;
+    state.publicPreview.open = false;
   }
 
   /* ==================== Cloud Pull & Bind Controllers ==================== */
@@ -5474,6 +6156,504 @@
     render();
     if (state.cloudPull.open) renderCloudPullModal();
     if (state.cloudBind.open) renderCloudBindModal();
+    if (state.shareModal.open) renderShareModal();
+    if (state.publishChanges.open) renderPublishChangesModal();
+  }
+
+  /* ==================== Publish & Share Controllers ==================== */
+  function openShareModal(vaultId, noteId) {
+    closePopovers();
+    state.shareModal = { open: true, vaultId, noteId };
+    renderShareModal();
+    document.getElementById('share-modal').classList.add('open');
+  }
+
+  function renderShareModal() {
+    const body = document.getElementById('share-modal-body');
+    const foot = document.getElementById('share-modal-foot');
+    const titleEl = document.getElementById('share-modal-title');
+    if (!body || !foot) return;
+
+    const v = state.vaults.find(item => item.id === state.shareModal.vaultId);
+    const note = v ? findNoteById(v.notes, state.shareModal.noteId) : null;
+    if (!v || !note) return;
+
+    const share = ensureNoteShare(note);
+    const site = ensureVaultPublishSite(v);
+    const attCount = noteAttachmentCount(v, note);
+    const inSite = site.publishedIds.includes(note.id);
+    if (titleEl) titleEl.textContent = `分享「${note.name}」`;
+
+    if (!state.loggedIn) {
+      body.innerHTML = `
+        <div class="cloud-login-box">
+          <strong>登录后生成单篇分享链接</strong>
+          <p>纯本地库无需开启整库云同步，登录账号后即可为单篇笔记创建只读分享快照。</p>
+          <div>
+            <button type="button" class="btn primary" id="share-login-btn">一键模拟登录</button>
+          </div>
+        </div>
+      `;
+      foot.innerHTML = '<button type="button" class="btn" id="share-cancel-btn">关闭</button>';
+      document.getElementById('share-login-btn')?.addEventListener('click', () => {
+        setLoggedInState(true);
+        showToast('已登录账号，可以创建分享链接');
+      });
+      document.getElementById('share-cancel-btn')?.addEventListener('click', closeModals);
+      return;
+    }
+
+    const shareUrl = share.token ? `https://notes.v5ai.xin/s/${share.token}` : '';
+    body.innerHTML = `
+      <div class="pub-switch-row">
+        <div>
+          <strong style="font-size:13.5px;">单篇公开链接</strong>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
+            ${share.enabled ? `快照更新于 ${escapeHtml(share.lastSyncedAt || '刚刚')} · 不影响库内其他笔记` : '开启后生成只读网页链接，仅分享当前笔记快照'}
+          </div>
+        </div>
+        <button type="button" class="pub-switch-btn ${share.enabled ? 'on' : ''}" id="share-enable-toggle" role="switch" aria-checked="${share.enabled}" aria-label="开启单篇分享"></button>
+      </div>
+      ${share.enabled ? `
+        <div>
+          <span class="field-label">分享链接</span>
+          <div class="pub-link-row">
+            <input type="text" class="text-input" id="share-url-input" readonly value="${escapeHtml(shareUrl)}" />
+            <button type="button" class="btn" id="share-copy-btn">复制</button>
+            <button type="button" class="btn primary" id="share-preview-btn">预览</button>
+          </div>
+        </div>
+        ${share.dirty ? `
+          <div class="pub-dirty-banner">
+            <span>本地正文已修改，外网仍显示旧快照</span>
+            <button type="button" class="btn primary" id="share-sync-btn" style="padding:4px 10px;font-size:12px;">更新快照</button>
+          </div>
+        ` : ''}
+        <div class="settings-grid-two">
+          <div>
+            <span class="field-label">有效期</span>
+            <div class="proto-seg" role="group" aria-label="分享有效期" style="width:100%;">
+              <button type="button" data-share-exp="7d" class="${share.expiresIn === '7d' ? 'active' : ''}" style="flex:1;">7 天</button>
+              <button type="button" data-share-exp="30d" class="${share.expiresIn === '30d' ? 'active' : ''}" style="flex:1;">30 天</button>
+              <button type="button" data-share-exp="never" class="${share.expiresIn === 'never' ? 'active' : ''}" style="flex:1;">永久</button>
+            </div>
+          </div>
+          <div>
+            <span class="field-label">访问密码</span>
+            <div style="display:flex;align-items:center;gap:8px;height:32px;">
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;white-space:nowrap;">
+                <input type="checkbox" id="share-pwd-toggle" ${share.passwordEnabled ? 'checked' : ''} style="accent-color:var(--accent);" />
+                <span>密码</span>
+              </label>
+              ${share.passwordEnabled ? `<input type="text" id="share-pwd-input" class="text-input" value="${escapeHtml(share.password || '')}" placeholder="4~16 位" />` : '<span style="font-size:12px;color:var(--muted);">持有链接即可查看</span>'}
+            </div>
+          </div>
+        </div>
+        ${attCount > 0 ? `
+          <label class="pub-switch-row" style="cursor:pointer;">
+            <span style="font-size:12.5px;">包含本文引用的 ${attCount} 个本地附件</span>
+            <input type="checkbox" id="share-assets-toggle" ${share.includeAssets ? 'checked' : ''} style="accent-color:var(--accent);" />
+          </label>
+        ` : ''}
+      ` : ''}
+      ${inSite ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;background:var(--bg);border:1px solid var(--line);font-size:12px;">
+          <span>本文同时属于站点「${escapeHtml(site.title)}」</span>
+          <button type="button" class="btn" id="share-open-site-btn" style="padding:4px 10px;font-size:12px;">查看站点发布</button>
+        </div>
+      ` : ''}
+    `;
+
+    foot.innerHTML = share.enabled
+      ? `<button type="button" class="btn danger" id="share-revoke-btn" style="margin-right:auto;">撤销链接</button><button type="button" class="btn" id="share-done-btn">完成</button>`
+      : `<button type="button" class="btn" id="share-done-btn">关闭</button>`;
+
+    document.getElementById('share-enable-toggle')?.addEventListener('click', () => {
+      if (!share.enabled) {
+        share.enabled = true;
+        if (!share.token) share.token = generateShareToken();
+        share.dirty = false;
+        share.lastSyncedAt = '刚刚';
+        showToast('已生成单篇分享链接');
+      } else {
+        share.enabled = false;
+        showToast('已关闭单篇分享');
+      }
+      renderShareModal();
+      render();
+    });
+    document.getElementById('share-copy-btn')?.addEventListener('click', () => {
+      navigator.clipboard?.writeText(shareUrl).catch(() => {});
+      showToast('已复制分享链接');
+    });
+    document.getElementById('share-preview-btn')?.addEventListener('click', () => {
+      openPublicPreviewModal({ mode: 'single', vaultId: v.id, noteId: note.id });
+    });
+    document.getElementById('share-sync-btn')?.addEventListener('click', () => {
+      share.dirty = false;
+      share.lastSyncedAt = '刚刚';
+      showToast('已更新分享快照');
+      renderShareModal();
+      render();
+    });
+    document.querySelectorAll('[data-share-exp]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        share.expiresIn = btn.dataset.shareExp;
+        renderShareModal();
+      });
+    });
+    document.getElementById('share-pwd-toggle')?.addEventListener('change', e => {
+      share.passwordEnabled = e.target.checked;
+      if (share.passwordEnabled && !share.password) share.password = '8888';
+      renderShareModal();
+    });
+    document.getElementById('share-pwd-input')?.addEventListener('input', e => {
+      share.password = e.target.value;
+    });
+    document.getElementById('share-assets-toggle')?.addEventListener('change', e => {
+      share.includeAssets = e.target.checked;
+    });
+    document.getElementById('share-revoke-btn')?.addEventListener('click', () => {
+      share.enabled = false;
+      share.token = '';
+      share.dirty = false;
+      showToast('已撤销分享链接，原链接立即失效');
+      renderShareModal();
+      render();
+    });
+    document.getElementById('share-open-site-btn')?.addEventListener('click', () => {
+      openPublishChangesModal(v.id);
+    });
+    document.getElementById('share-done-btn')?.addEventListener('click', closeModals);
+  }
+
+  function openPublishChangesModal(vaultId) {
+    closePopovers();
+    const v = state.vaults.find(item => item.id === vaultId);
+    if (!v) return;
+    const site = ensureVaultPublishSite(v);
+    state.publishChanges = {
+      open: true,
+      vaultId,
+      selectedIds: [...site.publishedIds],
+      includeAssets: true,
+    };
+    renderPublishChangesModal();
+    document.getElementById('publish-changes-modal').classList.add('open');
+  }
+
+  function renderPublishTreeRows(nodes, depth, site, selectedSet) {
+    let html = '';
+    for (const node of sortSidebarNodes(nodes)) {
+      const pad = 8 + depth * 18;
+      if (node.kind === 'dir') {
+        const childIds = collectDirNoteIds(node);
+        const checkedCount = childIds.filter(id => selectedSet.has(id)).length;
+        const allChecked = childIds.length > 0 && checkedCount === childIds.length;
+        const indeterminate = checkedCount > 0 && checkedCount < childIds.length;
+        html += `
+          <label class="pub-check-row" style="padding-left:${pad}px;font-weight:650;">
+            <input type="checkbox" data-pub-dir="${node.id}" ${allChecked ? 'checked' : ''} data-indeterminate="${indeterminate ? '1' : '0'}" />
+            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--muted);fill:none;stroke-width:1.9;flex:0 0 auto;"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span class="pub-check-name">${escapeHtml(node.name)}</span>
+            <span style="font-size:11px;color:var(--muted);">${checkedCount}/${childIds.length}</span>
+          </label>
+          ${renderPublishTreeRows(node.children || [], depth + 1, site, selectedSet)}
+        `;
+      } else {
+        const checked = selectedSet.has(node.id);
+        const wasPublished = site.publishedIds.includes(node.id);
+        const isModified = wasPublished && site.modifiedIds.includes(node.id);
+        let badge = '';
+        if (checked && !wasPublished) badge = '<span class="pub-stat-chip new">新增</span>';
+        else if (checked && isModified) badge = '<span class="pub-stat-chip mod">已修改</span>';
+        else if (checked && wasPublished) badge = '<span class="pub-stat-chip live">已上线</span>';
+        else if (!checked && wasPublished) badge = '<span class="pub-stat-chip off">待下线</span>';
+        html += `
+          <label class="pub-check-row" style="padding-left:${pad}px;">
+            <input type="checkbox" data-pub-note="${node.id}" ${checked ? 'checked' : ''} />
+            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:var(--muted);fill:none;stroke-width:1.9;flex:0 0 auto;"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/></svg>
+            <span class="pub-check-name">${escapeHtml(node.name)}${node.ext === '.txt' ? '.txt' : ''}</span>
+            ${badge}
+          </label>
+        `;
+      }
+    }
+    return html;
+  }
+
+  function renderPublishChangesModal() {
+    const body = document.getElementById('publish-changes-body');
+    const foot = document.getElementById('publish-changes-foot');
+    const titleEl = document.getElementById('publish-changes-title');
+    if (!body || !foot) return;
+
+    const v = state.vaults.find(item => item.id === state.publishChanges.vaultId);
+    if (!v) return;
+    const site = ensureVaultPublishSite(v);
+    if (titleEl) titleEl.textContent = `发布站点变更 · ${site.title}`;
+
+    if (!state.loggedIn) {
+      body.innerHTML = `
+        <div class="cloud-login-box">
+          <strong>登录后发布库站点</strong>
+          <p>默认全库私有，仅你显式勾选的目录和笔记会同步为公开站点快照。</p>
+          <div>
+            <button type="button" class="btn primary" id="pub-login-btn">一键模拟登录</button>
+          </div>
+        </div>
+      `;
+      foot.innerHTML = '<button type="button" class="btn" id="pub-cancel-btn">关闭</button>';
+      document.getElementById('pub-login-btn')?.addEventListener('click', () => {
+        setLoggedInState(true);
+        showToast('已登录账号');
+      });
+      document.getElementById('pub-cancel-btn')?.addEventListener('click', closeModals);
+      return;
+    }
+
+    const selectedSet = new Set(state.publishChanges.selectedIds);
+    const flatNotes = flattenNotesForPublish(v.notes);
+    let newCount = 0;
+    let modCount = 0;
+    let offCount = 0;
+    let assetHits = 0;
+    for (const { note } of flatNotes) {
+      const checked = selectedSet.has(note.id);
+      const wasPub = site.publishedIds.includes(note.id);
+      if (checked && !wasPub) newCount += 1;
+      else if (checked && site.modifiedIds.includes(note.id)) modCount += 1;
+      else if (!checked && wasPub) offCount += 1;
+      if (checked) assetHits += noteAttachmentCount(v, note);
+    }
+
+    body.innerHTML = `
+      <div class="pub-diff-bar">
+        <span>已选 <strong>${selectedSet.size}</strong> / ${flatNotes.length} 篇</span>
+        ${newCount ? `<span class="pub-stat-chip new">+${newCount} 新增</span>` : ''}
+        ${modCount ? `<span class="pub-stat-chip mod">${modCount} 待更新</span>` : ''}
+        ${offCount ? `<span class="pub-stat-chip off">-${offCount} 待下线</span>` : ''}
+        ${!newCount && !modCount && !offCount ? '<span style="color:var(--muted);">线上已同步，无待发布变更</span>' : ''}
+        <button type="button" class="btn" id="pub-select-all-btn" style="margin-left:auto;padding:3px 9px;font-size:11.5px;">${selectedSet.size === flatNotes.length ? '清空选择' : '全选'}</button>
+      </div>
+      <div class="pub-tree-box" id="pub-tree-box">
+        ${flatNotes.length ? renderPublishTreeRows(v.notes, 0, site, selectedSet) : '<p style="padding:16px;font-size:12.5px;color:var(--muted);">当前库还没有笔记</p>'}
+      </div>
+      <label class="pub-switch-row" style="cursor:pointer;">
+        <span style="font-size:12.5px;">自动包含已选笔记引用的附件（当前命中 ${assetHits} 个） · 未发布内链自动降级为纯文本</span>
+        <input type="checkbox" id="pub-include-assets" ${state.publishChanges.includeAssets ? 'checked' : ''} style="accent-color:var(--accent);" />
+      </label>
+    `;
+
+    body.querySelectorAll('input[data-indeterminate="1"]').forEach(el => {
+      el.indeterminate = true;
+    });
+
+    const hasChanges = newCount > 0 || modCount > 0 || offCount > 0;
+    foot.innerHTML = `
+      <button type="button" class="btn" id="pub-cancel-btn">取消</button>
+      <button type="button" class="btn primary" id="pub-commit-btn" ${!hasChanges && selectedSet.size === 0 ? 'disabled' : ''}>
+        ${hasChanges ? '发布所选变更' : '重新同步快照'}
+      </button>
+    `;
+
+    document.getElementById('pub-select-all-btn')?.addEventListener('click', () => {
+      state.publishChanges.selectedIds = selectedSet.size === flatNotes.length
+        ? []
+        : flatNotes.map(item => item.note.id);
+      renderPublishChangesModal();
+    });
+    body.querySelectorAll('input[data-pub-note]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const id = cb.dataset.pubNote;
+        if (cb.checked) selectedSet.add(id);
+        else selectedSet.delete(id);
+        state.publishChanges.selectedIds = [...selectedSet];
+        renderPublishChangesModal();
+      });
+    });
+    body.querySelectorAll('input[data-pub-dir]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const findDir = nodes => {
+          for (const n of nodes || []) {
+            if (n.kind === 'dir' && n.id === cb.dataset.pubDir) return n;
+            if (n.kind === 'dir') {
+              const hit = findDir(n.children);
+              if (hit) return hit;
+            }
+          }
+          return null;
+        };
+        const dir = findDir(v.notes);
+        if (!dir) return;
+        const ids = collectDirNoteIds(dir);
+        for (const id of ids) {
+          if (cb.checked) selectedSet.add(id);
+          else selectedSet.delete(id);
+        }
+        state.publishChanges.selectedIds = [...selectedSet];
+        renderPublishChangesModal();
+      });
+    });
+    document.getElementById('pub-include-assets')?.addEventListener('change', e => {
+      state.publishChanges.includeAssets = e.target.checked;
+    });
+    document.getElementById('pub-cancel-btn')?.addEventListener('click', closeModals);
+    document.getElementById('pub-commit-btn')?.addEventListener('click', () => {
+      site.publishedIds = [...selectedSet];
+      site.modifiedIds = [];
+      site.enabled = site.publishedIds.length > 0;
+      if (site.publishedIds.length > 0 && site.visibility === 'private') {
+        site.visibility = 'unlisted';
+      }
+      site.lastPublishedAt = '刚刚';
+      closeModals();
+      render();
+      showToast(`已发布 ${site.publishedIds.length} 篇笔记至「${site.title}」`);
+    });
+  }
+
+  function openPublicPreviewModal({ mode, vaultId, noteId }) {
+    closePopovers();
+    const v = state.vaults.find(item => item.id === vaultId);
+    if (!v) return;
+    const site = ensureVaultPublishSite(v);
+    const note = noteId ? findNoteById(v.notes, noteId) : findNoteById(v.notes, site.publishedIds[0]);
+    if (!note) {
+      showToast('暂无可预览的已发布内容', true);
+      return;
+    }
+    const needsLock = mode === 'single'
+      ? Boolean(note.share?.passwordEnabled && note.share?.password)
+      : Boolean(site.passwordEnabled && site.password);
+    state.publicPreview = {
+      open: true,
+      mode,
+      vaultId,
+      noteId: note.id,
+      unlocked: !needsLock,
+      passwordError: '',
+    };
+    renderPublicPreviewModal();
+    document.getElementById('public-preview-modal').classList.add('open');
+  }
+
+  function renderPublicPreviewModal() {
+    const bar = document.getElementById('public-preview-bar');
+    const shell = document.getElementById('public-preview-shell');
+    const titleEl = document.getElementById('public-preview-title');
+    if (!bar || !shell) return;
+
+    const v = state.vaults.find(item => item.id === state.publicPreview.vaultId);
+    const site = v ? ensureVaultPublishSite(v) : null;
+    const note = v ? findNoteById(v.notes, state.publicPreview.noteId) : null;
+    if (!v || !site || !note) return;
+
+    const isSite = state.publicPreview.mode === 'site';
+    const expectedPwd = isSite ? site.password : note.share?.password;
+    const needsLock = isSite
+      ? Boolean(site.passwordEnabled && expectedPwd)
+      : Boolean(note.share?.passwordEnabled && expectedPwd);
+    const locked = needsLock && !state.publicPreview.unlocked;
+
+    const urlText = isSite
+      ? `https://notes.v5ai.xin/p/${site.slug}/${encodeURIComponent(note.name)}`
+      : `https://notes.v5ai.xin/s/${note.share?.token || 'preview'}`;
+    if (titleEl) titleEl.textContent = isSite ? `公开站点预览 · ${site.title}` : `公开单篇预览 · ${note.name}`;
+
+    bar.innerHTML = `
+      <div class="pub-url-pill">
+        <span class="pub-url-badge ${locked ? 'locked' : ''}">${locked ? '需密码解锁' : isSite ? (site.visibility === 'public' ? '公开站点' : '不公开站点') : '单篇只读'}</span>
+        <span>${escapeHtml(urlText)}</span>
+      </div>
+      ${locked && expectedPwd ? `<button type="button" class="btn" id="pub-auto-unlock-btn" style="font-size:12px;">快捷填入密码 (${escapeHtml(expectedPwd)})</button>` : ''}
+    `;
+
+    if (locked) {
+      shell.className = 'pub-preview-shell';
+      shell.innerHTML = `
+        <div class="pub-gate-wrap">
+          <div class="pub-gate-card">
+            <h4>${escapeHtml(isSite ? site.title : note.name)}</h4>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);">作者启用了访问密码保护，请输入密码后阅读。</p>
+            <input type="password" id="pub-gate-input" class="text-input" placeholder="输入访问密码" autocomplete="off" />
+            ${state.publicPreview.passwordError ? `<p style="margin:0;font-size:12px;color:var(--danger);">${escapeHtml(state.publicPreview.passwordError)}</p>` : ''}
+            <button type="button" class="btn primary" id="pub-gate-submit">解锁阅读</button>
+          </div>
+        </div>
+      `;
+      const unlockWith = val => {
+        if (val === expectedPwd) {
+          state.publicPreview.unlocked = true;
+          state.publicPreview.passwordError = '';
+          renderPublicPreviewModal();
+        } else {
+          state.publicPreview.passwordError = '密码不正确，请重试';
+          renderPublicPreviewModal();
+        }
+      };
+      document.getElementById('pub-auto-unlock-btn')?.addEventListener('click', () => unlockWith(expectedPwd));
+      document.getElementById('pub-gate-submit')?.addEventListener('click', () => {
+        unlockWith(document.getElementById('pub-gate-input')?.value || '');
+      });
+      document.getElementById('pub-gate-input')?.addEventListener('keydown', e => {
+        if (e.key === 'Enter') unlockWith(e.target.value || '');
+      });
+      return;
+    }
+
+    const outline = extractOutline(note.content);
+    const renderedBody = note.ext === '.txt'
+      ? `<pre class="gs-pv-plain">${escapeHtml(note.content)}</pre>`
+      : `<div class="note-render">${renderMarkdownPreview(note.content)}</div>`;
+
+    let treeHtml = '';
+    if (isSite) {
+      const pubSet = new Set(site.publishedIds);
+      const publishedItems = flattenNotesForPublish(v.notes).filter(({ note: n }) => pubSet.has(n.id));
+      let lastGroup = null;
+      const rows = publishedItems.map(({ note: n, parentPath }) => {
+        const groupRow = parentPath && parentPath !== lastGroup
+          ? `<div class="pub-tree-group">${escapeHtml(parentPath)}</div>`
+          : '';
+        if (parentPath) lastGroup = parentPath;
+        return `${groupRow}<button type="button" class="pub-tree-item ${n.id === note.id ? 'active' : ''}" data-pub-view-note="${n.id}">${escapeHtml(n.name)}</button>`;
+      }).join('');
+      treeHtml = `
+        <aside class="pub-preview-tree" aria-label="已发布目录">
+          <div class="pub-site-brand">${escapeHtml(site.title)}</div>
+          ${rows || '<p style="font-size:12px;color:var(--muted);padding:8px;">暂无已发布页面</p>'}
+        </aside>
+      `;
+    }
+
+    shell.className = `pub-preview-shell ${isSite ? 'with-tree' : 'single-mode'}`;
+    shell.innerHTML = `
+      ${treeHtml}
+      <article class="pub-preview-article">
+        <div class="pub-preview-article-inner">
+          <div class="pub-article-meta">
+            <span>快照发布于 ${escapeHtml(isSite ? (site.lastPublishedAt || '刚刚') : (note.share?.lastSyncedAt || '刚刚'))}</span>
+            <span>·</span>
+            <span>仅展示已发布内容，未发布笔记对访客不可见</span>
+          </div>
+          ${renderedBody}
+        </div>
+      </article>
+      <aside class="pub-preview-outline" aria-label="文档大纲">
+        <p class="outline-title">大纲</p>
+        ${outline.length
+          ? outline.map(o => `<div class="outline-item h${o.level}">${escapeHtml(o.text)}</div>`).join('')
+          : '<p style="color:var(--muted);font-size:12px;">暂无标题</p>'}
+      </aside>
+    `;
+
+    shell.querySelectorAll('[data-pub-view-note]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.publicPreview.noteId = btn.dataset.pubViewNote;
+        renderPublicPreviewModal();
+      });
+    });
   }
 
   function defaultTargetPathForCloud(cv) {
@@ -7063,6 +8243,32 @@
     showToast(state.loggedIn ? '已切换为：已登录（新机器可同步云端库）' : '已切换为：未登录');
   });
 
+  document.getElementById('btn-cfg-share').addEventListener('click', e => {
+    state.sysConfig.shareEnabled = !state.sysConfig.shareEnabled;
+    e.currentTarget.classList.toggle('on', state.sysConfig.shareEnabled);
+    document.getElementById('cfg-share-label').textContent = state.sysConfig.shareEnabled ? '单篇分享开' : '单篇分享关';
+    if (!state.sysConfig.shareEnabled && state.shareModal.open) closeModals();
+    showToast(
+      state.sysConfig.shareEnabled
+        ? 'sys_config: vault.share.enable = true（已开启单篇分享）'
+        : 'sys_config: vault.share.enable = false（已隐藏单篇分享入口）',
+    );
+    render();
+  });
+
+  document.getElementById('btn-cfg-site').addEventListener('click', e => {
+    state.sysConfig.sitePublishEnabled = !state.sysConfig.sitePublishEnabled;
+    e.currentTarget.classList.toggle('on', state.sysConfig.sitePublishEnabled);
+    document.getElementById('cfg-site-label').textContent = state.sysConfig.sitePublishEnabled ? '站点发布开' : '站点发布关';
+    if (!state.sysConfig.sitePublishEnabled && state.publishChanges.open) closeModals();
+    showToast(
+      state.sysConfig.sitePublishEnabled
+        ? 'sys_config: vault.publish.site.enable = true（已开启站点发布）'
+        : 'sys_config: vault.publish.site.enable = false（已隐藏设置页站点发布区块）',
+    );
+    render();
+  });
+
   document.getElementById('btn-dirty').addEventListener('click', () => {
     if (!activeVault() || state.view !== 'workspace') {
       showToast('请先进入一个库的工作区', true);
@@ -7308,6 +8514,18 @@
   document.getElementById('cloud-bind-modal').addEventListener('click', e => {
     if (e.target.id === 'cloud-bind-modal') closeModals();
   });
+  document.getElementById('share-modal-close').addEventListener('click', closeModals);
+  document.getElementById('share-modal').addEventListener('click', e => {
+    if (e.target.id === 'share-modal') closeModals();
+  });
+  document.getElementById('publish-changes-close').addEventListener('click', closeModals);
+  document.getElementById('publish-changes-modal').addEventListener('click', e => {
+    if (e.target.id === 'publish-changes-modal') closeModals();
+  });
+  document.getElementById('public-preview-close').addEventListener('click', closeModals);
+  document.getElementById('public-preview-modal').addEventListener('click', e => {
+    if (e.target.id === 'public-preview-modal') closeModals();
+  });
 
   // Sidebar View & Create menu actions
   document.querySelectorAll('#sidebar-view-menu [data-note-group]').forEach(btn => {
@@ -7388,7 +8606,10 @@
         document.getElementById('vault-modal').classList.contains('open') ||
         document.getElementById('cmd-modal').classList.contains('open') ||
         document.getElementById('cloud-pull-modal')?.classList.contains('open') ||
-        document.getElementById('cloud-bind-modal')?.classList.contains('open')
+        document.getElementById('cloud-bind-modal')?.classList.contains('open') ||
+        document.getElementById('share-modal')?.classList.contains('open') ||
+        document.getElementById('publish-changes-modal')?.classList.contains('open') ||
+        document.getElementById('public-preview-modal')?.classList.contains('open')
       ) {
         e.preventDefault();
         closeModals();

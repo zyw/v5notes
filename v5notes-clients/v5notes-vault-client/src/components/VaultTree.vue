@@ -13,6 +13,8 @@ withDefaults(
     showHint?: boolean
     /** Document kinds with a live editor; the dir menu lists one create entry per kind. */
     kinds?: DocKindSpec[]
+    sharedPaths?: ReadonlySet<string>
+    publishedPaths?: ReadonlySet<string>
   }>(),
   { showHint: false, kinds: () => [] },
 )
@@ -137,6 +139,19 @@ onBeforeUnmount(() => {
           <span v-if="showHint && node.kind === 'note' && hintFor(node.path)" class="tree-hint">
             {{ hintFor(node.path) }}
           </span>
+          <span
+            v-if="node.kind === 'note' && (sharedPaths?.has(node.path) || publishedPaths?.has(node.path))"
+            class="tree-pub-dot"
+            :class="{ site: !sharedPaths?.has(node.path) && publishedPaths?.has(node.path) }"
+            :title="
+              sharedPaths?.has(node.path) && publishedPaths?.has(node.path)
+                ? '单篇已分享 · 已发布到站点'
+                : sharedPaths?.has(node.path)
+                  ? '单篇已分享'
+                  : '已发布到站点'
+            "
+            aria-hidden="true"
+          />
         </button>
 
         <button
@@ -254,6 +269,8 @@ onBeforeUnmount(() => {
         :depth="(depth ?? 0) + 1"
         :show-hint="showHint"
         :kinds="kinds"
+        :shared-paths="sharedPaths"
+        :published-paths="publishedPaths"
         @open="emit('open', $event)"
         @add-note="emit('addNote', $event)"
         @add-dir="emit('addDir', $event)"

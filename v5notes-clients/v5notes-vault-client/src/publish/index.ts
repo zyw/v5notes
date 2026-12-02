@@ -13,3 +13,32 @@ export {
   type OfficialPublishDraft,
   type OfficialPublishVisibility,
 } from './officialPublish'
+
+export {
+  createPublishApi,
+  PublishApiError,
+  type PublishFeatures,
+  type PublishAssetUploadPayload,
+  type VaultShareItem,
+  type VaultShareUpsertPayload,
+  type VaultSharePatchPayload,
+  type VaultPublishPageMeta,
+  type VaultPublishSiteItem,
+  type VaultPublishSiteUpsertPayload,
+  type VaultSitePublishPagePayload,
+  type VaultSitePublishBatchPayload,
+  type VaultSitePublishResult,
+  type ShareExpiresIn,
+  type PasswordAction,
+  type SiteVisibility,
+} from './api'
+
+export {
+  scanMarkdownDependencies,
+  resolveVaultRelativePath,
+  guessMimeType,
+  bytesToBase64,
+  type ScanDependenciesResult,
+} from './dependencyScanner'
+
+export { computeLocalVaultKey, usePublish, type PublishHandle } from './usePublish'

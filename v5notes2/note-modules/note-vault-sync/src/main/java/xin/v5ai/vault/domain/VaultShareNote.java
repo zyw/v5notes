@@ -1,0 +1,54 @@
+package xin.v5ai.vault.domain;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import lombok.Data;
+
+import java.io.Serial;
+import java.io.Serializable;
+import java.util.Date;
+
+@Data
+@TableName("vault_share_note")
+public class VaultShareNote implements Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
+    private Long id;
+
+    private Long userId;
+
+    private Long vaultId;
+
+    private String localVaultKey;
+
+    private String sourcePath;
+
+    private String title;
+
+    private String shareToken;
+
+    private String contentHash;
+
+    private String content;
+
+    private Long sizeBytes;
+
+    private String passwordHash;
+
+    private Date expiresAt;
+
+    /** 1 = active, 0 = revoked. */
+    private String status;
+
+    private Long viewCount;
+
+    private Date lastSyncedAt;
+
+    private Date createTime;
+
+    private Date updateTime;
+}

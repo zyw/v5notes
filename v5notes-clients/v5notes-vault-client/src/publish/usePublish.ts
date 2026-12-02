@@ -1,0 +1,227 @@
+import { computed, ref } from 'vue'
+import type { useAccount } from '../account/useAccount'
+import {
+  createPublishApi,
+  PublishApiError,
+  type PublishFeatures,
+  type VaultPublishSiteItem,
+  type VaultPublishSiteUpsertPayload,
+  type VaultShareItem,
+  type VaultSharePatchPayload,
+  type VaultShareUpsertPayload,
+  type VaultSitePublishBatchPayload,
+  type VaultSitePublishResult,
+} from './api'
+
+type AccountHandle = ReturnType<typeof useAccount>
+
+export function computeLocalVaultKey(rootPath: string | null | undefined): string {
+  const normalized = (rootPath || '').trim().replace(/\\/g, '/').replace(/\/+$/, '')
+  if (!normalized) return ''
+  // Deterministic 64-bit FNV-1a hex key so local vaults work without cloud binding
+  let h1 = 0x811c9dc5
+  let h2 = 0x811c9dc5
+  for (let i = 0; i < normalized.length; i += 1) {
+    const c = normalized.charCodeAt(i)
+    h1 ^= c
+    h1 = Math.imul(h1, 0x01000193)
+    h2 ^= (c + i) & 0xff
+    h2 = Math.imul(h2, 0x01000193)
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, '0')
+  const part2 = (h2 >>> 0).toString(16).padStart(8, '0')
+  return `lv-${part1}${part2}`
+}
+
+export function usePublish(account: AccountHandle) {
+  const features = ref<PublishFeatures>({
+    shareEnabled: false,
+    sitePublishEnabled: false,
+  })
+  const featuresProbed = ref(false)
+  const loading = ref(false)
+  const sharesByPath = ref<Record<string, VaultShareItem>>({})
+  const site = ref<VaultPublishSiteItem | null>(null)
+  const activeVaultKey = ref('')
+
+  const clientId = import.meta.env.VITE_CLIENT_ID || '428a8310cd442757ae699df5d894f051'
+
+  const api = createPublishApi(
+    () => ({
+      server: account.server.value,
+      clientId,
+      token: account.token.value,
+    }),
+    () => {
+      // Session expiry is handled by account layer on next authenticated action
+    },
+  )
+
+  const sharedPaths = computed(() => new Set(Object.keys(sharesByPath.value)))
+  const publishedPaths = computed(() => new Set((site.value?.pages || []).map(p => p.relPath)))
+
+  function resolvePublicUrl(relativePath: string): string {
+    const base = account.server.value.replace(/\/+$/, '')
+    const cleanRel = relativePath.startsWith('/') ? relativePath : `/${relativePath}`
+    return base ? `${base}${cleanRel}` : cleanRel
+  }
+
+  async function probeFeatures(): Promise<PublishFeatures> {
+    if (!account.loggedIn.value || !account.server.value.trim()) {
+      features.value = { shareEnabled: false, sitePublishEnabled: false }
+      featuresProbed.value = false
+      return features.value
+    }
+    try {
+      const next = await api.getFeatures()
+      features.value = {
+        shareEnabled: Boolean(next?.shareEnabled),
+        sitePublishEnabled: Boolean(next?.sitePublishEnabled),
+      }
+      featuresProbed.value = true
+    } catch {
+      features.value = { shareEnabled: false, sitePublishEnabled: false }
+      featuresProbed.value = false
+    }
+    return features.value
+  }
+
+  async function refreshVaultState(rootPath: string | null | undefined): Promise<void> {
+    const vaultKey = computeLocalVaultKey(rootPath)
+    activeVaultKey.value = vaultKey
+    if (!vaultKey || !account.loggedIn.value) {
+      sharesByPath.value = {}
+      site.value = null
+      return
+    }
+    loading.value = true
+    try {
+      const [shareRes, siteRes] = await Promise.allSettled([
+        features.value.shareEnabled ? api.listShares(vaultKey) : Promise.resolve([] as VaultShareItem[]),
+        features.value.sitePublishEnabled ? api.getSiteByVault(vaultKey) : Promise.resolve(null),
+      ])
+      if (activeVaultKey.value !== vaultKey) return
+      if (shareRes.status === 'fulfilled') {
+        const nextMap: Record<string, VaultShareItem> = {}
+        for (const item of shareRes.value) {
+          nextMap[item.sourcePath] = item
+        }
+        sharesByPath.value = nextMap
+      }
+      if (siteRes.status === 'fulfilled') {
+        site.value = siteRes.value
+      }
+    } finally {
+      if (activeVaultKey.value === vaultKey) {
+        loading.value = false
+      }
+    }
+  }
+
+  function clearVaultState(): void {
+    activeVaultKey.value = ''
+    sharesByPath.value = {}
+    site.value = null
+  }
+
+  function handleDisabledError(error: unknown): void {
+    if (error instanceof PublishApiError && error.httpStatus === 403) {
+      if (error.businessCode === 'vault.share.disabled') {
+        features.value = { ...features.value, shareEnabled: false }
+      } else if (error.businessCode === 'vault.publish.site-disabled') {
+        features.value = { ...features.value, sitePublishEnabled: false }
+      }
+    }
+  }
+
+  async function upsertShare(payload: Omit<VaultShareUpsertPayload, 'localVaultKey'>, rootPath: string): Promise<VaultShareItem> {
+    const localVaultKey = computeLocalVaultKey(rootPath)
+    try {
+      const item = await api.upsertShare({ ...payload, localVaultKey })
+      sharesByPath.value = { ...sharesByPath.value, [item.sourcePath]: item }
+      return item
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  async function patchShare(shareId: string, sourcePath: string, payload: VaultSharePatchPayload): Promise<VaultShareItem> {
+    try {
+      const item = await api.patchShare(shareId, payload)
+      sharesByPath.value = { ...sharesByPath.value, [sourcePath]: item }
+      return item
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  async function revokeShare(shareId: string, sourcePath: string): Promise<void> {
+    await api.revokeShare(shareId)
+    const next = { ...sharesByPath.value }
+    delete next[sourcePath]
+    sharesByPath.value = next
+  }
+
+  async function upsertSite(payload: Omit<VaultPublishSiteUpsertPayload, 'localVaultKey'>, rootPath: string): Promise<VaultPublishSiteItem> {
+    const localVaultKey = computeLocalVaultKey(rootPath)
+    try {
+      const saved = await api.upsertSite({ ...payload, localVaultKey })
+      site.value = saved
+      return saved
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  async function publishSiteBatch(siteId: string, payload: VaultSitePublishBatchPayload): Promise<VaultSitePublishResult> {
+    try {
+      const result = await api.publishSiteBatch(siteId, payload)
+      if (site.value && site.value.siteId === siteId) {
+        site.value = {
+          ...site.value,
+          publishedCount: result.publishedCount,
+          totalBytes: result.totalBytes,
+          publicUrl: result.publicUrl,
+          lastPublishAt: result.lastPublishAt,
+          pages: result.pages,
+        }
+      }
+      return result
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  async function deleteSite(siteId: string): Promise<void> {
+    await api.deleteSite(siteId)
+    if (site.value?.siteId === siteId) {
+      site.value = null
+    }
+  }
+
+  return {
+    features,
+    featuresProbed,
+    loading,
+    sharesByPath,
+    site,
+    sharedPaths,
+    publishedPaths,
+    resolvePublicUrl,
+    probeFeatures,
+    refreshVaultState,
+    clearVaultState,
+    upsertShare,
+    patchShare,
+    revokeShare,
+    upsertSite,
+    publishSiteBatch,
+    deleteSite,
+  }
+}
+
+export type PublishHandle = ReturnType<typeof usePublish>

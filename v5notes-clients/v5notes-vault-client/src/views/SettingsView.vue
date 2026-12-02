@@ -65,6 +65,11 @@ import {
 } from './settingsRuntime'
 import { hydrateVaultRegistry, listVaultRegistry, removeRecentVault, unregisterVault } from '../vault/recent'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import PublishChangesDialog from '../components/PublishChangesDialog.vue'
+import { openExternalUrl } from '../account/openExternal'
+import { vaultFs } from '../vault/vaultFs'
+import type { VaultTreeNode } from '../vault/types'
+import { liveDocKinds } from '../extension/runtime'
 import { vaultWorkspace } from '../vault/workspace'
 import { fetchCatalogList, type CatalogItem } from '../catalog'
 import {
@@ -78,12 +83,14 @@ import {
   saveOfficialPublishDraft,
   type OfficialPublishDraft,
   type OfficialPublishVisibility,
+  type PublishHandle,
 } from '../publish'
 
 const props = defineProps<{
   account: AccountState
   vault?: OpenedVault | null
   sync?: SyncCoordinatorHandles
+  publish?: PublishHandle
   currentVersion?: string
   updateChecking?: boolean
   offeredVersion?: string | null
@@ -135,6 +142,29 @@ const migrationOpen = ref(false)
 const publishDraft = ref<OfficialPublishDraft>(loadOfficialPublishDraft(props.vault?.rootPath))
 const publishSaved = ref(false)
 const publishError = ref('')
+const publishBusy = ref(false)
+const publishStatusMsg = ref('')
+const publishSlug = ref('')
+const publishPwdEnabled = ref(false)
+const publishPwdInput = ref('')
+const publishChangesOpen = ref(false)
+const publishTree = ref<VaultTreeNode[]>([])
+
+function deriveDefaultSlug(rootPath: string | null | undefined, name: string | null | undefined): string {
+  const seg = (rootPath || name || 'my-vault')
+    .split(/[/\\]/)
+    .filter(Boolean)
+    .pop() || 'my-vault'
+  const clean = seg.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '')
+  return clean.length >= 3 ? clean.slice(0, 64) : 'my-vault'
+}
+
+const sitePublishEnabled = computed(() => Boolean(props.publish?.features.value.sitePublishEnabled))
+const activePublishSite = computed(() => props.publish?.site.value || null)
+const sitePublicFullUrl = computed(() => {
+  if (!activePublishSite.value || !props.publish) return ''
+  return props.publish.resolvePublicUrl(activePublishSite.value.publicUrl)
+})
 
 
 /** 版本号来自壳；浏览器预览没有壳，退回打包时的版本。 */
@@ -908,18 +938,98 @@ function toggleMigrationGuide() {
 function setPublishVisibility(visibility: OfficialPublishVisibility) {
   publishDraft.value = { ...publishDraft.value, visibility }
   publishSaved.value = false
+  publishStatusMsg.value = ''
 }
 
 function onPublishTitleInput() {
   publishSaved.value = false
+  publishStatusMsg.value = ''
 }
 
-function savePublishDraft() {
+function syncPublishFieldsFromSite() {
+  const site = props.publish?.site.value
+  if (site) {
+    publishDraft.value = {
+      ...publishDraft.value,
+      siteTitle: site.title,
+      visibility: site.visibility,
+    }
+    publishSlug.value = site.slug
+    publishPwdEnabled.value = site.hasPassword
+    publishPwdInput.value = ''
+  } else {
+    publishDraft.value = loadOfficialPublishDraft(props.vault?.rootPath)
+    publishSlug.value = deriveDefaultSlug(props.vault?.rootPath, props.vault?.name)
+    publishPwdEnabled.value = false
+    publishPwdInput.value = ''
+  }
+}
+
+async function savePublishDraft() {
   publishError.value = ''
+  publishStatusMsg.value = ''
   try {
     assertOfficialPublishChannel(publishDraft.value.channel)
     publishDraft.value = saveOfficialPublishDraft(props.vault?.rootPath, publishDraft.value)
+    if (!props.publish || !props.vault?.rootPath || !props.account.loggedIn.value || !sitePublishEnabled.value) {
+      publishSaved.value = true
+      return
+    }
+    const title = publishDraft.value.siteTitle.trim() || props.vault.name || '公开站点'
+    const slug = publishSlug.value.trim().toLowerCase()
+    if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)) {
+      publishError.value = '站点路径需为 3~64 位小写字母、数字或连字符'
+      return
+    }
+    if (publishPwdEnabled.value && !activePublishSite.value?.hasPassword && !publishPwdInput.value.trim()) {
+      publishError.value = '已勾选全站访问密码，请填写密码'
+      return
+    }
+    publishBusy.value = true
+    const passwordAction = publishPwdEnabled.value
+      ? (publishPwdInput.value.trim() ? 'set' : 'keep')
+      : (activePublishSite.value?.hasPassword ? 'clear' : 'keep')
+    await props.publish.upsertSite(
+      {
+        vaultId: props.sync?.syncStatus.value?.cloudVaultId || null,
+        slug,
+        title,
+        visibility: publishDraft.value.visibility,
+        passwordAction,
+        password: publishPwdInput.value.trim() || undefined,
+      },
+      props.vault.rootPath,
+    )
+    publishPwdInput.value = ''
     publishSaved.value = true
+    publishStatusMsg.value = '已保存站点设置'
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    publishBusy.value = false
+  }
+}
+
+async function openPublishChanges() {
+  publishError.value = ''
+  publishStatusMsg.value = ''
+  if (!props.vault?.rootPath || !props.publish) return
+  if (!props.account.loggedIn.value) {
+    publishError.value = '请先登录 V5Notes 账号'
+    return
+  }
+  if (!activePublishSite.value) {
+    await savePublishDraft()
+    if (!activePublishSite.value) return
+  }
+  publishTree.value = await vaultFs.listTree(props.vault.rootPath, liveDocKinds())
+  publishChangesOpen.value = true
+}
+
+async function openPublishedSiteUrl() {
+  if (!sitePublicFullUrl.value) return
+  try {
+    await openExternalUrl(sitePublicFullUrl.value)
   } catch (error) {
     publishError.value = error instanceof Error ? error.message : String(error)
   }
@@ -943,6 +1053,10 @@ async function ensureExtensionRuntime(): Promise<void> {
 onMounted(async () => {
   // 第三方登录开关存在服务端，后台改完后不重启也要生效；失败时按关闭处理。
   void props.account.probeAuthFeatures()
+  void props.publish?.probeFeatures().then(() => {
+    if (props.vault?.rootPath) return props.publish?.refreshVaultState(props.vault.rootPath)
+  })
+  syncPublishFieldsFromSite()
   void loadAutostart()
   if (isTauri()) {
     unlistenAutostart = await listen<boolean>('autostart-changed', (event) => {
@@ -976,10 +1090,20 @@ watch(
     // local fallback did not know about.
     colorError.value = ''
     await loadVaultColor(path)
-    // Drafts belong to a vault: opening another one shows its own site title.
-    publishDraft.value = loadOfficialPublishDraft(path)
+    if (path && props.publish) {
+      await props.publish.refreshVaultState(path)
+    }
+    syncPublishFieldsFromSite()
     publishSaved.value = false
     publishError.value = ''
+    publishStatusMsg.value = ''
+  },
+)
+
+watch(
+  () => props.publish?.site.value,
+  () => {
+    syncPublishFieldsFromSite()
   },
 )
 
@@ -1464,30 +1588,78 @@ watch(publishDraft, () => {
             </div>
           </section>
 
-          <section id="v-publish" class="panel" aria-labelledby="v-publish-title">
+          <section v-if="sitePublishEnabled" id="v-publish" class="panel" aria-labelledby="v-publish-title">
             <div class="p-head">
               <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 9.4V3.2M5.8 5.4 8 3.2l2.2 2.2M3 11.4h10"/></svg></span>
               <h3 id="v-publish-title">官方发布 / 分享</h3>
+              <span class="state">
+                {{
+                  activePublishSite
+                    ? `已发布 ${activePublishSite.publishedCount} 篇`
+                    : '默认全私有 · 按需勾选上线'
+                }}
+              </span>
             </div>
             <div class="p-body">
-              <label class="book-field">
-                <span>站点标题</span>
-                <input v-model="publishDraft.siteTitle" type="text" maxlength="100" placeholder="例如：公开读书笔记" autocomplete="off" @input="onPublishTitleInput">
-              </label>
-              <div class="book-field-label">可见性</div>
-              <div class="book-seg book-seg--three" role="group" aria-label="可见性">
-                <button v-for="opt in publishOptions" :key="opt.id" type="button" :aria-pressed="publishDraft.visibility === opt.id" :class="{ on: publishDraft.visibility === opt.id }" @click="setPublishVisibility(opt.id)">{{ opt.label }}</button>
+              <div v-if="!account.loggedIn.value" class="book-note">
+                <p>请先登录 V5Notes 账号以启用站点发布。</p>
               </div>
-              <div class="book-inline">
-                <button class="book-primary" type="button" :class="{ saved: publishSaved }" @click="savePublishDraft">
-                  <span class="book-primary-ico" aria-hidden="true">
-                    <svg v-if="publishSaved" viewBox="0 0 16 16"><path d="m3.6 8.4 3 3 5.8-6.4"/></svg>
-                    <svg v-else viewBox="0 0 16 16"><path d="M3.6 2.6h7.2l1.6 1.6v9.2H3.6z"/><path d="M5.6 2.6v3.4h4.6V2.6M5.6 10.2h4.8"/></svg>
-                  </span>
-                  {{ publishSaved ? '已保存' : '保存设置' }}
-                </button>
-              </div>
-              <p v-if="publishError" class="book-small book-danger-text" role="alert">{{ publishError }}</p>
+              <template v-else>
+                <div class="pub-grid-two">
+                  <label class="book-field">
+                    <span>站点标题</span>
+                    <input v-model="publishDraft.siteTitle" type="text" maxlength="100" placeholder="例如：公开读书笔记" autocomplete="off" @input="onPublishTitleInput">
+                  </label>
+                  <label class="book-field">
+                    <span>站点路径</span>
+                    <div class="pub-slug-wrap">
+                      <span class="pub-slug-prefix">/p/</span>
+                      <input v-model="publishSlug" type="text" maxlength="64" placeholder="my-vault" autocomplete="off">
+                    </div>
+                  </label>
+                </div>
+                <div class="book-field-label">可见性</div>
+                <div class="book-seg book-seg--three" role="group" aria-label="可见性">
+                  <button v-for="opt in publishOptions" :key="opt.id" type="button" :aria-pressed="publishDraft.visibility === opt.id" :class="{ on: publishDraft.visibility === opt.id }" @click="setPublishVisibility(opt.id)">{{ opt.label }}</button>
+                </div>
+                <div class="pub-pwd-inline" style="margin-top:8px;">
+                  <label class="pub-check-inline">
+                    <input v-model="publishPwdEnabled" type="checkbox" :disabled="publishBusy">
+                    <span>全站访问密码</span>
+                  </label>
+                  <input
+                    v-if="publishPwdEnabled"
+                    v-model="publishPwdInput"
+                    type="password"
+                    autocomplete="new-password"
+                    :placeholder="activePublishSite?.hasPassword ? '留空保持原密码' : '设置全站密码'"
+                    :disabled="publishBusy"
+                  >
+                </div>
+                <div class="book-inline" style="gap:8px;flex-wrap:wrap;">
+                  <button class="book-primary" type="button" :class="{ saved: publishSaved }" :disabled="publishBusy" @click="savePublishDraft">
+                    <span class="book-primary-ico" aria-hidden="true">
+                      <svg v-if="publishSaved" viewBox="0 0 16 16"><path d="m3.6 8.4 3 3 5.8-6.4"/></svg>
+                      <svg v-else viewBox="0 0 16 16"><path d="M3.6 2.6h7.2l1.6 1.6v9.2H3.6z"/><path d="M5.6 2.6v3.4h4.6V2.6M5.6 10.2h4.8"/></svg>
+                    </span>
+                    {{ publishSaved ? '已保存' : '保存设置' }}
+                  </button>
+                  <button type="button" class="book-row-btn" :disabled="publishBusy" @click="openPublishChanges">
+                    选择发布内容…
+                  </button>
+                  <button
+                    v-if="activePublishSite && activePublishSite.publishedCount > 0 && activePublishSite.visibility !== 'private'"
+                    type="button"
+                    class="book-row-btn"
+                    :disabled="publishBusy"
+                    @click="openPublishedSiteUrl"
+                  >
+                    访问站点
+                  </button>
+                </div>
+                <p v-if="publishStatusMsg" class="book-small" role="status">{{ publishStatusMsg }}</p>
+                <p v-if="publishError" class="book-small book-danger-text" role="alert">{{ publishError }}</p>
+              </template>
             </div>
           </section>
 
@@ -1553,6 +1725,16 @@ watch(publishDraft, () => {
       :busy="deleteBusy"
       @cancel="deleteOpen = false"
       @confirm="confirmDeleteVault"
+    />
+    <PublishChangesDialog
+      v-if="props.publish && vault"
+      :open="publishChangesOpen"
+      :root-path="vault.rootPath"
+      :site="activePublishSite"
+      :tree="publishTree"
+      :publish="props.publish"
+      @close="publishChangesOpen = false"
+      @published="publishStatusMsg = $event"
     />
   </section>
 </template>

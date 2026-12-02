@@ -1,0 +1,97 @@
+package xin.v5ai.vault.controller;
+
+import cn.dev33.satoken.annotation.SaCheckLogin;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import xin.v5ai.common.core.constant.HttpStatus;
+import xin.v5ai.common.core.domain.R;
+import xin.v5ai.common.satoken.utils.LoginHelper;
+import xin.v5ai.common.web.core.BaseController;
+import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.domain.bo.VaultPublishSiteUpsertBo;
+import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
+import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
+import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
+import xin.v5ai.vault.domain.vo.VaultPublishFeaturesVo;
+import xin.v5ai.vault.domain.vo.VaultPublishSiteVo;
+import xin.v5ai.vault.domain.vo.VaultShareVo;
+import xin.v5ai.vault.domain.vo.VaultSitePublishResultVo;
+import xin.v5ai.vault.exception.VaultBusinessException;
+import xin.v5ai.vault.service.IVaultPublishService;
+
+import java.util.List;
+
+@SaCheckLogin
+@RequiredArgsConstructor
+@RestController
+@RequestMapping("/vault/v1")
+public class VaultPublishController extends BaseController {
+
+    private final IVaultPublishService publishService;
+
+    @GetMapping("/publish/features")
+    public R<VaultPublishFeaturesVo> features() {
+        return R.ok(publishService.getFeatures());
+    }
+
+    @GetMapping("/shares")
+    public R<List<VaultShareVo>> listShares(@RequestParam("localVaultKey") String localVaultKey) {
+        return R.ok(publishService.listShares(LoginHelper.getUserId(), localVaultKey));
+    }
+
+    @PostMapping("/shares")
+    public R<VaultShareVo> upsertShare(@Valid @RequestBody VaultShareUpsertBo bo) {
+        return R.ok(publishService.upsertShare(LoginHelper.getUserId(), bo));
+    }
+
+    @PatchMapping("/shares/{shareId}")
+    public R<VaultShareVo> patchShare(@PathVariable String shareId, @Valid @RequestBody VaultSharePatchBo bo) {
+        return R.ok(publishService.patchShare(LoginHelper.getUserId(), parseId(shareId, "shareId"), bo));
+    }
+
+    @DeleteMapping("/shares/{shareId}")
+    public R<Void> revokeShare(@PathVariable String shareId) {
+        publishService.revokeShare(LoginHelper.getUserId(), parseId(shareId, "shareId"));
+        return R.ok();
+    }
+
+    @GetMapping("/sites/by-vault")
+    public R<VaultPublishSiteVo> getSiteByVault(@RequestParam("localVaultKey") String localVaultKey) {
+        return R.ok(publishService.getSiteByVault(LoginHelper.getUserId(), localVaultKey));
+    }
+
+    @PutMapping("/sites")
+    public R<VaultPublishSiteVo> upsertSite(@Valid @RequestBody VaultPublishSiteUpsertBo bo) {
+        return R.ok(publishService.upsertSite(LoginHelper.getUserId(), bo));
+    }
+
+    @PostMapping("/sites/{siteId}/publish")
+    public R<VaultSitePublishResultVo> publishSiteBatch(@PathVariable String siteId,
+                                                        @Valid @RequestBody VaultSitePublishBatchBo bo) {
+        return R.ok(publishService.publishSiteBatch(LoginHelper.getUserId(), parseId(siteId, "siteId"), bo));
+    }
+
+    @DeleteMapping("/sites/{siteId}")
+    public R<Void> deleteSite(@PathVariable String siteId) {
+        publishService.deleteSite(LoginHelper.getUserId(), parseId(siteId, "siteId"));
+        return R.ok();
+    }
+
+    private static Long parseId(String raw, String field) {
+        try {
+            return Long.parseLong(raw);
+        } catch (NumberFormatException ex) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, field + " 无效");
+        }
+    }
+}

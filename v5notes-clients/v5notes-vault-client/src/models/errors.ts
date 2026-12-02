@@ -24,6 +24,13 @@ export const VaultErrorCode = {
   ASSET_NOT_FOUND: 'vault.asset.not.found',
   /** Attachment storage backend is not configured; retryable later. */
   ASSET_STORAGE_UNAVAILABLE: 'vault.asset.storage-unavailable',
+  SHARE_DISABLED: 'vault.share.disabled',
+  SITE_PUBLISH_DISABLED: 'vault.publish.site-disabled',
+  SLUG_INVALID: 'vault.publish.slug-invalid',
+  SLUG_CONFLICT: 'vault.publish.slug-conflict',
+  SHARE_EXPIRED: 'vault.share.expired',
+  UNLOCK_REQUIRED: 'vault.publish.unlock-required',
+  UNLOCK_FAILED: 'vault.publish.unlock-failed',
 } as const
 
 export type VaultErrorCode = (typeof VaultErrorCode)[keyof typeof VaultErrorCode]
@@ -44,4 +51,11 @@ export const VaultErrorHttpStatus: Record<VaultErrorCode, number> = {
   [VaultErrorCode.ASSET_REQUIRED]: 400,
   [VaultErrorCode.ASSET_NOT_FOUND]: 404,
   [VaultErrorCode.ASSET_STORAGE_UNAVAILABLE]: 503,
+  [VaultErrorCode.SHARE_DISABLED]: 403,
+  [VaultErrorCode.SITE_PUBLISH_DISABLED]: 403,
+  [VaultErrorCode.SLUG_INVALID]: 400,
+  [VaultErrorCode.SLUG_CONFLICT]: 409,
+  [VaultErrorCode.SHARE_EXPIRED]: 410,
+  [VaultErrorCode.UNLOCK_REQUIRED]: 401,
+  [VaultErrorCode.UNLOCK_FAILED]: 403,
 }

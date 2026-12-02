@@ -125,6 +125,7 @@ security:
     - /error
     - /*/api-docs
     - /*/api-docs/**
+    - /public/v1/**
 
 # MyBatisPlus配置
 # https://baomidou.com/config/

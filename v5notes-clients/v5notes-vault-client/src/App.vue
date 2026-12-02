@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
+import { usePublish } from './publish'
 import { findUnsyncedCloudVaults, listCloudVaults, useSyncCoordinator, type VaultSpaceSummary } from './sync'
 import WelcomeView from './views/WelcomeView.vue'
 import VaultHubView from './views/VaultHubView.vue'
@@ -120,6 +121,7 @@ const workspaceRef = ref<{
 
 const account = useAccount()
 const sync = useSyncCoordinator(account)
+const publish = usePublish(account)
 
 const unsyncedCloudCount = computed(
   () => findUnsyncedCloudVaults(cloudVaults.value, localCloudMap.value).length,
@@ -142,12 +144,16 @@ async function refreshCloudVaults(): Promise<void> {
 }
 
 watch(
-  () => account.loggedIn.value,
-  loggedIn => {
+  () => [account.loggedIn.value, account.server.value, vault.value?.rootPath] as const,
+  async ([loggedIn, _server, rootPath]) => {
     if (loggedIn) {
       void refreshCloudVaults()
+      await publish.probeFeatures()
+      if (rootPath) void publish.refreshVaultState(rootPath)
     } else {
       cloudVaults.value = []
+      await publish.probeFeatures()
+      publish.clearVaultState()
     }
   },
   { immediate: true },
@@ -1426,6 +1432,7 @@ onUnmounted(() => {
           :account="account"
           :vault="settingsVaultHandles"
           :sync="sync"
+          :publish="publish"
           :current-version="currentVersion"
           :update-checking="updateChecking"
           :offered-version="offeredVersion"
@@ -1446,6 +1453,8 @@ onUnmounted(() => {
           ref="workspaceRef"
           :vault="vault"
           :sync="sync"
+          :account="account"
+          :publish="publish"
           :registry-entries="registryEntries"
           :missing-paths="missingPaths"
           :color-revision="colorRevision"
@@ -1460,6 +1469,8 @@ onUnmounted(() => {
           @edit-appearance="openAppearanceFor({ rootPath: vault.rootPath, name: vault.name })"
           @open-quick-switcher="quickSwitcherOpen = true"
           @open-global-search="openGlobalSearch"
+          @open-login="openSettingsSection('global', 'g-account')"
+          @open-site-settings="openSettingsSection('vault', 'v-publish')"
         />
       </main>
     </div>

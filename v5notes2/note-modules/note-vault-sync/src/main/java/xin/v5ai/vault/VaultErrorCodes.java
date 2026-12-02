@@ -33,6 +33,14 @@ public final class VaultErrorCodes {
     /** Attachment storage backend is not configured for this deployment (no VAULT_ASSET file config). */
     public static final String ASSET_STORAGE_UNAVAILABLE = "vault.asset.storage-unavailable";
 
+    public static final String SHARE_DISABLED = "vault.share.disabled";
+    public static final String SITE_PUBLISH_DISABLED = "vault.publish.site-disabled";
+    public static final String SLUG_INVALID = "vault.publish.slug-invalid";
+    public static final String SLUG_CONFLICT = "vault.publish.slug-conflict";
+    public static final String SHARE_EXPIRED = "vault.share.expired";
+    public static final String UNLOCK_REQUIRED = "vault.publish.unlock-required";
+    public static final String UNLOCK_FAILED = "vault.publish.unlock-failed";
+
     private VaultErrorCodes() {
     }
 }

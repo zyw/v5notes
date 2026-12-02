@@ -6,7 +6,10 @@ import AttachmentPickerDialog from '../components/AttachmentPickerDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorModeDock from '../components/EditorModeDock.vue'
 import EditorPalette from '../components/EditorPalette.vue'
+import NoteShareDialog from '../components/NoteShareDialog.vue'
 import VaultBadge from '../components/VaultBadge.vue'
+import type { useAccount } from '../account/useAccount'
+import type { PublishHandle } from '../publish'
 import {
   DEFAULT_FONT_SIZE,
   buildEditorCommands,
@@ -103,6 +106,8 @@ import { writeTextFile } from '@tauri-apps/plugin-fs'
 const props = defineProps<{
   vault: OpenedVault
   sync?: SyncCoordinatorHandles | null
+  account?: ReturnType<typeof useAccount> | null
+  publish?: PublishHandle | null
   registryEntries?: readonly VaultRegistryEntry[]
   missingPaths?: ReadonlySet<string>
   colorRevision?: number
@@ -120,7 +125,22 @@ const emit = defineEmits<{
   'edit-appearance': []
   'open-quick-switcher': []
   'open-global-search': [scope: 'all' | 'current']
+  'open-login': []
+  'open-site-settings': []
 }>()
+
+const shareDialogOpen = ref(false)
+const currentNotePublished = computed(() => {
+  if (!selectedPath.value || !props.publish) return false
+  return Boolean(
+    props.publish.sharedPaths.value.has(selectedPath.value)
+    || props.publish.publishedPaths.value.has(selectedPath.value),
+  )
+})
+const currentNoteInSite = computed(() => {
+  if (!selectedPath.value || !props.publish) return false
+  return props.publish.publishedPaths.value.has(selectedPath.value)
+})
 
 const tree = ref<VaultTreeNode[]>([])
 const selectedPath = ref<string | null>(null)
@@ -2551,8 +2571,10 @@ defineExpose({
           :nodes="noteGroup === 'list' ? flatNotes : orderedTree"
           :selected-path="selectedPath"
           :show-hint="noteGroup === 'list'"
-          @open="openNote"
           :kinds="creatableKinds"
+          :shared-paths="props.publish?.features.value.shareEnabled ? props.publish.sharedPaths.value : undefined"
+          :published-paths="props.publish?.features.value.sitePublishEnabled ? props.publish.publishedPaths.value : undefined"
+          @open="openNote"
           @add-note="onTreeAddNote"
           @add-dir="openCreateDir"
           @rename="openRename"
@@ -2663,6 +2685,20 @@ defineExpose({
                 {{ r.icon || r.title }}
               </button>
             </div>
+
+            <button
+              v-if="props.publish?.features.value.shareEnabled && selectedPath"
+              type="button"
+              class="toolbar-icon share-btn"
+              :aria-label="currentNotePublished ? '分享笔记（已分享）' : '分享笔记'"
+              :title="currentNotePublished ? '分享笔记（已在线分享或发布）' : '分享笔记'"
+              @click="shareDialogOpen = true"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10 12.5V3.5M6.8 6.5 10 3.3l3.2 3.2M3.8 12.8v2.7a1 1 0 0 0 1 1h10.4a1 1 0 0 0 1-1v-2.7" />
+              </svg>
+              <span v-if="currentNotePublished" class="sync-btn-dot share-live" aria-hidden="true" />
+            </button>
 
             <button
               v-if="props.sync"
@@ -3040,6 +3076,22 @@ defineExpose({
       @import-files="onAttachmentImportFiles"
       @load-url="onAttachmentLoadUrl"
       @refresh="refreshAttachments"
+    />
+
+    <NoteShareDialog
+      v-if="props.account && props.publish && selectedPath"
+      :open="shareDialogOpen"
+      :root-path="props.vault.rootPath"
+      :cloud-vault-id="props.sync?.syncStatus.value?.cloudVaultId || null"
+      :note-path="selectedPath"
+      :note-title="noteTitle"
+      :note-content="content"
+      :account="props.account"
+      :publish="props.publish"
+      :in-site="currentNoteInSite"
+      @close="shareDialogOpen = false"
+      @open-login="shareDialogOpen = false; emit('open-login')"
+      @open-site-settings="shareDialogOpen = false; emit('open-site-settings')"
     />
   </div>
 </template>

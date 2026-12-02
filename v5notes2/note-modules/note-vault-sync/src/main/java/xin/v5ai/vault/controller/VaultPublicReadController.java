@@ -1,0 +1,115 @@
+package xin.v5ai.vault.controller;
+
+import cn.dev33.satoken.annotation.SaIgnore;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import xin.v5ai.common.core.constant.HttpStatus;
+import xin.v5ai.common.core.domain.R;
+import xin.v5ai.common.satoken.utils.LoginHelper;
+import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.domain.VaultPublishAsset;
+import xin.v5ai.vault.domain.bo.VaultPublicUnlockBo;
+import xin.v5ai.vault.domain.vo.VaultPublicPageVo;
+import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
+import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
+import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
+import xin.v5ai.vault.exception.VaultBusinessException;
+import xin.v5ai.vault.service.IVaultPublishService;
+
+import java.util.concurrent.TimeUnit;
+
+@SaIgnore
+@RequiredArgsConstructor
+@RestController
+@RequestMapping("/public/v1")
+public class VaultPublicReadController {
+
+    private final IVaultPublishService publishService;
+
+    @GetMapping("/s/{token}")
+    public R<VaultPublicShareVo> getShare(
+        @PathVariable String token,
+        @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
+        @RequestParam(value = "unlock", required = false) String unlockParam) {
+        return R.ok(publishService.getPublicShare(token, firstNonBlank(unlockHeader, unlockParam)));
+    }
+
+    @PostMapping("/s/{token}/unlock")
+    public R<VaultPublicUnlockVo> unlockShare(@PathVariable String token, @Valid @RequestBody VaultPublicUnlockBo bo) {
+        return R.ok(publishService.unlockPublicShare(token, bo.getPassword()));
+    }
+
+    @GetMapping("/p/{slug}")
+    public R<VaultPublicSiteVo> getSite(
+        @PathVariable String slug,
+        @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
+        @RequestParam(value = "unlock", required = false) String unlockParam) {
+        return R.ok(publishService.getPublicSite(slug, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull()));
+    }
+
+    @PostMapping("/p/{slug}/unlock")
+    public R<VaultPublicUnlockVo> unlockSite(@PathVariable String slug, @Valid @RequestBody VaultPublicUnlockBo bo) {
+        return R.ok(publishService.unlockPublicSite(slug, bo.getPassword()));
+    }
+
+    @GetMapping("/p/{slug}/page")
+    public R<VaultPublicPageVo> getSitePage(
+        @PathVariable String slug,
+        @RequestParam("path") String path,
+        @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
+        @RequestParam(value = "unlock", required = false) String unlockParam) {
+        return R.ok(publishService.getPublicSitePage(slug, path, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull()));
+    }
+
+    @GetMapping("/assets/{ownerType}/{ownerId}/{contentHash}")
+    public ResponseEntity<byte[]> getAsset(
+        @PathVariable String ownerType,
+        @PathVariable String ownerId,
+        @PathVariable String contentHash,
+        @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
+        @RequestParam(value = "unlock", required = false) String unlockParam) {
+        Long id;
+        try {
+            id = Long.parseLong(ownerId);
+        } catch (NumberFormatException ex) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerId 无效");
+        }
+        VaultPublishAsset asset = publishService.getPublicAsset(
+            ownerType, id, contentHash, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull());
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(asset.getMimeType());
+        } catch (Exception ex) {
+            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok()
+            .contentType(mediaType)
+            .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+            .body(asset.getContent());
+    }
+
+    private static Long currentUserIdOrNull() {
+        try {
+            return LoginHelper.isLogin() ? LoginHelper.getUserId() : null;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static String firstNonBlank(String a, String b) {
+        if (a != null && !a.isBlank()) return a;
+        if (b != null && !b.isBlank()) return b;
+        return null;
+    }
+}
