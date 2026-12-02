@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.annotations.Param;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminAssetVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminReplicaVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminShareVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminSpaceVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminStorageRankVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminUserQuotaVo;
@@ -66,4 +68,17 @@ public interface VaultAdminMapper {
     Map<String, Object> selectOrphanAssetStats(@Param("cutoff") Date cutoff);
 
     List<Map<String, Object>> selectOrphanAssetCandidates(@Param("cutoff") Date cutoff, @Param("limit") int limit);
+
+    Map<String, Object> selectPublishOverviewCounts();
+
+    Page<VaultAdminShareVo> selectSharePage(Page<VaultAdminShareVo> page,
+                                            @Param("keyword") String keyword,
+                                            @Param("status") String status,
+                                            @Param("hasPassword") Boolean hasPassword);
+
+    Page<VaultAdminSiteVo> selectSitePage(Page<VaultAdminSiteVo> page,
+                                          @Param("keyword") String keyword,
+                                          @Param("visibility") String visibility);
+
+    VaultAdminSiteVo selectSiteById(@Param("siteId") Long siteId);
 }

@@ -379,4 +379,160 @@
         LIMIT #{limit}
     </select>
 
+    <select id="selectPublishOverviewCounts" resultType="java.util.HashMap">
+        SELECT
+            (SELECT COUNT(*) FROM vault_share_note WHERE status = '1' AND (expires_at IS NULL OR expires_at >= CURRENT_TIMESTAMP)) AS activeShareCount,
+            (SELECT COUNT(*) FROM vault_share_note WHERE status = '0') AS revokedShareCount,
+            (SELECT COUNT(*) FROM vault_publish_site WHERE del_flag = '0') AS siteCount,
+            (SELECT COUNT(*) FROM vault_publish_site WHERE del_flag = '0' AND visibility = 'public') AS publicSiteCount,
+            (SELECT COALESCE(SUM(published_count), 0) FROM vault_publish_site WHERE del_flag = '0') AS totalPublishedPages,
+            (SELECT COALESCE(SUM(view_count), 0) FROM vault_share_note) AS totalShareViews,
+            (SELECT COALESCE(SUM(d.view_count), 0)
+             FROM vault_publish_daily_stat d
+             INNER JOIN vault_publish_site s ON s.id = d.owner_id AND s.del_flag = '0'
+             WHERE d.owner_type = 'site') AS totalSiteViews,
+            (
+                (SELECT COALESCE(SUM(size_bytes), 0) FROM vault_share_note WHERE status = '1')
+                + (SELECT COALESCE(SUM(a.size_bytes), 0)
+                   FROM vault_publish_asset a
+                   INNER JOIN vault_share_note n ON n.id = a.owner_id AND n.status = '1'
+                   WHERE a.owner_type = 'share')
+                + (SELECT COALESCE(SUM(total_bytes), 0) FROM vault_publish_site WHERE del_flag = '0')
+            ) AS totalBytes
+    </select>
+
+    <select id="selectSharePage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminShareVo">
+        SELECT
+            n.id AS shareId,
+            n.user_id AS userId,
+            u.user_name AS userName,
+            u.nick_name AS nickName,
+            n.vault_id AS vaultId,
+            vs.name AS vaultName,
+            n.local_vault_key AS localVaultKey,
+            n.source_path AS sourcePath,
+            n.title AS title,
+            n.share_token AS shareToken,
+            COALESCE(n.size_bytes, 0) AS sizeBytes,
+            CASE WHEN n.password_hash IS NOT NULL AND n.password_hash &lt;&gt; '' THEN 1 ELSE 0 END AS hasPassword,
+            n.expires_at AS expiresAt,
+            CASE WHEN n.status = '1' AND n.expires_at IS NOT NULL AND n.expires_at &lt; CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS expired,
+            n.status AS status,
+            COALESCE(n.view_count, 0) AS viewCount,
+            (SELECT COUNT(*)
+             FROM vault_publish_asset a
+             WHERE a.owner_type = 'share' AND a.owner_id = n.id) AS assetCount,
+            n.last_synced_at AS lastSyncedAt,
+            n.create_time AS createTime,
+            n.update_time AS updateTime
+        FROM vault_share_note n
+        LEFT JOIN sys_user u ON u.user_id = n.user_id
+        LEFT JOIN vault_space vs ON vs.id = n.vault_id AND vs.del_flag = '0'
+        WHERE 1 = 1
+        <if test="keyword != null and keyword != ''">
+            AND (u.user_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.nick_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR n.title LIKE CONCAT('%', #{keyword}, '%')
+                 OR n.source_path LIKE CONCAT('%', #{keyword}, '%')
+                 OR n.share_token LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="status == 'active'">
+            AND n.status = '1' AND (n.expires_at IS NULL OR n.expires_at &gt;= CURRENT_TIMESTAMP)
+        </if>
+        <if test="status == 'expired'">
+            AND n.status = '1' AND n.expires_at IS NOT NULL AND n.expires_at &lt; CURRENT_TIMESTAMP
+        </if>
+        <if test="status == 'revoked'">
+            AND n.status = '0'
+        </if>
+        <if test="hasPassword != null and hasPassword">
+            AND n.password_hash IS NOT NULL AND n.password_hash &lt;&gt; ''
+        </if>
+        <if test="hasPassword != null and !hasPassword">
+            AND (n.password_hash IS NULL OR n.password_hash = '')
+        </if>
+        ORDER BY n.last_synced_at DESC, n.id DESC
+    </select>
+
+    <select id="selectSitePage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo">
+        SELECT
+            s.id AS siteId,
+            s.user_id AS userId,
+            u.user_name AS userName,
+            u.nick_name AS nickName,
+            s.vault_id AS vaultId,
+            vs.name AS vaultName,
+            s.local_vault_key AS localVaultKey,
+            s.slug AS slug,
+            s.title AS title,
+            s.description AS description,
+            s.visibility AS visibility,
+            CASE WHEN s.password_hash IS NOT NULL AND s.password_hash &lt;&gt; '' THEN 1 ELSE 0 END AS hasPassword,
+            s.home_path AS homePath,
+            COALESCE(s.published_count, 0) AS publishedCount,
+            COALESCE(s.total_bytes, 0) AS totalBytes,
+            (SELECT COUNT(*)
+             FROM vault_publish_asset a
+             WHERE a.owner_type = 'site' AND a.owner_id = s.id) AS assetCount,
+            (SELECT COALESCE(SUM(d.view_count), 0)
+             FROM vault_publish_daily_stat d
+             WHERE d.owner_type = 'site' AND d.owner_id = s.id) AS totalViews,
+            s.custom_domain AS customDomain,
+            COALESCE(s.domain_verified, 0) AS domainVerified,
+            s.domain_verified_at AS domainVerifiedAt,
+            s.last_publish_at AS lastPublishAt,
+            s.create_time AS createTime,
+            s.update_time AS updateTime
+        FROM vault_publish_site s
+        LEFT JOIN sys_user u ON u.user_id = s.user_id
+        LEFT JOIN vault_space vs ON vs.id = s.vault_id AND vs.del_flag = '0'
+        WHERE s.del_flag = '0'
+        <if test="keyword != null and keyword != ''">
+            AND (u.user_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.nick_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR s.title LIKE CONCAT('%', #{keyword}, '%')
+                 OR s.slug LIKE CONCAT('%', #{keyword}, '%')
+                 OR s.custom_domain LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="visibility != null and visibility != ''">
+            AND s.visibility = #{visibility}
+        </if>
+        ORDER BY s.update_time DESC, s.id DESC
+    </select>
+
+    <select id="selectSiteById" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo">
+        SELECT
+            s.id AS siteId,
+            s.user_id AS userId,
+            u.user_name AS userName,
+            u.nick_name AS nickName,
+            s.vault_id AS vaultId,
+            vs.name AS vaultName,
+            s.local_vault_key AS localVaultKey,
+            s.slug AS slug,
+            s.title AS title,
+            s.description AS description,
+            s.visibility AS visibility,
+            CASE WHEN s.password_hash IS NOT NULL AND s.password_hash &lt;&gt; '' THEN 1 ELSE 0 END AS hasPassword,
+            s.home_path AS homePath,
+            COALESCE(s.published_count, 0) AS publishedCount,
+            COALESCE(s.total_bytes, 0) AS totalBytes,
+            (SELECT COUNT(*)
+             FROM vault_publish_asset a
+             WHERE a.owner_type = 'site' AND a.owner_id = s.id) AS assetCount,
+            (SELECT COALESCE(SUM(d.view_count), 0)
+             FROM vault_publish_daily_stat d
+             WHERE d.owner_type = 'site' AND d.owner_id = s.id) AS totalViews,
+            s.custom_domain AS customDomain,
+            COALESCE(s.domain_verified, 0) AS domainVerified,
+            s.domain_verified_at AS domainVerifiedAt,
+            s.last_publish_at AS lastPublishAt,
+            s.create_time AS createTime,
+            s.update_time AS updateTime
+        FROM vault_publish_site s
+        LEFT JOIN sys_user u ON u.user_id = s.user_id
+        LEFT JOIN vault_space vs ON vs.id = s.vault_id AND vs.del_flag = '0'
+        WHERE s.id = #{siteId} AND s.del_flag = '0'
+    </select>
+
 </mapper>

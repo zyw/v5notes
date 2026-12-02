@@ -1,0 +1,541 @@
+package xin.v5ai.vault.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import xin.v5ai.common.core.constant.HttpStatus;
+import xin.v5ai.common.core.domain.PageResult;
+import xin.v5ai.common.mybatis.core.page.PageQuery;
+import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.domain.VaultPublishAsset;
+import xin.v5ai.vault.domain.VaultPublishDailyStat;
+import xin.v5ai.vault.domain.VaultPublishPage;
+import xin.v5ai.vault.domain.VaultPublishRelease;
+import xin.v5ai.vault.domain.VaultPublishSite;
+import xin.v5ai.vault.domain.VaultShareNote;
+import xin.v5ai.vault.domain.bo.admin.VaultAdminPublishConfigBo;
+import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishAssetVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishConfigVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminShareContentVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminShareVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageContentVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteReleaseVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo;
+import xin.v5ai.vault.exception.VaultBusinessException;
+import xin.v5ai.vault.mapper.VaultAdminMapper;
+import xin.v5ai.vault.mapper.VaultPublishAssetMapper;
+import xin.v5ai.vault.mapper.VaultPublishDailyStatMapper;
+import xin.v5ai.vault.mapper.VaultPublishPageMapper;
+import xin.v5ai.vault.mapper.VaultPublishReleaseMapper;
+import xin.v5ai.vault.mapper.VaultPublishSiteMapper;
+import xin.v5ai.vault.mapper.VaultShareNoteMapper;
+import xin.v5ai.vault.service.IVaultAdminPublishService;
+
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 管理端 Vault 发布与分享治理服务实现。
+ */
+@Service
+@RequiredArgsConstructor
+public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
+
+    private static final String CONFIG_PREFIX = "vault.";
+    private static final String OWNER_SHARE = "share";
+    private static final String OWNER_SITE = "site";
+    private static final String STATUS_REVOKED = "0";
+    private static final Set<String> ALLOWED_SHARE_STATUS = Set.of("active", "expired", "revoked");
+    private static final Set<String> ALLOWED_VISIBILITIES = Set.of("private", "unlisted", "public");
+
+    private final VaultAdminMapper adminMapper;
+    private final VaultShareNoteMapper shareNoteMapper;
+    private final VaultPublishSiteMapper publishSiteMapper;
+    private final VaultPublishPageMapper publishPageMapper;
+    private final VaultPublishAssetMapper publishAssetMapper;
+    private final VaultPublishReleaseMapper publishReleaseMapper;
+    private final VaultPublishDailyStatMapper publishDailyStatMapper;
+
+    @Override
+    public VaultAdminPublishConfigVo getConfig() {
+        Map<String, String> cfg = readPublishConfigMap();
+        Map<String, Object> counts = adminMapper.selectPublishOverviewCounts();
+
+        VaultAdminPublishConfigVo vo = new VaultAdminPublishConfigVo();
+        vo.setShareEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SHARE_ENABLE), false));
+        vo.setSitePublishEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE), false));
+        vo.setBlockPublicReadWhenDisabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED), true));
+        vo.setActiveShareCount(toLong(counts, "activeShareCount"));
+        vo.setRevokedShareCount(toLong(counts, "revokedShareCount"));
+        vo.setSiteCount(toLong(counts, "siteCount"));
+        vo.setPublicSiteCount(toLong(counts, "publicSiteCount"));
+        vo.setTotalPublishedPages(toLong(counts, "totalPublishedPages"));
+        vo.setTotalShareViews(toLong(counts, "totalShareViews"));
+        vo.setTotalSiteViews(toLong(counts, "totalSiteViews"));
+        vo.setTotalBytes(toLong(counts, "totalBytes"));
+        return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultAdminPublishConfigVo updateConfig(VaultAdminPublishConfigBo bo) {
+        adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_SHARE_ENABLE,
+            String.valueOf(Boolean.TRUE.equals(bo.getShareEnabled())));
+        adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE,
+            String.valueOf(Boolean.TRUE.equals(bo.getSitePublishEnabled())));
+        adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED,
+            String.valueOf(Boolean.TRUE.equals(bo.getBlockPublicReadWhenDisabled())));
+        return getConfig();
+    }
+
+    @Override
+    public PageResult<VaultAdminShareVo> listShares(String keyword, String status, Boolean hasPassword, PageQuery pageQuery) {
+        String normalizedStatus = normalizeFilter(status, ALLOWED_SHARE_STATUS, "status 无效");
+        Page<VaultAdminShareVo> page = adminMapper.selectSharePage(
+            pageQuery.build(),
+            blankToNull(keyword),
+            normalizedStatus,
+            hasPassword
+        );
+        List<VaultAdminShareVo> records = page.getRecords();
+        if (records != null) {
+            for (VaultAdminShareVo item : records) {
+                if (item.getShareToken() != null) {
+                    item.setShareUrl("/s/" + item.getShareToken());
+                }
+            }
+        }
+        return PageResult.build(records, page.getTotal());
+    }
+
+    @Override
+    public VaultAdminShareContentVo getShareContent(Long shareId) {
+        VaultShareNote share = requireShare(shareId);
+        List<VaultPublishAsset> assets = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
+            .eq(VaultPublishAsset::getOwnerId, share.getId())
+            .orderByAsc(VaultPublishAsset::getRelPath));
+
+        VaultAdminShareContentVo vo = new VaultAdminShareContentVo();
+        vo.setShareId(String.valueOf(share.getId()));
+        vo.setTitle(share.getTitle());
+        vo.setSourcePath(share.getSourcePath());
+        vo.setShareToken(share.getShareToken());
+        vo.setContentHash(share.getContentHash());
+        vo.setSizeBytes(share.getSizeBytes() == null ? 0L : share.getSizeBytes());
+        vo.setContent(share.getContent() == null ? "" : share.getContent());
+        vo.setAssets(assets.stream().map(VaultAdminPublishServiceImpl::toAssetVo).toList());
+        return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void revokeShare(Long shareId) {
+        VaultShareNote share = requireShare(shareId);
+        share.setStatus(STATUS_REVOKED);
+        share.setUpdateTime(new Date());
+        shareNoteMapper.updateById(share);
+        publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
+            .eq(VaultPublishAsset::getOwnerId, share.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteShare(Long shareId) {
+        VaultShareNote share = requireShare(shareId);
+        publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
+            .eq(VaultPublishAsset::getOwnerId, share.getId()));
+        publishDailyStatMapper.delete(new LambdaQueryWrapper<VaultPublishDailyStat>()
+            .eq(VaultPublishDailyStat::getOwnerType, OWNER_SHARE)
+            .eq(VaultPublishDailyStat::getOwnerId, share.getId()));
+        shareNoteMapper.deleteById(share.getId());
+    }
+
+    @Override
+    public PageResult<VaultAdminSiteVo> listSites(String keyword, String visibility, PageQuery pageQuery) {
+        String normalizedVisibility = normalizeFilter(visibility, ALLOWED_VISIBILITIES, "visibility 无效");
+        Page<VaultAdminSiteVo> page = adminMapper.selectSitePage(
+            pageQuery.build(),
+            blankToNull(keyword),
+            normalizedVisibility
+        );
+        List<VaultAdminSiteVo> records = page.getRecords();
+        if (records != null) {
+            for (VaultAdminSiteVo item : records) {
+                if (item.getSlug() != null) {
+                    item.setPublicUrl("/p/" + item.getSlug());
+                }
+            }
+        }
+        return PageResult.build(records, page.getTotal());
+    }
+
+    @Override
+    public VaultAdminSiteVo getSite(Long siteId) {
+        VaultAdminSiteVo vo = adminMapper.selectSiteById(siteId);
+        if (vo == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在");
+        }
+        if (vo.getSlug() != null) {
+            vo.setPublicUrl("/p/" + vo.getSlug());
+        }
+        return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultAdminSiteVo updateSiteVisibility(Long siteId, String visibility) {
+        String normalized = normalizeRequiredVisibility(visibility);
+        VaultPublishSite site = requireSite(siteId);
+        site.setVisibility(normalized);
+        site.setUpdateTime(new Date());
+        publishSiteMapper.updateById(site);
+        return getSite(siteId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultAdminSiteVo clearSiteDomain(Long siteId) {
+        requireSite(siteId);
+        publishSiteMapper.update(null, new LambdaUpdateWrapper<VaultPublishSite>()
+            .eq(VaultPublishSite::getId, siteId)
+            .set(VaultPublishSite::getCustomDomain, null)
+            .set(VaultPublishSite::getDomainVerifyToken, null)
+            .set(VaultPublishSite::getDomainVerified, false)
+            .set(VaultPublishSite::getDomainVerifiedAt, null)
+            .set(VaultPublishSite::getUpdateTime, new Date()));
+        return getSite(siteId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteSite(Long siteId) {
+        VaultPublishSite site = requireSite(siteId);
+        publishPageMapper.delete(new LambdaQueryWrapper<VaultPublishPage>()
+            .eq(VaultPublishPage::getSiteId, site.getId()));
+        publishReleaseMapper.delete(new LambdaQueryWrapper<VaultPublishRelease>()
+            .eq(VaultPublishRelease::getSiteId, site.getId()));
+        publishDailyStatMapper.delete(new LambdaQueryWrapper<VaultPublishDailyStat>()
+            .eq(VaultPublishDailyStat::getOwnerType, OWNER_SITE)
+            .eq(VaultPublishDailyStat::getOwnerId, site.getId()));
+        publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
+            .eq(VaultPublishAsset::getOwnerId, site.getId()));
+        publishSiteMapper.deleteById(site.getId());
+    }
+
+    @Override
+    public PageResult<VaultAdminSitePageVo> listSitePages(Long siteId, String keyword, PageQuery pageQuery) {
+        requireSite(siteId);
+        String kw = blankToNull(keyword);
+        LambdaQueryWrapper<VaultPublishPage> wrapper = new LambdaQueryWrapper<VaultPublishPage>()
+            .eq(VaultPublishPage::getSiteId, siteId);
+        if (kw != null) {
+            wrapper.and(w -> w.like(VaultPublishPage::getRelPath, kw)
+                .or().like(VaultPublishPage::getTitle, kw)
+                .or().like(VaultPublishPage::getPermalink, kw));
+        }
+        wrapper.orderByAsc(VaultPublishPage::getSortOrder)
+            .orderByAsc(VaultPublishPage::getRelPath);
+        Page<VaultPublishPage> page = publishPageMapper.selectPage(pageQuery.build(), wrapper);
+        List<VaultAdminSitePageVo> records = page.getRecords().stream()
+            .map(VaultAdminPublishServiceImpl::toPageVo)
+            .toList();
+        return PageResult.build(records, page.getTotal());
+    }
+
+    @Override
+    public VaultAdminSitePageContentVo getSitePageContent(Long siteId, Long pageId) {
+        requireSite(siteId);
+        VaultPublishPage page = publishPageMapper.selectById(pageId);
+        if (page == null || !Objects.equals(page.getSiteId(), siteId)) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点页面不存在");
+        }
+        String body = publishPageMapper.selectContentById(page.getId());
+        if (body == null) {
+            body = page.getContent();
+        }
+        VaultAdminSitePageContentVo vo = new VaultAdminSitePageContentVo();
+        vo.setPageId(String.valueOf(page.getId()));
+        vo.setSiteId(String.valueOf(page.getSiteId()));
+        vo.setRelPath(page.getRelPath());
+        vo.setPermalink(page.getPermalink());
+        vo.setTitle(page.getTitle());
+        vo.setContentHash(page.getContentHash());
+        vo.setSizeBytes(page.getSizeBytes() == null ? 0L : page.getSizeBytes());
+        vo.setContent(body == null ? "" : body);
+        return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void removeSitePage(Long siteId, Long pageId) {
+        VaultPublishSite site = requireSite(siteId);
+        VaultPublishPage page = publishPageMapper.selectById(pageId);
+        if (page == null || !Objects.equals(page.getSiteId(), siteId)) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点页面不存在");
+        }
+        publishPageMapper.deleteById(page.getId());
+
+        List<VaultPublishPage> remainingPages = publishPageMapper.selectList(new LambdaQueryWrapper<VaultPublishPage>()
+            .eq(VaultPublishPage::getSiteId, siteId));
+        long pageBytes = remainingPages.stream()
+            .mapToLong(p -> p.getSizeBytes() == null ? 0L : p.getSizeBytes())
+            .sum();
+        List<VaultPublishAsset> siteAssets = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
+            .eq(VaultPublishAsset::getOwnerId, siteId));
+        long assetBytes = siteAssets.stream()
+            .mapToLong(a -> a.getSizeBytes() == null ? 0L : a.getSizeBytes())
+            .sum();
+
+        site.setPublishedCount(remainingPages.size());
+        site.setTotalBytes(pageBytes + assetBytes);
+        site.setUpdateTime(new Date());
+        publishSiteMapper.updateById(site);
+    }
+
+    @Override
+    public PageResult<VaultAdminPublishAssetVo> listSiteAssets(Long siteId, String keyword, PageQuery pageQuery) {
+        requireSite(siteId);
+        String kw = blankToNull(keyword);
+        LambdaQueryWrapper<VaultPublishAsset> wrapper = new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
+            .eq(VaultPublishAsset::getOwnerId, siteId);
+        if (kw != null) {
+            wrapper.and(w -> w.like(VaultPublishAsset::getRelPath, kw)
+                .or().like(VaultPublishAsset::getMimeType, kw)
+                .or().like(VaultPublishAsset::getContentHash, kw));
+        }
+        wrapper.orderByDesc(VaultPublishAsset::getCreateTime).orderByDesc(VaultPublishAsset::getId);
+        Page<VaultPublishAsset> page = publishAssetMapper.selectPage(pageQuery.build(), wrapper);
+        List<VaultAdminPublishAssetVo> records = page.getRecords().stream()
+            .map(VaultAdminPublishServiceImpl::toAssetVo)
+            .toList();
+        return PageResult.build(records, page.getTotal());
+    }
+
+    @Override
+    public List<VaultAdminSiteReleaseVo> listSiteReleases(Long siteId) {
+        requireSite(siteId);
+        List<VaultPublishRelease> rows = publishReleaseMapper.selectList(new LambdaQueryWrapper<VaultPublishRelease>()
+            .eq(VaultPublishRelease::getSiteId, siteId)
+            .orderByDesc(VaultPublishRelease::getVersionNo));
+        return rows.stream().map(r -> {
+            VaultAdminSiteReleaseVo vo = new VaultAdminSiteReleaseVo();
+            vo.setReleaseId(String.valueOf(r.getId()));
+            vo.setSiteId(String.valueOf(r.getSiteId()));
+            vo.setVersionNo(r.getVersionNo() == null ? 0 : r.getVersionNo());
+            vo.setSummary(r.getSummary());
+            vo.setPublishedCount(r.getPublishedCount() == null ? 0 : r.getPublishedCount());
+            vo.setTotalBytes(r.getTotalBytes() == null ? 0L : r.getTotalBytes());
+            vo.setCreateTime(r.getCreateTime());
+            return vo;
+        }).toList();
+    }
+
+    @Override
+    public VaultPublishStatsVo getSiteStats(Long siteId, int rawDays) {
+        requireSite(siteId);
+        int days = rawDays <= 0 ? 14 : Math.max(7, Math.min(90, rawDays));
+        LocalDate end = LocalDate.now(ZoneOffset.UTC);
+        LocalDate start = end.minusDays(days - 1L);
+        String startStr = start.toString();
+
+        List<VaultPublishDailyStat> allRows = publishDailyStatMapper.selectList(
+            new LambdaQueryWrapper<VaultPublishDailyStat>()
+                .eq(VaultPublishDailyStat::getOwnerType, OWNER_SITE)
+                .eq(VaultPublishDailyStat::getOwnerId, siteId)
+                .orderByAsc(VaultPublishDailyStat::getStatDate));
+
+        long totalViews = 0L;
+        Map<String, Long> byDate = new HashMap<>();
+        for (VaultPublishDailyStat row : allRows) {
+            long views = row.getViewCount() == null ? 0L : row.getViewCount();
+            totalViews += views;
+            if (row.getStatDate() != null && row.getStatDate().compareTo(startStr) >= 0) {
+                byDate.put(row.getStatDate(), views);
+            }
+        }
+
+        List<VaultPublishStatsVo.DailyPoint> daily = new ArrayList<>(days);
+        long todayViews = 0L;
+        long last7Views = 0L;
+        String todayStr = end.toString();
+        String last7Start = end.minusDays(6).toString();
+        for (int i = 0; i < days; i++) {
+            String day = start.plusDays(i).toString();
+            long views = byDate.getOrDefault(day, 0L);
+            daily.add(new VaultPublishStatsVo.DailyPoint(day, views));
+            if (todayStr.equals(day)) {
+                todayViews = views;
+            }
+            if (day.compareTo(last7Start) >= 0) {
+                last7Views += views;
+            }
+        }
+
+        VaultPublishStatsVo vo = new VaultPublishStatsVo();
+        vo.setTotalViews(totalViews);
+        vo.setTodayViews(todayViews);
+        vo.setLast7DaysViews(last7Views);
+        vo.setDaily(daily);
+        return vo;
+    }
+
+    @Override
+    public VaultPublishAsset requirePublishAssetForAdminRead(Long assetId) {
+        VaultPublishAsset asset = publishAssetMapper.selectById(assetId);
+        if (asset == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "发布附件不存在");
+        }
+        if (asset.getContent() == null) {
+            asset.setContent(publishAssetMapper.selectContentById(asset.getId()));
+        }
+        if (asset.getContent() == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "附件内容为空");
+        }
+        return asset;
+    }
+
+    private VaultShareNote requireShare(Long shareId) {
+        VaultShareNote share = shareNoteMapper.selectById(shareId);
+        if (share == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "分享记录不存在");
+        }
+        return share;
+    }
+
+    private VaultPublishSite requireSite(Long siteId) {
+        VaultPublishSite site = publishSiteMapper.selectById(siteId);
+        if (site == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在");
+        }
+        return site;
+    }
+
+    private Map<String, String> readPublishConfigMap() {
+        List<Map<String, Object>> rows = adminMapper.selectSysConfigsByPrefix(CONFIG_PREFIX);
+        Map<String, String> map = new HashMap<>();
+        if (rows == null) {
+            return map;
+        }
+        for (Map<String, Object> row : rows) {
+            if (row == null) {
+                continue;
+            }
+            Object k = row.get("configKey");
+            Object v = row.get("configValue");
+            if (k != null && v != null) {
+                map.put(String.valueOf(k), String.valueOf(v));
+            }
+        }
+        return map;
+    }
+
+    private static VaultAdminSitePageVo toPageVo(VaultPublishPage page) {
+        VaultAdminSitePageVo vo = new VaultAdminSitePageVo();
+        vo.setPageId(String.valueOf(page.getId()));
+        vo.setSiteId(String.valueOf(page.getSiteId()));
+        vo.setRelPath(page.getRelPath());
+        vo.setPermalink(page.getPermalink());
+        vo.setTitle(page.getTitle());
+        vo.setContentHash(page.getContentHash());
+        vo.setSizeBytes(page.getSizeBytes() == null ? 0L : page.getSizeBytes());
+        vo.setSortOrder(page.getSortOrder() == null ? 0 : page.getSortOrder());
+        vo.setPublishedAt(page.getPublishedAt());
+        vo.setUpdateTime(page.getUpdateTime());
+        return vo;
+    }
+
+    private static VaultAdminPublishAssetVo toAssetVo(VaultPublishAsset asset) {
+        VaultAdminPublishAssetVo vo = new VaultAdminPublishAssetVo();
+        vo.setAssetId(String.valueOf(asset.getId()));
+        vo.setOwnerType(asset.getOwnerType());
+        vo.setOwnerId(String.valueOf(asset.getOwnerId()));
+        vo.setRelPath(asset.getRelPath());
+        vo.setContentHash(asset.getContentHash());
+        vo.setMimeType(asset.getMimeType());
+        vo.setSizeBytes(asset.getSizeBytes() == null ? 0L : asset.getSizeBytes());
+        vo.setCreateTime(asset.getCreateTime());
+        return vo;
+    }
+
+    private static String normalizeFilter(String raw, Set<String> allowed, String errMsg) {
+        String clean = blankToNull(raw);
+        if (clean == null) {
+            return null;
+        }
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (!allowed.contains(lower)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, errMsg);
+        }
+        return lower;
+    }
+
+    private static String normalizeRequiredVisibility(String raw) {
+        String clean = blankToNull(raw);
+        if (clean == null) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "visibility 不能为空");
+        }
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (!ALLOWED_VISIBILITIES.contains(lower)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "visibility 无效");
+        }
+        return lower;
+    }
+
+    private static String blankToNull(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return raw.trim();
+    }
+
+    private static boolean parseBool(String raw, boolean fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
+        if ("true".equals(trimmed) || "1".equals(trimmed) || "y".equals(trimmed)) {
+            return true;
+        }
+        if ("false".equals(trimmed) || "0".equals(trimmed) || "n".equals(trimmed)) {
+            return false;
+        }
+        return fallback;
+    }
+
+    private static long toLong(Map<String, Object> row, String key) {
+        if (row == null) {
+            return 0L;
+        }
+        Object val = row.get(key);
+        if (val instanceof Number number) {
+            return number.longValue();
+        }
+        if (val != null) {
+            try {
+                return Long.parseLong(val.toString());
+            } catch (NumberFormatException ignored) {
+                return 0L;
+            }
+        }
+        return 0L;
+    }
+}

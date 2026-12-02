@@ -1,0 +1,59 @@
+package xin.v5ai.vault.service;
+
+import xin.v5ai.common.core.domain.PageResult;
+import xin.v5ai.common.mybatis.core.page.PageQuery;
+import xin.v5ai.vault.domain.VaultPublishAsset;
+import xin.v5ai.vault.domain.bo.admin.VaultAdminPublishConfigBo;
+import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishAssetVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishConfigVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminShareContentVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminShareVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageContentVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteReleaseVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo;
+
+import java.util.List;
+
+/**
+ * 管理端 Vault 发布与分享治理服务。
+ */
+public interface IVaultAdminPublishService {
+
+    VaultAdminPublishConfigVo getConfig();
+
+    VaultAdminPublishConfigVo updateConfig(VaultAdminPublishConfigBo bo);
+
+    PageResult<VaultAdminShareVo> listShares(String keyword, String status, Boolean hasPassword, PageQuery pageQuery);
+
+    VaultAdminShareContentVo getShareContent(Long shareId);
+
+    void revokeShare(Long shareId);
+
+    void deleteShare(Long shareId);
+
+    PageResult<VaultAdminSiteVo> listSites(String keyword, String visibility, PageQuery pageQuery);
+
+    VaultAdminSiteVo getSite(Long siteId);
+
+    VaultAdminSiteVo updateSiteVisibility(Long siteId, String visibility);
+
+    VaultAdminSiteVo clearSiteDomain(Long siteId);
+
+    void deleteSite(Long siteId);
+
+    PageResult<VaultAdminSitePageVo> listSitePages(Long siteId, String keyword, PageQuery pageQuery);
+
+    VaultAdminSitePageContentVo getSitePageContent(Long siteId, Long pageId);
+
+    void removeSitePage(Long siteId, Long pageId);
+
+    PageResult<VaultAdminPublishAssetVo> listSiteAssets(Long siteId, String keyword, PageQuery pageQuery);
+
+    List<VaultAdminSiteReleaseVo> listSiteReleases(Long siteId);
+
+    VaultPublishStatsVo getSiteStats(Long siteId, int days);
+
+    VaultPublishAsset requirePublishAssetForAdminRead(Long assetId);
+}

@@ -130,6 +130,12 @@ export default {
     扩展新增: 'Add extension',
     扩展编辑: 'Edit extension',
     扩展上下架: 'Publish extension',
-    扩展删除: 'Delete extension'
+    扩展删除: 'Delete extension',
+    发布与分享: 'Publish & Share',
+    发布详情查询: 'View publish details',
+    发布正文预览: 'Preview snapshot',
+    发布开关配置: 'Configure publish switches',
+    分享与站点治理: 'Manage shares & sites',
+    分享撤销与站点删除: 'Revoke shares & delete sites'
   }
 };
