@@ -45,6 +45,14 @@ public class VaultPublishSite implements Serializable {
 
     private Date lastPublishAt;
 
+    private String customDomain;
+
+    private String domainVerifyToken;
+
+    private Boolean domainVerified;
+
+    private Date domainVerifiedAt;
+
     @TableLogic
     private String delFlag;
 

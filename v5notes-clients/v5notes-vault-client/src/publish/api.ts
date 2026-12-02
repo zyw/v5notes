@@ -73,7 +73,32 @@ export interface VaultPublishSiteItem {
   totalBytes: number
   lastPublishAt: string | null
   publicUrl: string
+  customDomain: string | null
+  domainVerifyToken: string | null
+  domainVerified: boolean
+  domainVerifiedAt: string | null
   pages: VaultPublishPageMeta[]
+}
+
+export interface VaultPublishReleaseItem {
+  releaseId: string
+  versionNo: number
+  summary: string
+  publishedCount: number
+  totalBytes: number
+  createTime: string
+}
+
+export interface VaultPublishStatsDailyPoint {
+  date: string
+  views: number
+}
+
+export interface VaultPublishStats {
+  totalViews: number
+  todayViews: number
+  last7DaysViews: number
+  daily: VaultPublishStatsDailyPoint[]
 }
 
 export interface VaultPublishSiteUpsertPayload {
@@ -253,6 +278,29 @@ export function createPublishApi(
     },
     deleteSite(siteId: string): Promise<void> {
       return request<void>('DELETE', `/vault/v1/sites/${encodeURIComponent(siteId)}`)
+    },
+    updateSiteDomain(siteId: string, customDomain: string | null): Promise<VaultPublishSiteItem> {
+      return request<VaultPublishSiteItem>('PUT', `/vault/v1/sites/${encodeURIComponent(siteId)}/domain`, {
+        customDomain: customDomain || '',
+      })
+    },
+    verifySiteDomain(siteId: string): Promise<VaultPublishSiteItem> {
+      return request<VaultPublishSiteItem>('POST', `/vault/v1/sites/${encodeURIComponent(siteId)}/domain/verify`)
+    },
+    listSiteReleases(siteId: string): Promise<VaultPublishReleaseItem[]> {
+      return request<VaultPublishReleaseItem[]>('GET', `/vault/v1/sites/${encodeURIComponent(siteId)}/releases`)
+    },
+    rollbackSiteRelease(siteId: string, releaseId: string): Promise<VaultSitePublishResult> {
+      return request<VaultSitePublishResult>(
+        'POST',
+        `/vault/v1/sites/${encodeURIComponent(siteId)}/releases/${encodeURIComponent(releaseId)}/rollback`,
+      )
+    },
+    getSiteStats(siteId: string, days = 14): Promise<VaultPublishStats> {
+      return request<VaultPublishStats>('GET', `/vault/v1/sites/${encodeURIComponent(siteId)}/stats?days=${days}`)
+    },
+    getShareStats(shareId: string, days = 14): Promise<VaultPublishStats> {
+      return request<VaultPublishStats>('GET', `/vault/v1/shares/${encodeURIComponent(shareId)}/stats?days=${days}`)
     },
   }
 }

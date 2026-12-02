@@ -34,5 +34,13 @@ public class VaultPublishSiteVo {
 
     private String publicUrl;
 
+    private String customDomain;
+
+    private String domainVerifyToken;
+
+    private Boolean domainVerified;
+
+    private Date domainVerifiedAt;
+
     private List<VaultPublishPageMetaVo> pages;
 }

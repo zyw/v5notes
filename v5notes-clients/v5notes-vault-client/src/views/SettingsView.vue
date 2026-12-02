@@ -84,6 +84,8 @@ import {
   type OfficialPublishDraft,
   type OfficialPublishVisibility,
   type PublishHandle,
+  type VaultPublishReleaseItem,
+  type VaultPublishStats,
 } from '../publish'
 
 const props = defineProps<{
@@ -145,10 +147,20 @@ const publishError = ref('')
 const publishBusy = ref(false)
 const publishStatusMsg = ref('')
 const publishSlug = ref('')
+const publishDescription = ref('')
+const publishHomePath = ref('')
 const publishPwdEnabled = ref(false)
 const publishPwdInput = ref('')
 const publishChangesOpen = ref(false)
+const deleteSiteOpen = ref(false)
 const publishTree = ref<VaultTreeNode[]>([])
+const publishCustomDomain = ref('')
+const publishDomainBusy = ref(false)
+const siteStats = ref<VaultPublishStats | null>(null)
+const siteReleases = ref<VaultPublishReleaseItem[]>([])
+const releasesOpen = ref(false)
+const releasesBusy = ref(false)
+const rollbackTarget = ref<VaultPublishReleaseItem | null>(null)
 
 function deriveDefaultSlug(rootPath: string | null | undefined, name: string | null | undefined): string {
   const seg = (rootPath || name || 'my-vault')
@@ -955,13 +967,125 @@ function syncPublishFieldsFromSite() {
       visibility: site.visibility,
     }
     publishSlug.value = site.slug
+    publishDescription.value = site.description || ''
+    publishHomePath.value = site.homePath || ''
+    publishCustomDomain.value = site.customDomain || ''
     publishPwdEnabled.value = site.hasPassword
     publishPwdInput.value = ''
+    void refreshSitePhaseCData(site.siteId)
   } else {
     publishDraft.value = loadOfficialPublishDraft(props.vault?.rootPath)
     publishSlug.value = deriveDefaultSlug(props.vault?.rootPath, props.vault?.name)
+    publishDescription.value = ''
+    publishHomePath.value = ''
+    publishCustomDomain.value = ''
     publishPwdEnabled.value = false
     publishPwdInput.value = ''
+    siteStats.value = null
+    siteReleases.value = []
+  }
+}
+
+async function refreshSitePhaseCData(siteId: string) {
+  if (!props.publish || !props.account.loggedIn.value) return
+  try {
+    const [stats, releases] = await Promise.all([
+      props.publish.getSiteStats(siteId, 14),
+      props.publish.listSiteReleases(siteId),
+    ])
+    if (activePublishSite.value?.siteId !== siteId) return
+    siteStats.value = stats
+    siteReleases.value = releases
+  } catch {
+    /* keep previous stats/releases if transient failure */
+  }
+}
+
+function statBarHeight(views: number): string {
+  const max = Math.max(1, ...(siteStats.value?.daily.map(d => d.views) || [1]))
+  const pct = views > 0 ? Math.max(12, Math.round((views / max) * 100)) : 6
+  return `${pct}%`
+}
+
+async function saveCustomDomain() {
+  if (!activePublishSite.value || !props.publish) return
+  publishDomainBusy.value = true
+  publishError.value = ''
+  publishStatusMsg.value = ''
+  try {
+    const next = await props.publish.updateSiteDomain(
+      activePublishSite.value.siteId,
+      publishCustomDomain.value.trim() || null,
+    )
+    publishStatusMsg.value = next.customDomain
+      ? `已保存域名 ${next.customDomain}，请添加 TXT 解析后点击验证`
+      : '已解绑自定义域名'
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    publishDomainBusy.value = false
+  }
+}
+
+async function verifyCustomDomain() {
+  if (!activePublishSite.value || !props.publish) return
+  publishDomainBusy.value = true
+  publishError.value = ''
+  publishStatusMsg.value = ''
+  try {
+    const next = await props.publish.verifySiteDomain(activePublishSite.value.siteId)
+    publishStatusMsg.value = `域名 ${next.customDomain} DNS 验证通过`
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    publishDomainBusy.value = false
+  }
+}
+
+async function reloadReleases() {
+  if (!activePublishSite.value || !props.publish) return
+  releasesBusy.value = true
+  try {
+    siteReleases.value = await props.publish.listSiteReleases(activePublishSite.value.siteId)
+  } finally {
+    releasesBusy.value = false
+  }
+}
+
+async function confirmRollbackRelease() {
+  if (!activePublishSite.value || !rollbackTarget.value || !props.publish) return
+  const target = rollbackTarget.value
+  publishBusy.value = true
+  publishError.value = ''
+  publishStatusMsg.value = ''
+  try {
+    const res = await props.publish.rollbackSiteRelease(activePublishSite.value.siteId, target.releaseId)
+    rollbackTarget.value = null
+    await refreshSitePhaseCData(activePublishSite.value.siteId)
+    publishStatusMsg.value = `已回滚至 v${target.versionNo}（当前上线 ${res.publishedCount} 篇）`
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : String(error)
+    rollbackTarget.value = null
+  } finally {
+    publishBusy.value = false
+  }
+}
+
+async function confirmDeleteSite() {
+  if (!activePublishSite.value || !props.publish) return
+  publishBusy.value = true
+  publishError.value = ''
+  publishStatusMsg.value = ''
+  try {
+    await props.publish.deleteSite(activePublishSite.value.siteId)
+    deleteSiteOpen.value = false
+    syncPublishFieldsFromSite()
+    publishStatusMsg.value = '已下线并删除公开站点'
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : String(error)
+    deleteSiteOpen.value = false
+  } finally {
+    publishBusy.value = false
   }
 }
 
@@ -994,9 +1118,11 @@ async function savePublishDraft() {
         vaultId: props.sync?.syncStatus.value?.cloudVaultId || null,
         slug,
         title,
+        description: publishDescription.value.trim() || undefined,
         visibility: publishDraft.value.visibility,
         passwordAction,
         password: publishPwdInput.value.trim() || undefined,
+        homePath: publishHomePath.value.trim() || undefined,
       },
       props.vault.rootPath,
     )
@@ -1618,6 +1744,19 @@ watch(publishDraft, () => {
                     </div>
                   </label>
                 </div>
+                <label class="book-field">
+                  <span>站点简介</span>
+                  <input v-model="publishDescription" type="text" maxlength="300" placeholder="可选：展示在公开站点侧栏顶部" autocomplete="off" @input="onPublishTitleInput">
+                </label>
+                <label v-if="activePublishSite?.pages?.length" class="book-field">
+                  <span>站点首页</span>
+                  <select v-model="publishHomePath" @change="onPublishTitleInput">
+                    <option value="">自动选择第一篇已发布页面</option>
+                    <option v-for="pg in activePublishSite.pages" :key="pg.pageId" :value="pg.relPath">
+                      {{ pg.title }}（{{ pg.relPath }}）
+                    </option>
+                  </select>
+                </label>
                 <div class="book-field-label">可见性</div>
                 <div class="book-seg book-seg--three" role="group" aria-label="可见性">
                   <button v-for="opt in publishOptions" :key="opt.id" type="button" :aria-pressed="publishDraft.visibility === opt.id" :class="{ on: publishDraft.visibility === opt.id }" @click="setPublishVisibility(opt.id)">{{ opt.label }}</button>
@@ -1656,9 +1795,110 @@ watch(publishDraft, () => {
                   >
                     访问站点
                   </button>
+                  <button
+                    v-if="activePublishSite"
+                    type="button"
+                    class="book-danger-btn"
+                    style="margin-left:auto;"
+                    :disabled="publishBusy"
+                    @click="deleteSiteOpen = true"
+                  >
+                    下线并删除站点
+                  </button>
                 </div>
                 <p v-if="publishStatusMsg" class="book-small" role="status">{{ publishStatusMsg }}</p>
                 <p v-if="publishError" class="book-small book-danger-text" role="alert">{{ publishError }}</p>
+
+                <div v-if="activePublishSite" class="pub-phase-c-block">
+                  <div class="pub-sub-panel">
+                    <div class="pub-sub-head">
+                      <strong>自定义域名</strong>
+                      <span v-if="activePublishSite.customDomain" class="pub-chip" :class="activePublishSite.domainVerified ? 'is-new' : 'is-mod'">
+                        {{ activePublishSite.domainVerified ? '已验证' : '待验证' }}
+                      </span>
+                    </div>
+                    <div class="pub-link-row">
+                      <input
+                        v-model="publishCustomDomain"
+                        type="text"
+                        maxlength="255"
+                        placeholder="notes.example.com（留空保存可解绑）"
+                        autocomplete="off"
+                        :disabled="publishDomainBusy"
+                      >
+                      <button type="button" class="book-row-btn" :disabled="publishDomainBusy" @click="saveCustomDomain">
+                        {{ activePublishSite.customDomain ? '更新域名' : '绑定域名' }}
+                      </button>
+                      <button
+                        v-if="activePublishSite.customDomain && !activePublishSite.domainVerified"
+                        type="button"
+                        class="book-row-btn"
+                        :disabled="publishDomainBusy"
+                        @click="verifyCustomDomain"
+                      >
+                        验证解析
+                      </button>
+                    </div>
+                    <div v-if="activePublishSite.customDomain && activePublishSite.domainVerifyToken" class="pub-dns-hint">
+                      <span>CNAME 指向发布网关，并添加 TXT 记录：</span>
+                      <code>_v5notes.{{ activePublishSite.customDomain }}</code>
+                      <span>→</span>
+                      <code>{{ activePublishSite.domainVerifyToken }}</code>
+                    </div>
+                  </div>
+
+                  <div v-if="siteStats" class="pub-sub-panel">
+                    <div class="pub-sub-head">
+                      <strong>访问统计（近 14 天）</strong>
+                      <span class="pub-muted-note">
+                        总计 {{ siteStats.totalViews }} · 近 7 天 {{ siteStats.last7DaysViews }} · 今日 {{ siteStats.todayViews }}
+                      </span>
+                    </div>
+                    <div class="pub-stats-bars" aria-label="近 14 天访问趋势">
+                      <div
+                        v-for="pt in siteStats.daily"
+                        :key="pt.date"
+                        class="pub-stat-bar-wrap"
+                        :title="`${pt.date}: ${pt.views} 次`"
+                      >
+                        <div class="pub-stat-bar" :style="{ height: statBarHeight(pt.views) }" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="pub-sub-panel">
+                    <div class="pub-sub-head">
+                      <strong>发布历史（{{ siteReleases.length }}）</strong>
+                      <div style="display:flex;gap:6px;">
+                        <button type="button" class="book-row-btn" :disabled="releasesBusy" @click="releasesOpen = !releasesOpen">
+                          {{ releasesOpen ? '收起' : '展开记录' }}
+                        </button>
+                        <button v-if="releasesOpen" type="button" class="book-row-btn" :disabled="releasesBusy" @click="reloadReleases">
+                          刷新
+                        </button>
+                      </div>
+                    </div>
+                    <div v-if="releasesOpen" class="pub-release-list">
+                      <p v-if="!siteReleases.length" class="pub-muted-note">暂无发布快照</p>
+                      <div v-for="(rel, idx) in siteReleases" :key="rel.releaseId" class="pub-release-row">
+                        <div class="pub-release-copy">
+                          <strong>v{{ rel.versionNo }} · {{ rel.summary || `${rel.publishedCount} 篇` }}</strong>
+                          <span>{{ new Date(rel.createTime).toLocaleString() }} · {{ rel.publishedCount }} 篇</span>
+                        </div>
+                        <button
+                          v-if="idx > 0"
+                          type="button"
+                          class="book-row-btn"
+                          :disabled="publishBusy"
+                          @click="rollbackTarget = rel"
+                        >
+                          回滚
+                        </button>
+                        <span v-else class="pub-chip is-live">当前</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </template>
             </div>
           </section>
@@ -1726,6 +1966,25 @@ watch(publishDraft, () => {
       @cancel="deleteOpen = false"
       @confirm="confirmDeleteVault"
     />
+    <ConfirmDialog
+      :open="deleteSiteOpen"
+      :title="`下线并删除站点「${activePublishSite?.title ?? ''}」？`"
+      message="将永久删除该站点在云端的已发布页面快照与关联附件，外部公开链接立即失效。本地库中的原始笔记文件不会被删除或改动。"
+      confirm-label="确认下线并删除"
+      danger
+      :busy="publishBusy"
+      @cancel="deleteSiteOpen = false"
+      @confirm="confirmDeleteSite"
+    />
+    <ConfirmDialog
+      :open="rollbackTarget !== null"
+      :title="`回滚至发布版本 v${rollbackTarget?.versionNo ?? ''}？`"
+      :message="`将使用 v${rollbackTarget?.versionNo ?? ''} 快照（共 ${rollbackTarget?.publishedCount ?? 0} 篇）覆盖当前线上站点，并自动生成新的历史版本记录。`"
+      confirm-label="确认回滚"
+      :busy="publishBusy"
+      @cancel="rollbackTarget = null"
+      @confirm="confirmRollbackRelease"
+    />
     <PublishChangesDialog
       v-if="props.publish && vault"
       :open="publishChangesOpen"
@@ -1734,7 +1993,7 @@ watch(publishDraft, () => {
       :tree="publishTree"
       :publish="props.publish"
       @close="publishChangesOpen = false"
-      @published="publishStatusMsg = $event"
+      @published="publishStatusMsg = $event; activePublishSite && refreshSitePhaseCData(activePublishSite.siteId)"
     />
   </section>
 </template>
@@ -2256,7 +2515,7 @@ a.side-nav-item:visited { color: var(--muted); }
 .book-field { display: grid; gap: 5px; margin-top: 14px; }
 .book-field > span, .book-field-label { font-size: 10px; letter-spacing: 0.04em; color: var(--muted); }
 .book-field-label { display: block; margin: 13px 0 7px; }
-.book-field input, .book-input {
+.book-field input, .book-field select, .book-input {
   width: 100%;
   height: 34px;
   padding: 0 10px;
@@ -2269,7 +2528,7 @@ a.side-nav-item:visited { color: var(--muted); }
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 .book-field input::placeholder { color: color-mix(in srgb, var(--muted) 65%, transparent); }
-.book-field input:focus {
+.book-field input:focus, .book-field select:focus {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
   outline: none;

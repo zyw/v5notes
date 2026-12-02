@@ -1,6 +1,7 @@
 # 构建并上传 v5notes 桌面端安装包与更新包。
 #
-# 平台：macOS Apple 芯片、macOS Intel、Windows x64（不发布 Linux）。
+# 平台：macOS Apple 芯片、macOS Intel、Windows x64、Linux x64、Linux ARM64。
+# Linux 用 GitHub 原生 runner（ubuntu-22.04 / ubuntu-24.04-arm），非交叉编译。
 # 触发：推送 v* tag，或 Actions → Run workflow。
 #
 # 需要仓库 Secrets：
@@ -155,6 +156,14 @@ jobs:
             rust_target: x86_64-pc-windows-msvc
             artifact_key: windows-x86_64
             updater_name: ""
+          - platform: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            artifact_key: linux-x86_64
+            updater_name: v5notes_x64.AppImage.tar.gz
+          - platform: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+            artifact_key: linux-aarch64
+            updater_name: v5notes_aarch64.AppImage.tar.gz
     runs-on: ${{ matrix.platform }}
     defaults:
       run:
@@ -184,6 +193,12 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2
 
       - name: Import Windows code signing certificate
         if: runner.os == 'Windows'
@@ -262,6 +277,23 @@ jobs:
               fi
               cp "$dmg" "${out}/${base}"
             done
+          elif [[ "$ARTIFACT_KEY" == linux-* ]]; then
+            shopt -s nullglob
+            for f in "${bundle}/appimage"/*; do
+              cp "$f" "${out}/$(basename "$f")"
+            done
+            for f in "${bundle}/deb"/*; do
+              cp "$f" "${out}/$(basename "$f")"
+            done
+            if [[ ! -f "${out}/${UPDATER_NAME}" ]]; then
+              echo "找不到 Linux 更新包 ${UPDATER_NAME}" >&2
+              find "src-tauri/target/${RUST_TARGET}/release/bundle" -type f -print >&2 || true
+              exit 1
+            fi
+            if [[ ! -f "${out}/${UPDATER_NAME}.sig" ]]; then
+              echo "缺少 ${UPDATER_NAME}.sig。确认更新私钥已配置且 createUpdaterArtifacts 已启用。" >&2
+              exit 1
+            fi
           else
             shopt -s nullglob
             for f in "${bundle}/nsis"/*; do
@@ -317,6 +349,10 @@ jobs:
           test -f dist/v5notes_x64.app.tar.gz.sig
           test -f "dist/v5notes_${{ needs.resolve.outputs.version }}_x64-setup.nsis.zip"
           test -f "dist/v5notes_${{ needs.resolve.outputs.version }}_x64-setup.nsis.zip.sig"
+          test -f dist/v5notes_x64.AppImage.tar.gz
+          test -f dist/v5notes_x64.AppImage.tar.gz.sig
+          test -f dist/v5notes_aarch64.AppImage.tar.gz
+          test -f dist/v5notes_aarch64.AppImage.tar.gz.sig
 
       - name: Prepare release notes and latest.json
         env:

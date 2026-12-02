@@ -3,6 +3,8 @@ name: Publish v5notes2 API image
 # 创建并发布 GitHub Release 时打包推送 API 镜像；也可在 Actions 里手动跑。
 # 镜像版本：手动输入优先；未输入则用当前 Release（发布事件）或最新正式 Release 的 tag。
 # tag 解析：v2.0.1 / 2.0.1 → 镜像标签 2.0.1。
+# 同一镜像推两处：onedev.v5ai.xin/docker-imgs/v5notes2-api 和
+# ghcr.io/zyw/v5notes/v5notes2-api（GitHub Packages，用 GITHUB_TOKEN 认证）。
 
 on:
   release:
@@ -16,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   publish:
@@ -97,17 +100,26 @@ jobs:
           fi
 
           version="$(normalize_version "$raw_tag")"
-          tags="$IMAGE:sha-$GITHUB_SHA,$IMAGE:$version"
-          echo "版本来源: $source（$raw_tag）→ $IMAGE:$version"
+          ghcr_image="ghcr.io/${GITHUB_REPOSITORY,,}/v5notes2-api"
+          tags="$IMAGE:sha-$GITHUB_SHA,$IMAGE:$version,$ghcr_image:sha-$GITHUB_SHA,$ghcr_image:$version"
+          echo "版本来源: $source（$raw_tag）→ $IMAGE:$version + $ghcr_image:$version"
           printf 'tags=%s\n' "$tags" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
-      - uses: docker/login-action@v4
+      - name: Log in to OneDev registry
+        uses: docker/login-action@v4
         with:
           registry: onedev.v5ai.xin
           username: ${{ secrets.ONEDEV_USERNAME || vars.ONEDEV_USERNAME }}
           password: ${{ secrets.ONEDEV_TOKEN }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       - name: Build and push
         uses: docker/build-push-action@v7
@@ -116,3 +128,4 @@ jobs:
           file: v5notes2/docker/server/Dockerfile
           push: true
           tags: ${{ steps.image.outputs.tags }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

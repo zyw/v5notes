@@ -80,8 +80,8 @@ npm run tauri -- signer generate -w ~/vault-updater.key
 
 **手动发版**（不走 CI 时）：
 
-1. 用更新私钥构建，`bundle.createUpdaterArtifacts` 会产出 `.app.tar.gz` / `_x64-setup.nsis.zip` 与同名 `.sig`。
-2. 把 macOS 更新包改名为 `vault_aarch64.app.tar.gz`（及同名 `.sig`）。
+1. 用更新私钥构建，`bundle.createUpdaterArtifacts` 会产出 `.app.tar.gz` / `_x64-setup.nsis.zip` / `.AppImage.tar.gz` 与同名 `.sig`。
+2. 把 macOS 更新包改名为 `vault_aarch64.app.tar.gz`、`vault_x64.app.tar.gz`，Linux 改名为 `vault_x64.AppImage.tar.gz`、`vault_aarch64.AppImage.tar.gz`（及同名 `.sig`）。
 3. 生成清单并作为附件上传到对应的 `v<版本>` Release：
 
 ```bash

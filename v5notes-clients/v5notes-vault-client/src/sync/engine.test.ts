@@ -133,6 +133,7 @@ function makeFs(seed: Record<string, string> = {}) {
 
 interface ApiOverrides {
   manifests?: VaultManifest[]
+  onBind?: (vaultId: string, body: { replicaId: string; deviceId: string; clientInfo?: string }) => VaultBindResult
   onPut?: (args: { path: string; baseRev?: number | null }) => VaultFileMeta | never
   onDelete?: (args: { path: string; baseRev: number }) => VaultFileMeta | never
   onRename?: (args: { from: string; to: string; baseRev: number }) => VaultFileMeta | never
@@ -158,7 +159,9 @@ function makeApi(overrides: ApiOverrides = {}): VaultSyncApi & { calls: string[]
     async listVaults() {
       throw new Error('not used')
     },
-    async bind(): Promise<VaultBindResult> {
+    async bind(vaultId: string, body: { replicaId: string; deviceId: string; clientInfo?: string }): Promise<VaultBindResult> {
+      calls.push(`bind:${vaultId}`)
+      if (overrides.onBind) return overrides.onBind(vaultId, body)
       throw new Error('not used')
     },
     async listReplicas() {
@@ -950,5 +953,201 @@ describe('proxy attachment download auth', () => {
     expect(status.status).toBe('error')
     expect(status.message).toBe('认证失败，无法访问系统资源')
     expect(files.has('attachments/pic.png')).toBe(false)
+  })
+})
+
+describe('push 409 conflict resolution & self-healing', () => {
+  it('adopts cloud baseline cleanly when push hits 409 and content hashes match', async () => {
+    metaFiles.clear()
+    const body = '# identical note'
+    const hash = await sha256Hex(body)
+    const { fs, files } = makeFs({ 'note.md': body })
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      manifests: [{ cursor: '20', hasMore: false, changes: [] }],
+      onPut: ({ path }) => {
+        throw new VaultSyncApiError('rev conflict', 409, 'vault.conflict.rev', {
+          code: 'vault.conflict.rev',
+          path,
+          fileId: 'f-cloud-1',
+          remoteRev: 4,
+          contentHash: hash,
+          size: body.length,
+        })
+      },
+      onGetContent: (path) => ({
+        fileId: 'f-cloud-1',
+        path,
+        remoteRev: 4,
+        contentHash: hash,
+        size: body.length,
+        body,
+      }),
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(status.conflictPaths).toEqual([])
+    expect([...files.keys()].filter(k => k.includes('冲突'))).toHaveLength(0)
+    const state = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(state.files['note.md']).toMatchObject({
+      fileId: 'f-cloud-1',
+      remoteRev: 4,
+      status: 'clean',
+      localHash: hash,
+    })
+  })
+
+  it('creates and uploads a real conflict copy when push hits 409 and contents differ', async () => {
+    metaFiles.clear()
+    const localBody = '# local edits'
+    const remoteBody = '# cloud edits'
+    const remoteHash = await sha256Hex(remoteBody)
+    const { fs, files } = makeFs({ 'note.md': localBody })
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      manifests: [{ cursor: '20', hasMore: false, changes: [] }],
+      onPut: ({ path }) => {
+        if (path === 'note.md') {
+          throw new VaultSyncApiError('rev conflict', 409, 'vault.conflict.rev', {
+            code: 'vault.conflict.rev',
+            path,
+            fileId: 'f-cloud-2',
+            remoteRev: 7,
+            contentHash: remoteHash,
+            size: remoteBody.length,
+          })
+        }
+        return {
+          fileId: 'f-copy',
+          path,
+          remoteRev: 1,
+          contentHash: 'sha256:' + 'c'.repeat(64),
+          size: localBody.length,
+          type: 'note',
+          cursor: '21',
+        }
+      },
+      onGetContent: (path) => ({
+        fileId: 'f-cloud-2',
+        path,
+        remoteRev: 7,
+        contentHash: remoteHash,
+        size: remoteBody.length,
+        body: remoteBody,
+      }),
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('conflict')
+    expect(status.conflictPaths).toHaveLength(1)
+    const copyPath = status.conflictPaths[0]!
+    expect(copyPath).toContain('冲突')
+    expect(copyPath).not.toBe('note.md')
+    expect(files.get('note.md')).toBe(remoteBody)
+    expect(files.get(copyPath)).toBe(localBody)
+    expect(api.calls.some(c => c.startsWith(`put:${copyPath}:`))).toBe(true)
+
+    const state = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(state.files['note.md']).toMatchObject({
+      fileId: 'f-cloud-2',
+      remoteRev: 7,
+      status: 'clean',
+    })
+    expect(state.files[copyPath]).toMatchObject({
+      fileId: 'f-copy',
+      status: 'clean',
+    })
+  })
+
+  it('resets lastCursor to null when sync-state.json is missing and skips 404 historical upserts', async () => {
+    metaFiles.clear()
+    const { fs, files } = makeFs()
+    const staleConfig = makeVaultJson()
+    staleConfig.binding.lastCursor = '99999'
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(staleConfig))
+
+    const api = makeApi({
+      manifests: [
+        {
+          cursor: '150',
+          hasMore: false,
+          changes: [
+            change({ path: 'deleted-later.md', remoteRev: 1 }),
+            change({ path: 'surviving.md', remoteRev: 2 }),
+          ],
+        },
+      ],
+      onGetContent: (path, rev) => {
+        if (path === 'deleted-later.md') {
+          throw new VaultSyncApiError('文件不存在', 404, 'vault.file.not.found')
+        }
+        return {
+          fileId: 'f-' + path,
+          path,
+          remoteRev: rev ?? 2,
+          contentHash: 'sha256:' + '0'.repeat(64),
+          size: 14,
+          body: 'remote-content',
+        }
+      },
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(api.calls).toContain('manifest:')
+    expect(api.calls).not.toContain('manifest:99999')
+    expect(files.has('deleted-later.md')).toBe(false)
+    expect(files.get('surviving.md')).toBe('remote-content')
+    expect(status.lastCursor).toBe('150')
+  })
+
+  it('resets lastCursor and clears sync-state.json when bind switches to a different cloudVaultId', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs()
+    const existingConfig = makeVaultJson()
+    existingConfig.binding.cloudVaultId = 'old-vault'
+    existingConfig.binding.lastCursor = '8888'
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(existingConfig))
+    metaFiles.set(`${ROOT}/.v5notes/sync-state.json`, JSON.stringify({
+      schemaVersion: 1,
+      files: {
+        'old.md': {
+          fileId: 'f-old',
+          identityKey: 'old.md',
+          localHash: 'sha256:' + '1'.repeat(64),
+          remoteRev: 3,
+          status: 'clean',
+          size: 5,
+          mtimeMs: 0,
+        },
+      },
+    }))
+
+    const api = makeApi({
+      onBind: (vaultId, body) => ({
+        vaultId,
+        replicaId: body.replicaId,
+        cloudHasContent: true,
+      }),
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    await engine.bind({ existingVaultId: 'new-vault' })
+
+    const updatedConfig = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/vault.json`)!) as VaultJson
+    expect(updatedConfig.binding.cloudVaultId).toBe('new-vault')
+    expect(updatedConfig.binding.lastCursor).toBeNull()
+
+    const updatedState = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(updatedState.files).toEqual({})
   })
 })

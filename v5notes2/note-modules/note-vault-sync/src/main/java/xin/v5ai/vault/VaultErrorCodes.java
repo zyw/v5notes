@@ -40,6 +40,9 @@ public final class VaultErrorCodes {
     public static final String SHARE_EXPIRED = "vault.share.expired";
     public static final String UNLOCK_REQUIRED = "vault.publish.unlock-required";
     public static final String UNLOCK_FAILED = "vault.publish.unlock-failed";
+    public static final String DOMAIN_INVALID = "vault.publish.domain-invalid";
+    public static final String DOMAIN_CONFLICT = "vault.publish.domain-conflict";
+    public static final String DOMAIN_VERIFY_FAILED = "vault.publish.domain-verify-failed";
 
     private VaultErrorCodes() {
     }

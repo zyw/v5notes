@@ -1,9 +1,31 @@
 import { basename, dirname, join } from '@tauri-apps/api/path'
 import { save } from '@tauri-apps/plugin-dialog'
 import { writeFile } from '@tauri-apps/plugin-fs'
+import { VAULT_JSON_REL } from '../vault/skeleton'
 import { vaultFs } from '../vault/vaultFs'
 import { listBackupRelativePaths } from './listFiles'
 import { buildZipStore, defaultBackupFileName, type ZipEntry } from './zipStore'
+
+/**
+ * Strip machine-specific sync cursor and replica identity from `.v5notes/vault.json`
+ * when packaging a backup zip, so restoring a backup onto a fresh machine or vault
+ * triggers a full manifest pull rather than skipping past cloud files with a stale cursor.
+ */
+export function sanitizeVaultJsonForBackup(raw: Uint8Array): Uint8Array {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(raw)) as {
+      binding?: Record<string, unknown> | null
+    }
+    if (parsed && typeof parsed === 'object' && parsed.binding && typeof parsed.binding === 'object') {
+      parsed.binding.lastCursor = null
+      parsed.binding.replicaId = null
+      return new TextEncoder().encode(`${JSON.stringify(parsed, null, 2)}\n`)
+    }
+    return raw
+  } catch {
+    return raw
+  }
+}
 
 export interface BackupResult {
   fileCount: number
@@ -35,7 +57,8 @@ export async function backupVaultToZip(
   for (let i = 0; i < paths.length; i++) {
     const rel = paths[i]!
     options?.onProgress?.({ total: paths.length, done: i, current: rel })
-    const data = await vaultFs.readBytes(rootPath, rel)
+    const raw = await vaultFs.readBytes(rootPath, rel)
+    const data = rel === VAULT_JSON_REL ? sanitizeVaultJsonForBackup(raw) : raw
     entries.push({ path: rel, data })
   }
   options?.onProgress?.({ total: paths.length, done: paths.length })

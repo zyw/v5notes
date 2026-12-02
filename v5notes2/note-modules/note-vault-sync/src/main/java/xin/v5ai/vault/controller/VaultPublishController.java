@@ -21,9 +21,12 @@ import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.bo.VaultPublishSiteUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
 import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
+import xin.v5ai.vault.domain.bo.VaultSiteDomainBo;
 import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
 import xin.v5ai.vault.domain.vo.VaultPublishFeaturesVo;
+import xin.v5ai.vault.domain.vo.VaultPublishReleaseVo;
 import xin.v5ai.vault.domain.vo.VaultPublishSiteVo;
+import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
 import xin.v5ai.vault.domain.vo.VaultShareVo;
 import xin.v5ai.vault.domain.vo.VaultSitePublishResultVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
@@ -85,6 +88,42 @@ public class VaultPublishController extends BaseController {
     public R<Void> deleteSite(@PathVariable String siteId) {
         publishService.deleteSite(LoginHelper.getUserId(), parseId(siteId, "siteId"));
         return R.ok();
+    }
+
+    @PutMapping("/sites/{siteId}/domain")
+    public R<VaultPublishSiteVo> updateSiteDomain(@PathVariable String siteId, @Valid @RequestBody VaultSiteDomainBo bo) {
+        return R.ok(publishService.updateSiteDomain(LoginHelper.getUserId(), parseId(siteId, "siteId"), bo.getCustomDomain()));
+    }
+
+    @PostMapping("/sites/{siteId}/domain/verify")
+    public R<VaultPublishSiteVo> verifySiteDomain(@PathVariable String siteId) {
+        return R.ok(publishService.verifySiteDomain(LoginHelper.getUserId(), parseId(siteId, "siteId")));
+    }
+
+    @GetMapping("/sites/{siteId}/releases")
+    public R<List<VaultPublishReleaseVo>> listSiteReleases(@PathVariable String siteId) {
+        return R.ok(publishService.listSiteReleases(LoginHelper.getUserId(), parseId(siteId, "siteId")));
+    }
+
+    @PostMapping("/sites/{siteId}/releases/{releaseId}/rollback")
+    public R<VaultSitePublishResultVo> rollbackSiteRelease(@PathVariable String siteId, @PathVariable String releaseId) {
+        return R.ok(publishService.rollbackSiteRelease(
+            LoginHelper.getUserId(),
+            parseId(siteId, "siteId"),
+            parseId(releaseId, "releaseId")
+        ));
+    }
+
+    @GetMapping("/sites/{siteId}/stats")
+    public R<VaultPublishStatsVo> getSiteStats(@PathVariable String siteId,
+                                               @RequestParam(value = "days", defaultValue = "14") int days) {
+        return R.ok(publishService.getSiteStats(LoginHelper.getUserId(), parseId(siteId, "siteId"), days));
+    }
+
+    @GetMapping("/shares/{shareId}/stats")
+    public R<VaultPublishStatsVo> getShareStats(@PathVariable String shareId,
+                                                @RequestParam(value = "days", defaultValue = "14") int days) {
+        return R.ok(publishService.getShareStats(LoginHelper.getUserId(), parseId(shareId, "shareId"), days));
     }
 
     private static Long parseId(String raw, String field) {

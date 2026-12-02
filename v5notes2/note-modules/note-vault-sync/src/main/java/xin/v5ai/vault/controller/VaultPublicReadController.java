@@ -1,6 +1,7 @@
 package xin.v5ai.vault.controller;
 
 import cn.dev33.satoken.annotation.SaIgnore;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -16,10 +17,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.common.core.domain.R;
+import xin.v5ai.common.core.utils.ServletUtils;
 import xin.v5ai.common.satoken.utils.LoginHelper;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.VaultPublishAsset;
 import xin.v5ai.vault.domain.bo.VaultPublicUnlockBo;
+import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
 import xin.v5ai.vault.domain.vo.VaultPublicPageVo;
 import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
 import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
@@ -37,6 +40,11 @@ public class VaultPublicReadController {
 
     private final IVaultPublishService publishService;
 
+    @GetMapping("/resolve-domain")
+    public R<VaultDomainResolveVo> resolveDomain(@RequestParam("host") String host) {
+        return R.ok(publishService.resolveCustomDomain(host));
+    }
+
     @GetMapping("/s/{token}")
     public R<VaultPublicShareVo> getShare(
         @PathVariable String token,
@@ -46,8 +54,11 @@ public class VaultPublicReadController {
     }
 
     @PostMapping("/s/{token}/unlock")
-    public R<VaultPublicUnlockVo> unlockShare(@PathVariable String token, @Valid @RequestBody VaultPublicUnlockBo bo) {
-        return R.ok(publishService.unlockPublicShare(token, bo.getPassword()));
+    public R<VaultPublicUnlockVo> unlockShare(
+        @PathVariable String token,
+        @Valid @RequestBody VaultPublicUnlockBo bo,
+        HttpServletRequest request) {
+        return R.ok(publishService.unlockPublicShare(token, bo.getPassword(), ServletUtils.getClientIP(request)));
     }
 
     @GetMapping("/p/{slug}")
@@ -59,8 +70,11 @@ public class VaultPublicReadController {
     }
 
     @PostMapping("/p/{slug}/unlock")
-    public R<VaultPublicUnlockVo> unlockSite(@PathVariable String slug, @Valid @RequestBody VaultPublicUnlockBo bo) {
-        return R.ok(publishService.unlockPublicSite(slug, bo.getPassword()));
+    public R<VaultPublicUnlockVo> unlockSite(
+        @PathVariable String slug,
+        @Valid @RequestBody VaultPublicUnlockBo bo,
+        HttpServletRequest request) {
+        return R.ok(publishService.unlockPublicSite(slug, bo.getPassword(), ServletUtils.getClientIP(request)));
     }
 
     @GetMapping("/p/{slug}/page")

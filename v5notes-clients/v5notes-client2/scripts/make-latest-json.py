@@ -15,8 +15,14 @@ from typing import Optional
 from urllib.parse import quote
 
 
-UPDATER_SUFFIXES = (".app.tar.gz", ".nsis.zip")
-REQUIRED_PLATFORMS = ("darwin-aarch64", "darwin-x86_64", "windows-x86_64")
+UPDATER_SUFFIXES = (".app.tar.gz", ".nsis.zip", ".appimage.tar.gz")
+REQUIRED_PLATFORMS = (
+    "darwin-aarch64",
+    "darwin-x86_64",
+    "windows-x86_64",
+    "linux-x86_64",
+    "linux-aarch64",
+)
 
 
 def platform_for(name: str) -> Optional[str]:
@@ -89,12 +95,14 @@ def build_manifest(
     missing = [name for name in REQUIRED_PLATFORMS if name not in platforms]
     if missing:
         raise SystemExit(
-            "清单必须同时包含 macOS Apple 芯片、macOS Intel 和 Windows x64，当前缺少："
+            "清单必须同时包含 macOS Apple 芯片、macOS Intel、Windows x64、"
+            "Linux x64 和 Linux ARM64，当前缺少："
             + "、".join(missing)
             + "。\n"
             "需要 v5notes_aarch64.app.tar.gz、v5notes_x64.app.tar.gz、"
-            "v5notes_<version>_x64-setup.nsis.zip，以及各自的 .sig。"
-            "Linux 包不会写入清单。"
+            "v5notes_<version>_x64-setup.nsis.zip、"
+            "v5notes_x64.AppImage.tar.gz、v5notes_aarch64.AppImage.tar.gz，"
+            "以及各自的 .sig。"
         )
 
     return {

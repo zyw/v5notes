@@ -240,7 +240,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             <div>
               <strong>单篇公开链接</strong>
               <p class="pub-muted-note">
-                {{ existingShare ? `快照更新于 ${new Date(existingShare.lastSyncedAt).toLocaleString()}` : '开启后仅分享当前笔记快照，不影响库内其他文件' }}
+                {{
+                  existingShare
+                    ? `快照更新于 ${new Date(existingShare.lastSyncedAt).toLocaleString()} · 累计阅读 ${existingShare.viewCount ?? 0} 次`
+                    : '开启后仅分享当前笔记快照，不影响库内其他文件'
+                }}
               </p>
             </div>
             <button

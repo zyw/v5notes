@@ -1,0 +1,326 @@
+import type { PublicAsset, PublicPageMeta } from './api'
+
+export interface OutlineItem {
+  level: number
+  text: string
+  id: string
+}
+
+export interface RenderMarkdownOptions {
+  currentRelPath?: string
+  assets?: PublicAsset[] | null
+  publishedPages?: PublicPageMeta[] | null
+  siteSlug?: string
+  unlockToken?: string
+}
+
+export interface RenderedMarkdown {
+  html: string
+  outline: OutlineItem[]
+}
+
+export function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function stripFrontmatter(markdown: string): string {
+  const normalized = (markdown || '').replace(/\r\n/g, '\n')
+  if (!normalized.startsWith('---\n')) return normalized
+  const endIdx = normalized.indexOf('\n---\n', 4)
+  if (endIdx !== -1) return normalized.slice(endIdx + 5)
+  if (normalized.endsWith('\n---')) return ''
+  return normalized
+}
+
+function resolveRelativePath(baseRelPath: string | undefined, target: string): string {
+  const cleanTarget = target.split('#')[0].split('?')[0].trim().replace(/\\/g, '/')
+  if (!cleanTarget) return ''
+  if (cleanTarget.startsWith('/')) return cleanTarget.replace(/^\/+/, '')
+  const dirParts = (baseRelPath || '').replace(/\\/g, '/').split('/').slice(0, -1)
+  const stack = [...dirParts]
+  for (const seg of cleanTarget.split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') {
+      if (stack.length > 0) stack.pop()
+    } else {
+      stack.push(seg)
+    }
+  }
+  return stack.join('/')
+}
+
+function findAssetUrl(target: string, options: RenderMarkdownOptions): string | null {
+  const assets = options.assets || []
+  if (assets.length === 0) return null
+  const resolved = resolveRelativePath(options.currentRelPath, target)
+  const fileName = resolved.split('/').pop() || target
+  const hit =
+    assets.find(a => a.relPath === resolved)
+    || assets.find(a => a.relPath === target)
+    || assets.find(a => a.relPath.endsWith(`/${fileName}`) || a.relPath === fileName)
+  if (!hit) return null
+  if (!options.unlockToken) return hit.url
+  const sep = hit.url.includes('?') ? '&' : '?'
+  return `${hit.url}${sep}unlock=${encodeURIComponent(options.unlockToken)}`
+}
+
+function findPublishedPage(target: string, options: RenderMarkdownOptions): PublicPageMeta | null {
+  const pages = options.publishedPages || []
+  if (pages.length === 0) return null
+  const clean = target.split('#')[0].split('?')[0].trim()
+  const resolved = resolveRelativePath(options.currentRelPath, clean)
+  const withMd = /\.[a-z0-9]+$/i.test(clean) ? clean : `${clean}.md`
+  const resolvedMd = /\.[a-z0-9]+$/i.test(resolved) ? resolved : `${resolved}.md`
+  return (
+    pages.find(
+      p =>
+        p.relPath === resolved
+        || p.relPath === resolvedMd
+        || p.relPath === clean
+        || p.relPath === withMd
+        || p.permalink === clean
+        || p.title === clean,
+    ) || null
+  )
+}
+
+function isSafeHttpUrl(url: string): boolean {
+  const lower = url.trim().toLowerCase()
+  return lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('#')
+}
+
+function renderInline(raw: string, options: RenderMarkdownOptions): string {
+  const placeholders: string[] = []
+  const stash = (html: string): string => {
+    const idx = placeholders.length
+    placeholders.push(html)
+    return `\u0000PH_${idx}\u0000`
+  }
+
+  let text = raw
+  // 1. Inline code
+  text = text.replace(/`([^`\n]+)`/g, (_m, code: string) => stash(`<code>${escapeHtml(code)}</code>`))
+
+  // 2. Wiki embeds ![[asset]]
+  text = text.replace(/!\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|([^\]]*))?\]\]/g, (_m, target: string, alias?: string) => {
+    const label = escapeHtml((alias || target).trim())
+    const assetUrl = findAssetUrl(target.trim(), options)
+    if (!assetUrl) {
+      return stash(`<span class="missing-asset">[附件不可用: ${label}]</span>`)
+    }
+    return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}" loading="lazy" />`)
+  })
+
+  // 3. Markdown images ![alt](url)
+  text = text.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (_m, alt: string, rawHref: string) => {
+    const href = rawHref.trim().split(/\s+["']/)[0].replace(/^<|>$/g, '')
+    const label = escapeHtml(alt.trim())
+    if (isSafeHttpUrl(href)) {
+      return stash(`<img src="${escapeHtml(href)}" alt="${label}" loading="lazy" />`)
+    }
+    const assetUrl = findAssetUrl(href, options)
+    if (!assetUrl) {
+      return stash(`<span class="missing-asset">[图片未包含: ${label || escapeHtml(href)}]</span>`)
+    }
+    return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}" loading="lazy" />`)
+  })
+
+  // 4. Wikilinks [[Target|Label]]
+  text = text.replace(/\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|([^\]]*))?\]\]/g, (_m, target: string, alias?: string) => {
+    const label = escapeHtml((alias || target).trim())
+    const page = findPublishedPage(target.trim(), options)
+    if (page && options.siteSlug) {
+      return stash(
+        `<a class="internal-link" data-site-path="${escapeHtml(page.relPath)}" href="/p/${encodeURIComponent(options.siteSlug)}/${page.relPath.split('/').map(encodeURIComponent).join('/')}">${label}</a>`,
+      )
+    }
+    return stash(`<span class="unpublished-link" title="未发布文档">${label}</span>`)
+  })
+
+  // 5. Markdown links [label](href)
+  text = text.replace(/\[([^\]]+)\]\(([^)\n]+)\)/g, (_m, label: string, rawHref: string) => {
+    const href = rawHref.trim().split(/\s+["']/)[0].replace(/^<|>$/g, '')
+    const safeLabel = escapeHtml(label)
+    if (href.startsWith('#')) {
+      return stash(`<a href="${escapeHtml(href)}">${safeLabel}</a>`)
+    }
+    if (isSafeHttpUrl(href)) {
+      return stash(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`)
+    }
+    const page = findPublishedPage(href, options)
+    if (page && options.siteSlug) {
+      return stash(
+        `<a class="internal-link" data-site-path="${escapeHtml(page.relPath)}" href="/p/${encodeURIComponent(options.siteSlug)}/${page.relPath.split('/').map(encodeURIComponent).join('/')}">${safeLabel}</a>`,
+      )
+    }
+    const assetUrl = findAssetUrl(href, options)
+    if (assetUrl) {
+      return stash(`<a href="${escapeHtml(assetUrl)}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`)
+    }
+    return stash(`<span class="unpublished-link" title="未发布文档">${safeLabel}</span>`)
+  })
+
+  text = escapeHtml(text)
+  text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  text = text.replace(/~~([^~]+)~~/g, '<del>$1</del>')
+  text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>')
+
+  return text.replace(/\u0000PH_(\d+)\u0000/g, (_m, idx: string) => placeholders[Number(idx)] || '')
+}
+
+function slugifyHeading(text: string, index: number): string {
+  const base = text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .replace(/\s+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return base ? `h-${base}-${index}` : `h-sec-${index}`
+}
+
+export function renderMarkdown(rawMarkdown: string, options: RenderMarkdownOptions = {}): RenderedMarkdown {
+  const lines = stripFrontmatter(rawMarkdown).split('\n')
+  const outline: OutlineItem[] = []
+  const chunks: string[] = []
+  let i = 0
+  let headingSeq = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    const trimmed = line.trim()
+
+    if (!trimmed) {
+      i += 1
+      continue
+    }
+
+    // Fenced code block
+    if (trimmed.startsWith('```')) {
+      const lang = escapeHtml(trimmed.slice(3).trim())
+      const codeLines: string[] = []
+      i += 1
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i])
+        i += 1
+      }
+      i += 1
+      const langAttr = lang ? ` class="language-${lang}"` : ''
+      chunks.push(`<pre><code${langAttr}>${escapeHtml(codeLines.join('\n'))}</code></pre>`)
+      continue
+    }
+
+    // Horizontal rule
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      chunks.push('<hr />')
+      i += 1
+      continue
+    }
+
+    // Headings h1-h4
+    const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed)
+    if (headingMatch) {
+      const level = headingMatch[1].length
+      const rawTitle = headingMatch[2].trim()
+      headingSeq += 1
+      const id = slugifyHeading(rawTitle, headingSeq)
+      outline.push({ level, text: rawTitle, id })
+      chunks.push(`<h${level} id="${escapeHtml(id)}">${renderInline(rawTitle, options)}</h${level}>`)
+      i += 1
+      continue
+    }
+
+    // Blockquote
+    if (trimmed.startsWith('>')) {
+      const quoteLines: string[] = []
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ''))
+        i += 1
+      }
+      chunks.push(`<blockquote><p>${quoteLines.map(l => renderInline(l, options)).join('<br />')}</p></blockquote>`)
+      continue
+    }
+
+    // Simple pipe table
+    if (trimmed.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+      const splitRow = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map(cell => cell.trim())
+      const headers = splitRow(trimmed)
+      i += 2
+      const bodyRows: string[][] = []
+      while (i < lines.length && lines[i].trim().includes('|')) {
+        bodyRows.push(splitRow(lines[i]))
+        i += 1
+      }
+      const thead = `<thead><tr>${headers.map(h => `<th>${renderInline(h, options)}</th>`).join('')}</tr></thead>`
+      const tbody = bodyRows.length
+        ? `<tbody>${bodyRows.map(r => `<tr>${r.map(c => `<td>${renderInline(c, options)}</td>`).join('')}</tr>`).join('')}</tbody>`
+        : ''
+      chunks.push(`<table>${thead}${tbody}</table>`)
+      continue
+    }
+
+    // Unordered / task list
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items: string[] = []
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        const body = lines[i].trim().replace(/^[-*+]\s+/, '')
+        const taskMatch = /^\[( |x|X)\]\s+(.*)$/.exec(body)
+        if (taskMatch) {
+          const checked = taskMatch[1].toLowerCase() === 'x'
+          items.push(
+            `<li class="task-item"><input type="checkbox" disabled ${checked ? 'checked' : ''} /><span>${renderInline(taskMatch[2], options)}</span></li>`,
+          )
+        } else {
+          items.push(`<li>${renderInline(body, options)}</li>`)
+        }
+        i += 1
+      }
+      chunks.push(`<ul>${items.join('')}</ul>`)
+      continue
+    }
+
+    // Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = []
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        const body = lines[i].trim().replace(/^\d+\.\s+/, '')
+        items.push(`<li>${renderInline(body, options)}</li>`)
+        i += 1
+      }
+      chunks.push(`<ol>${items.join('')}</ol>`)
+      continue
+    }
+
+    // Paragraph (collect consecutive plain lines)
+    const paraLines: string[] = [trimmed]
+    i += 1
+    while (
+      i < lines.length
+      && lines[i].trim() !== ''
+      && !lines[i].trim().startsWith('#')
+      && !lines[i].trim().startsWith('>')
+      && !lines[i].trim().startsWith('```')
+      && !/^[-*+]\s+/.test(lines[i].trim())
+      && !/^\d+\.\s+/.test(lines[i].trim())
+    ) {
+      paraLines.push(lines[i].trim())
+      i += 1
+    }
+    chunks.push(`<p>${paraLines.map(l => renderInline(l, options)).join(' ')}</p>`)
+  }
+
+  return {
+    html: chunks.join('\n'),
+    outline,
+  }
+}

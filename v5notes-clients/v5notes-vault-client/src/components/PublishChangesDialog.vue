@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   bytesToBase64,
   guessMimeType,
+  parsePublishFrontmatter,
   scanMarkdownDependencies,
   type PublishAssetUploadPayload,
   type PublishHandle,
@@ -19,6 +20,9 @@ interface FlatNoteEntry {
   name: string
   contentHash: string
   content: string
+  fmPublish: boolean | null
+  permalink: string | null
+  fmTitle: string | null
 }
 
 const props = defineProps<{
@@ -102,7 +106,7 @@ async function hydrateLocalNotes() {
   if (!props.open) return
   loadingTree.value = true
   error.value = ''
-  selectedPaths.value = new Set(existingPageMap.value.keys())
+  const nextSelected = new Set(existingPageMap.value.keys())
   try {
     const map: Record<string, FlatNoteEntry> = {}
     for (const row of flatRows.value) {
@@ -110,17 +114,24 @@ async function hydrateLocalNotes() {
       try {
         const text = await vaultFs.readText(props.rootPath, row.path)
         const contentHash = await sha256Hex(text)
+        const fm = parsePublishFrontmatter(text)
         map[row.path] = {
           path: row.path,
           name: row.name,
           contentHash,
           content: text,
+          fmPublish: fm.publish,
+          permalink: fm.permalink,
+          fmTitle: fm.title,
         }
+        if (fm.publish === true) nextSelected.add(row.path)
+        else if (fm.publish === false) nextSelected.delete(row.path)
       } catch {
         /* ignore unreadable files */
       }
     }
     noteEntries.value = map
+    selectedPaths.value = nextSelected
   } finally {
     loadingTree.value = false
   }
@@ -212,7 +223,8 @@ async function commitPublish() {
       if (st === 'new' || st === 'modified') {
         upsertPages.push({
           relPath: path,
-          title: entry.name,
+          permalink: entry.permalink || undefined,
+          title: entry.fmTitle || entry.name,
           content: entry.content,
           sortOrder: order,
         })
@@ -329,6 +341,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 @change="toggleNote(row.path, ($event.target as HTMLInputElement).checked)"
               >
               <span class="pub-check-name" :class="{ 'is-dir': row.kind === 'dir' }">{{ row.name }}</span>
+              <span v-if="row.kind === 'note' && noteEntries[row.path]?.fmPublish === true" class="pub-chip" title="Frontmatter publish: true">FM</span>
               <span v-if="row.kind === 'note' && noteStatus(row.path) === 'new'" class="pub-chip is-new">新增</span>
               <span v-else-if="row.kind === 'note' && noteStatus(row.path) === 'modified'" class="pub-chip is-mod">已修改</span>
               <span v-else-if="row.kind === 'note' && noteStatus(row.path) === 'live'" class="pub-chip is-live">已上线</span>

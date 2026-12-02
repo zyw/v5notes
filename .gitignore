@@ -55,3 +55,5 @@ v5notes-website/node_modules
 .playwright-cli
 .vite
 /node_modules/
+v5notes-clients/v5notes-publish/node_modules
+v5notes-clients/v5notes-publish/dist

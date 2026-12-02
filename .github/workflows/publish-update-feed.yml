@@ -8,9 +8,9 @@
 #
 # 和 v5xs 的 publish-update-feed 一样：安装包由构建机（或 publish-desktop）
 # 先上传，本工作流只根据 Release 里真实存在的更新包现算清单，再上传。
-# latest.json 不入库。客户端只发布 macOS（Apple 芯片、Intel）和 Windows x64。
-# 三份更新包缺一份、或缺 .sig 时直接失败，避免一份不完整的清单换掉
-# 另一个系统的更新入口。
+# latest.json 不入库。客户端发布 macOS（Apple 芯片、Intel）、Windows x64、
+# Linux x64 和 Linux ARM64。五份更新包缺一份、或缺 .sig 时直接失败，避免
+# 一份不完整的清单换掉另一个系统的更新入口。
 #
 # Tauri 的签名打在更新包上，不打在清单上。signature 字段是构建时生成的
 # .sig 全文。这个工作流不保存、也不使用 minisign 私钥。
@@ -81,8 +81,8 @@ jobs:
 
           if ! printf '%s\n' "$assets" | grep -Eq '(app\.tar\.gz|nsis\.zip|AppImage\.tar\.gz)$'; then
             echo "Release '$tag' 没有 Tauri 更新包，无法生成清单。" >&2
-            echo "需要同时有 macOS Apple 芯片、macOS Intel 和 Windows x64 的更新包，以及同名 .sig：" >&2
-            echo "  v5notes_aarch64.app.tar.gz、v5notes_x64.app.tar.gz、v5notes_<version>_x64-setup.nsis.zip" >&2
+            echo "需要同时有 macOS Apple 芯片、macOS Intel、Windows x64、Linux x64 和 Linux ARM64 的更新包，以及同名 .sig：" >&2
+            echo "  v5notes_aarch64.app.tar.gz、v5notes_x64.app.tar.gz、v5notes_<version>_x64-setup.nsis.zip、v5notes_x64.AppImage.tar.gz、v5notes_aarch64.AppImage.tar.gz" >&2
             exit 1
           fi
 
@@ -194,7 +194,9 @@ jobs:
             --pattern '*.app.tar.gz' \
             --pattern '*.app.tar.gz.sig' \
             --pattern '*.nsis.zip' \
-            --pattern '*.nsis.zip.sig'
+            --pattern '*.nsis.zip.sig' \
+            --pattern '*.AppImage.tar.gz' \
+            --pattern '*.AppImage.tar.gz.sig'
           find dist -maxdepth 1 -type f -print
 
       - name: Generate latest.json

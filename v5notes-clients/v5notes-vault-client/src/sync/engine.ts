@@ -5,6 +5,7 @@
 
 import { join } from '@tauri-apps/api/path'
 import { readDir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
+import { VaultErrorCode } from '../models/errors'
 import type { SyncFileEntry, SyncStateJson } from '../models/sync-state'
 import { SYNC_STATE_SCHEMA_VERSION } from '../models/sync-state'
 import type { VaultJson } from '../models/vault'
@@ -145,13 +146,18 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     await writeTextFile(await join(deps.rootPath, VAULT_JSON_REL), `${JSON.stringify(config, null, 2)}\n`)
   }
 
-  async function readSyncState(): Promise<SyncStateJson> {
+  async function readSyncStateWithExistence(): Promise<{ state: SyncStateJson; existed: boolean }> {
     try {
       const raw = await readTextFile(await join(deps.rootPath, SYNC_STATE_REL))
-      return JSON.parse(raw) as SyncStateJson
+      return { state: JSON.parse(raw) as SyncStateJson, existed: true }
     } catch {
-      return { schemaVersion: SYNC_STATE_SCHEMA_VERSION, files: {} }
+      return { state: { schemaVersion: SYNC_STATE_SCHEMA_VERSION, files: {} }, existed: false }
     }
+  }
+
+  async function readSyncState(): Promise<SyncStateJson> {
+    const { state } = await readSyncStateWithExistence()
+    return state
   }
 
   async function writeSyncState(state: SyncStateJson): Promise<void> {
@@ -334,7 +340,12 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       // Remembered so this machine can recognise its own row when bound devices
       // are listed (the server never says which row is the caller's).
       rememberLocalDeviceName(auth.server, bindResult.vaultId, label)
+      const prevCloudVaultId = config.binding.cloudVaultId
       config.binding.cloudVaultId = bindResult.vaultId
+      if (prevCloudVaultId !== bindResult.vaultId) {
+        config.binding.lastCursor = null
+        await writeSyncState({ schemaVersion: SYNC_STATE_SCHEMA_VERSION, files: {} })
+      }
       await writeVaultJson(config)
 
       const localFiles = await listSyncableFiles()
@@ -433,7 +444,12 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     } catch (err) {
       // Requested rev is no longer current (design §8.2 / §9.2): skip this change
       // without writing stale bytes to disk; the newer rev in this or next cycle lands cleanly.
-      if (err instanceof VaultSyncApiError && err.isConflict) {
+      // When replaying a full manifest from cursor=null, older upserts for files deleted later
+      // return 404 — skip them so replay continues to the final delete/state.
+      if (
+        err instanceof VaultSyncApiError
+        && (err.isConflict || err.httpStatus === 404 || err.businessCode === VaultErrorCode.FILE_NOT_FOUND)
+      ) {
         return
       }
       throw err
@@ -576,6 +592,194 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     }
   }
 
+  function markPushRetryResolved(path: string): void {
+    for (const item of retryQueue.list()) {
+      if (item.kind === 'push' && item.path === path) {
+        retryQueue.markSuccess(item.id)
+      }
+    }
+  }
+
+  async function resolvePushConflict(
+    vaultId: string,
+    file: LocalScanFile,
+    entry: SyncFileEntry | undefined,
+    conflictErr: VaultSyncApiError,
+    state: SyncStateJson,
+    occupied: Set<string>,
+    replicaId: string,
+  ): Promise<void> {
+    const errData = conflictErr.data
+    const remotePath = errData
+      && typeof errData === 'object'
+      && typeof (errData as { path?: unknown }).path === 'string'
+      && (errData as { path: string }).path.length > 0
+      ? (errData as { path: string }).path
+      : file.displayPath
+
+    const markUnresolvedConflict = () => {
+      state.files[file.displayPath] = {
+        fileId: entry?.fileId ?? null,
+        identityKey: file.identityKey,
+        localHash: file.hash,
+        remoteRev: entry?.remoteRev ?? null,
+        status: 'conflict',
+        size: file.size,
+        mtimeMs: file.mtimeMs,
+      }
+      conflictPaths.push(file.displayPath)
+    }
+
+    let remote
+    try {
+      remote = await api.getContent(vaultId, remotePath)
+    } catch (err) {
+      if (
+        err instanceof VaultSyncApiError
+        && (err.httpStatus === 404 || err.businessCode === VaultErrorCode.FILE_NOT_FOUND)
+      ) {
+        // Remote file was deleted between 409 and getContent; leave dirty so next cycle re-uploads.
+        state.files[file.displayPath] = {
+          fileId: null,
+          identityKey: file.identityKey,
+          localHash: file.hash,
+          remoteRev: null,
+          status: 'dirty',
+          size: file.size,
+          mtimeMs: file.mtimeMs,
+        }
+        return
+      }
+      markUnresolvedConflict()
+      return
+    }
+
+    const remoteHash = remote.contentHash ? normalizeContentHash(remote.contentHash) : null
+    const localHash = normalizeContentHash(file.hash)
+    const targetPath = remote.path || file.displayPath
+    const targetIdentity = toIdentityKey(targetPath)
+
+    if (remoteHash != null && remoteHash === localHash) {
+      occupied.add(targetIdentity)
+      if (targetPath !== file.displayPath) {
+        delete state.files[file.displayPath]
+      }
+      state.files[targetPath] = {
+        fileId: remote.fileId,
+        identityKey: targetIdentity,
+        localHash: remoteHash,
+        remoteRev: remote.remoteRev,
+        status: 'clean',
+        size: remote.size ?? file.size,
+        mtimeMs: file.mtimeMs,
+      }
+      markPushRetryResolved(file.displayPath)
+      return
+    }
+
+    let remoteBytes: Uint8Array | null = null
+    let remoteBody = ''
+    let actualRemoteHash: string
+    try {
+      if (remote.download) {
+        const auth = deps.getAuth()
+        const downloaded = await downloadAttachment(remote.download, {
+          baseUrl: v3UrlPrefix(auth.server),
+          token: auth.token,
+          clientId: auth.clientId,
+          onUnauthorized: deps.onUnauthorized,
+          transport: deps.transport,
+        })
+        const downloadedHash = normalizeContentHash(await sha256Hex(downloaded))
+        if (remoteHash && downloadedHash !== remoteHash) {
+          throw new DownloadError('附件下载内容哈希校验失败，已中止写入', true)
+        }
+        remoteBytes = downloaded
+        actualRemoteHash = remoteHash ?? downloadedHash
+      } else {
+        remoteBody = remote.body ?? ''
+        actualRemoteHash = remoteHash ?? normalizeContentHash(await sha256Hex(remoteBody))
+      }
+    } catch {
+      markUnresolvedConflict()
+      return
+    }
+
+    const copyPath = buildConflictCopyPath(file.displayPath, replicaId, occupied, toIdentityKey)
+    const copyIdentity = toIdentityKey(copyPath)
+    occupied.add(copyIdentity)
+
+    const copyKind = classifyFileKind(copyPath, docKinds())
+    let copyContent: string | undefined = file.content
+    let copyBytes: Uint8Array | undefined = file.bytes
+
+    if (copyContent !== undefined) {
+      await fs.writeText(deps.rootPath, copyPath, copyContent)
+    } else if (copyBytes !== undefined) {
+      await fs.writeBytes(deps.rootPath, copyPath, copyBytes)
+    } else if (prefersTextBody(file.displayPath, docKinds())) {
+      copyContent = await fs.readText(deps.rootPath, file.displayPath)
+      await fs.writeText(deps.rootPath, copyPath, copyContent)
+    } else {
+      copyBytes = await fs.readBytes(deps.rootPath, file.displayPath)
+      await fs.writeBytes(deps.rootPath, copyPath, copyBytes)
+    }
+
+    const copyNow = Date.now()
+    state.files[copyPath] = {
+      fileId: null,
+      identityKey: copyIdentity,
+      localHash: file.hash,
+      remoteRev: null,
+      status: 'dirty',
+      size: file.size,
+      mtimeMs: copyNow,
+    }
+
+    if (remoteBytes !== null) {
+      await fs.writeBytes(deps.rootPath, targetPath, remoteBytes)
+    } else {
+      await fs.writeText(deps.rootPath, targetPath, remoteBody)
+    }
+    occupied.add(targetIdentity)
+    if (targetPath !== file.displayPath) {
+      delete state.files[file.displayPath]
+    }
+    state.files[targetPath] = {
+      fileId: remote.fileId,
+      identityKey: targetIdentity,
+      localHash: actualRemoteHash,
+      remoteRev: remote.remoteRev,
+      status: 'clean',
+      size: remote.size ?? (remoteBytes !== null ? remoteBytes.byteLength : new TextEncoder().encode(remoteBody).length),
+      mtimeMs: Date.now(),
+    }
+    markPushRetryResolved(file.displayPath)
+    conflictPaths.push(copyPath)
+
+    if (!overQuota) {
+      if (copyKind === 'asset' && copyBytes === undefined && copyContent !== undefined) {
+        copyBytes = new TextEncoder().encode(copyContent)
+      } else if (copyKind !== 'asset' && copyContent === undefined && copyBytes !== undefined) {
+        copyContent = new TextDecoder().decode(copyBytes)
+      }
+      const copyFile: LocalScanFile = {
+        displayPath: copyPath,
+        identityKey: copyIdentity,
+        ...(copyKind === 'asset' ? { bytes: copyBytes } : { content: copyContent }),
+        hash: file.hash,
+        size: file.size,
+        mtimeMs: copyNow,
+        kind: copyKind,
+      }
+      try {
+        state.files[copyPath] = await pushOne(vaultId, copyFile, undefined)
+      } catch {
+        // Leave dirty for next cycle.
+      }
+    }
+  }
+
   async function enqueueTransientFailure(
     err: unknown,
     kind: 'push' | 'cycle',
@@ -680,7 +884,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       }
 
       await refreshQuota()
-      const state = await readSyncState()
+      const { state, existed: syncStateExisted } = await readSyncStateWithExistence()
+      if (!syncStateExisted && config.binding.lastCursor) {
+        config.binding.lastCursor = null
+      }
       const cursor = config.binding.lastCursor
 
       // Pull — page through manifest until exhausted (design §8.2 pagination).
@@ -807,6 +1014,9 @@ export function createSyncEngine(deps: SyncEngineDeps) {
 
       // Push local
       const localFiles = await listSyncableFiles()
+      for (const f of localFiles) {
+        occupied.add(f.identityKey)
+      }
       const remoteIdentity = new Set(
         Object.values(state.files)
           .filter(e => e.fileId && e.status === 'clean')
@@ -905,11 +1115,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         }
         try {
           state.files[file.displayPath] = await pushOne(vaultId, file, entry)
-          for (const item of retryQueue.list()) {
-            if (item.kind === 'push' && item.path === file.displayPath) {
-              retryQueue.markSuccess(item.id)
-            }
-          }
+          markPushRetryResolved(file.displayPath)
         } catch (err) {
           if (err instanceof VaultSyncApiError && err.isQuota) {
             overQuota = true
@@ -921,16 +1127,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
             continue
           }
           if (err instanceof VaultSyncApiError && err.isConflict) {
-            state.files[file.displayPath] = {
-              fileId: entry?.fileId ?? null,
-              identityKey: file.identityKey,
-              localHash: file.hash,
-              remoteRev: entry?.remoteRev ?? null,
-              status: 'conflict',
-              size: file.size,
-              mtimeMs: file.mtimeMs,
-            }
-            conflictPaths.push(file.displayPath)
+            await resolvePushConflict(vaultId, file, entry, err, state, occupied, replicaId)
             continue
           }
           if (err instanceof VaultSyncApiError && err.isRetryable) {

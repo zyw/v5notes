@@ -7,8 +7,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.domain.VaultPublishDailyStat;
 import xin.v5ai.vault.domain.VaultPublishPage;
+import xin.v5ai.vault.domain.VaultPublishRelease;
 import xin.v5ai.vault.domain.VaultPublishSite;
 import xin.v5ai.vault.domain.VaultShareNote;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetUploadBo;
@@ -16,22 +19,30 @@ import xin.v5ai.vault.domain.bo.VaultPublishSiteUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
 import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
+import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
 import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
 import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
 import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
 import xin.v5ai.vault.domain.vo.VaultPublishFeaturesVo;
+import xin.v5ai.vault.domain.vo.VaultPublishReleaseVo;
 import xin.v5ai.vault.domain.vo.VaultPublishSiteVo;
+import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
 import xin.v5ai.vault.domain.vo.VaultShareVo;
 import xin.v5ai.vault.domain.vo.VaultSitePublishResultVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.VaultAdminMapper;
 import xin.v5ai.vault.mapper.VaultPublishAssetMapper;
+import xin.v5ai.vault.mapper.VaultPublishDailyStatMapper;
 import xin.v5ai.vault.mapper.VaultPublishPageMapper;
+import xin.v5ai.vault.mapper.VaultPublishReleaseMapper;
 import xin.v5ai.vault.mapper.VaultPublishSiteMapper;
 import xin.v5ai.vault.mapper.VaultShareNoteMapper;
 import xin.v5ai.vault.service.impl.VaultPublishServiceImpl;
+import xin.v5ai.vault.util.VaultDomainDnsVerifier;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
@@ -53,7 +64,13 @@ class VaultPublishServiceTest {
     @Mock
     private VaultPublishAssetMapper publishAssetMapper;
     @Mock
+    private VaultPublishReleaseMapper publishReleaseMapper;
+    @Mock
+    private VaultPublishDailyStatMapper publishDailyStatMapper;
+    @Mock
     private VaultAdminMapper adminMapper;
+    @Mock
+    private VaultDomainDnsVerifier dnsVerifier;
 
     private VaultPublishServiceImpl service;
 
@@ -64,7 +81,11 @@ class VaultPublishServiceTest {
             publishSiteMapper,
             publishPageMapper,
             publishAssetMapper,
-            adminMapper
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            JsonMapper.builder().build(),
+            dnsVerifier
         );
     }
 
@@ -159,11 +180,11 @@ class VaultPublishServiceTest {
 
         VaultBusinessException wrongPwd = assertThrows(
             VaultBusinessException.class,
-            () -> service.unlockPublicShare(stored.getShareToken(), "bad")
+            () -> service.unlockPublicShare(stored.getShareToken(), "bad", "127.0.0.1")
         );
         assertEquals(VaultErrorCodes.UNLOCK_FAILED, wrongPwd.getBusinessCode());
 
-        VaultPublicUnlockVo unlockVo = service.unlockPublicShare(stored.getShareToken(), "secret99");
+        VaultPublicUnlockVo unlockVo = service.unlockPublicShare(stored.getShareToken(), "secret99", "127.0.0.1");
         assertFalse(unlockVo.getUnlockToken().isBlank());
 
         VaultPublicShareVo unlockedView = service.getPublicShare(stored.getShareToken(), unlockVo.getUnlockToken());
@@ -290,5 +311,140 @@ class VaultPublishServiceTest {
         );
         assertEquals(403, ex.getHttpStatus());
         assertEquals(VaultErrorCodes.SHARE_DISABLED, ex.getBusinessCode());
+    }
+
+    @Test
+    void unlockRateLimiterBlocksAfterTenFailedAttempts() {
+        mockConfig(true, true, true);
+        VaultShareNote share = new VaultShareNote();
+        share.setId(909L);
+        share.setShareToken("ratelimittok1234");
+        share.setStatus("1");
+        share.setPasswordHash(BCrypt.hashpw("correct"));
+        when(shareNoteMapper.selectOne(any())).thenReturn(share);
+
+        for (int i = 0; i < 10; i++) {
+            VaultBusinessException wrong = assertThrows(
+                VaultBusinessException.class,
+                () -> service.unlockPublicShare("ratelimittok1234", "wrong", "10.0.0.5")
+            );
+            assertEquals(403, wrong.getHttpStatus());
+        }
+
+        VaultBusinessException blocked = assertThrows(
+            VaultBusinessException.class,
+            () -> service.unlockPublicShare("ratelimittok1234", "correct", "10.0.0.5")
+        );
+        assertEquals(429, blocked.getHttpStatus());
+        assertEquals(VaultErrorCodes.RATE_LIMITED, blocked.getBusinessCode());
+    }
+
+    @Test
+    void customDomainBindVerifyAndResolve() {
+        mockConfig(true, true, true);
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(401L);
+        site.setUserId(1L);
+        site.setSlug("notes-hub");
+        site.setTitle("Notes Hub");
+        site.setVisibility("public");
+        when(publishSiteMapper.selectById(401L)).thenReturn(site);
+        when(publishSiteMapper.selectOne(any())).thenReturn(null);
+        when(publishPageMapper.selectList(any())).thenReturn(List.of());
+
+        VaultPublishSiteVo bound = service.updateSiteDomain(1L, 401L, "Notes.Example.COM");
+        assertEquals("notes.example.com", bound.getCustomDomain());
+        assertNotNull(bound.getDomainVerifyToken());
+        assertTrue(bound.getDomainVerifyToken().startsWith("v5notes-verify-"));
+        assertFalse(Boolean.TRUE.equals(bound.getDomainVerified()));
+
+        when(dnsVerifier.verifyTxt("notes.example.com", bound.getDomainVerifyToken())).thenReturn(false);
+        VaultBusinessException failVerify = assertThrows(
+            VaultBusinessException.class,
+            () -> service.verifySiteDomain(1L, 401L)
+        );
+        assertEquals(VaultErrorCodes.DOMAIN_VERIFY_FAILED, failVerify.getBusinessCode());
+
+        when(dnsVerifier.verifyTxt("notes.example.com", bound.getDomainVerifyToken())).thenReturn(true);
+        VaultPublishSiteVo verified = service.verifySiteDomain(1L, 401L);
+        assertTrue(Boolean.TRUE.equals(verified.getDomainVerified()));
+        assertNotNull(verified.getDomainVerifiedAt());
+
+        when(publishSiteMapper.selectOne(any())).thenReturn(site);
+        VaultDomainResolveVo resolved = service.resolveCustomDomain("Notes.Example.COM:443");
+        assertEquals("notes-hub", resolved.getSlug());
+    }
+
+    @Test
+    void releaseHistoryAndRollbackRestoreSnapshot() {
+        mockConfig(true, true, true);
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(501L);
+        site.setUserId(1L);
+        site.setSlug("garden");
+        site.setTitle("Garden");
+        site.setVisibility("public");
+        when(publishSiteMapper.selectById(501L)).thenReturn(site);
+
+        VaultPublishRelease r1 = new VaultPublishRelease();
+        r1.setId(510L);
+        r1.setSiteId(501L);
+        r1.setVersionNo(1);
+        r1.setSummary("更新 1 篇");
+        r1.setPublishedCount(1);
+        r1.setTotalBytes(10L);
+        when(publishReleaseMapper.selectList(any())).thenReturn(List.of(r1));
+
+        List<VaultPublishReleaseVo> list = service.listSiteReleases(1L, 501L);
+        assertEquals(1, list.size());
+        assertEquals(1, list.get(0).getVersionNo());
+
+        when(publishReleaseMapper.selectById(510L)).thenReturn(r1);
+        when(publishReleaseMapper.selectSnapshotJsonById(510L)).thenReturn(
+            "[{\"relPath\":\"intro.md\",\"permalink\":\"intro\",\"title\":\"Intro V1\",\"content\":\"# V1\",\"sortOrder\":1}]"
+        );
+        VaultPublishPage restoredPage = new VaultPublishPage();
+        restoredPage.setId(511L);
+        restoredPage.setSiteId(501L);
+        restoredPage.setRelPath("intro.md");
+        restoredPage.setTitle("Intro V1");
+        restoredPage.setContentHash("sha256:v1");
+        restoredPage.setSizeBytes(4L);
+        when(publishPageMapper.selectList(any())).thenReturn(List.of(restoredPage));
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of());
+        when(publishPageMapper.selectContentById(511L)).thenReturn("# V1");
+        when(publishReleaseMapper.selectOne(any())).thenReturn(r1);
+
+        VaultSitePublishResultVo rollbackResult = service.rollbackSiteRelease(1L, 501L, 510L);
+        assertEquals(1, rollbackResult.getPublishedCount());
+        verify(publishPageMapper).insert(any(VaultPublishPage.class));
+
+        ArgumentCaptor<VaultPublishRelease> releaseCaptor = ArgumentCaptor.forClass(VaultPublishRelease.class);
+        verify(publishReleaseMapper).insert(releaseCaptor.capture());
+        assertEquals(2, releaseCaptor.getValue().getVersionNo());
+        assertEquals("回滚至 v1", releaseCaptor.getValue().getSummary());
+    }
+
+    @Test
+    void dailyStatsAggregatesLast7DaysAndToday() {
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(601L);
+        site.setUserId(1L);
+        when(publishSiteMapper.selectById(601L)).thenReturn(site);
+
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        VaultPublishDailyStat sToday = new VaultPublishDailyStat();
+        sToday.setStatDate(today.toString());
+        sToday.setViewCount(5L);
+        VaultPublishDailyStat sOld = new VaultPublishDailyStat();
+        sOld.setStatDate(today.minusDays(10).toString());
+        sOld.setViewCount(12L);
+        when(publishDailyStatMapper.selectList(any())).thenReturn(List.of(sOld, sToday));
+
+        VaultPublishStatsVo stats = service.getSiteStats(1L, 601L, 14);
+        assertEquals(17L, stats.getTotalViews());
+        assertEquals(5L, stats.getTodayViews());
+        assertEquals(5L, stats.getLast7DaysViews());
+        assertEquals(14, stats.getDaily().size());
     }
 }

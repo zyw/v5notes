@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isExcludedFromBackup, flattenFilePaths, BACKUP_META_CANDIDATES } from './collect'
+import { sanitizeVaultJsonForBackup } from './backupVault'
 import { buildZipStore, defaultBackupFileName } from './zipStore'
 import { BACKUP_NOT_SYNC_LINE, MIGRATION_EXPLICIT_LINE } from './copy'
 
@@ -78,5 +79,26 @@ describe('backup product copy', () => {
     expect(BACKUP_NOT_SYNC_LINE).toMatch(/备份/)
     expect(BACKUP_NOT_SYNC_LINE).toMatch(/不是日常同步|非.*Sync|不作.*Sync|不是.*Sync/i)
     expect(MIGRATION_EXPLICIT_LINE).toMatch(/不会自动合并/)
+  })
+
+  it('strips lastCursor and replicaId from vault.json in backups', () => {
+    const raw = new TextEncoder().encode(JSON.stringify({
+      schemaVersion: 1,
+      localVaultId: 'local-1',
+      name: '测试4',
+      createdAt: '2026-11-18T00:00:00.000Z',
+      binding: {
+        server: 'https://api.example.com',
+        cloudVaultId: '9001',
+        replicaId: 'replica-xyz',
+        lastCursor: '123456',
+      },
+    }))
+    const sanitized = JSON.parse(new TextDecoder().decode(sanitizeVaultJsonForBackup(raw)))
+    expect(sanitized.name).toBe('测试4')
+    expect(sanitized.schemaVersion).toBe(1)
+    expect(sanitized.binding.cloudVaultId).toBe('9001')
+    expect(sanitized.binding.lastCursor).toBeNull()
+    expect(sanitized.binding.replicaId).toBeNull()
   })
 })

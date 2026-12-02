@@ -7,8 +7,8 @@
 清单文件名固定为 vault-latest.json：Cloud（v5notes-client2）用 latest.json，
 两者可以挂在同一个 Release 里互不覆盖，客户端各取各的地址。
 默认只要求 macOS Apple 芯片；其余平台用 --require 追加（例如
---require darwin-aarch64,windows-x86_64）。缺签名包直接失败，避免清单换掉
-另一个系统的更新入口。
+--require darwin-aarch64,darwin-x86_64,windows-x86_64,linux-x86_64,linux-aarch64）。
+缺签名包直接失败，避免清单换掉另一个系统的更新入口。
 
 用法：
   python3 scripts/vault_latest_json.py \

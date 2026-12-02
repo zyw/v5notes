@@ -4,8 +4,10 @@ import {
   createPublishApi,
   PublishApiError,
   type PublishFeatures,
+  type VaultPublishReleaseItem,
   type VaultPublishSiteItem,
   type VaultPublishSiteUpsertPayload,
+  type VaultPublishStats,
   type VaultShareItem,
   type VaultSharePatchPayload,
   type VaultShareUpsertPayload,
@@ -203,6 +205,60 @@ export function usePublish(account: AccountHandle) {
     }
   }
 
+  async function updateSiteDomain(siteId: string, customDomain: string | null): Promise<VaultPublishSiteItem> {
+    try {
+      const next = await api.updateSiteDomain(siteId, customDomain)
+      site.value = next
+      return next
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  async function verifySiteDomain(siteId: string): Promise<VaultPublishSiteItem> {
+    try {
+      const next = await api.verifySiteDomain(siteId)
+      site.value = next
+      return next
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  function listSiteReleases(siteId: string): Promise<VaultPublishReleaseItem[]> {
+    return api.listSiteReleases(siteId)
+  }
+
+  async function rollbackSiteRelease(siteId: string, releaseId: string): Promise<VaultSitePublishResult> {
+    try {
+      const result = await api.rollbackSiteRelease(siteId, releaseId)
+      if (site.value && site.value.siteId === siteId) {
+        site.value = {
+          ...site.value,
+          publishedCount: result.publishedCount,
+          totalBytes: result.totalBytes,
+          publicUrl: result.publicUrl,
+          lastPublishAt: result.lastPublishAt,
+          pages: result.pages,
+        }
+      }
+      return result
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
+  function getSiteStats(siteId: string, days = 14): Promise<VaultPublishStats> {
+    return api.getSiteStats(siteId, days)
+  }
+
+  function getShareStats(shareId: string, days = 14): Promise<VaultPublishStats> {
+    return api.getShareStats(shareId, days)
+  }
+
   return {
     features,
     featuresProbed,
@@ -221,6 +277,12 @@ export function usePublish(account: AccountHandle) {
     upsertSite,
     publishSiteBatch,
     deleteSite,
+    updateSiteDomain,
+    verifySiteDomain,
+    listSiteReleases,
+    rollbackSiteRelease,
+    getSiteStats,
+    getShareStats,
   }
 }
 

@@ -23,8 +23,11 @@ export {
   type VaultShareUpsertPayload,
   type VaultSharePatchPayload,
   type VaultPublishPageMeta,
+  type VaultPublishReleaseItem,
   type VaultPublishSiteItem,
   type VaultPublishSiteUpsertPayload,
+  type VaultPublishStats,
+  type VaultPublishStatsDailyPoint,
   type VaultSitePublishPagePayload,
   type VaultSitePublishBatchPayload,
   type VaultSitePublishResult,
@@ -42,3 +45,5 @@ export {
 } from './dependencyScanner'
 
 export { computeLocalVaultKey, usePublish, type PublishHandle } from './usePublish'
+
+export { parsePublishFrontmatter, type PublishFrontmatter } from './frontmatter'

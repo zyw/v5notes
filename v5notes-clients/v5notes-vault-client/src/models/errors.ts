@@ -31,6 +31,9 @@ export const VaultErrorCode = {
   SHARE_EXPIRED: 'vault.share.expired',
   UNLOCK_REQUIRED: 'vault.publish.unlock-required',
   UNLOCK_FAILED: 'vault.publish.unlock-failed',
+  DOMAIN_INVALID: 'vault.publish.domain-invalid',
+  DOMAIN_CONFLICT: 'vault.publish.domain-conflict',
+  DOMAIN_VERIFY_FAILED: 'vault.publish.domain-verify-failed',
 } as const
 
 export type VaultErrorCode = (typeof VaultErrorCode)[keyof typeof VaultErrorCode]
@@ -58,4 +61,7 @@ export const VaultErrorHttpStatus: Record<VaultErrorCode, number> = {
   [VaultErrorCode.SHARE_EXPIRED]: 410,
   [VaultErrorCode.UNLOCK_REQUIRED]: 401,
   [VaultErrorCode.UNLOCK_FAILED]: 403,
+  [VaultErrorCode.DOMAIN_INVALID]: 400,
+  [VaultErrorCode.DOMAIN_CONFLICT]: 409,
+  [VaultErrorCode.DOMAIN_VERIFY_FAILED]: 400,
 }

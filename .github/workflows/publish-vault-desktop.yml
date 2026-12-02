@@ -4,8 +4,8 @@
 # 清单文件名也不同：Cloud 用 latest.json，Vault 用 vault-latest.json。
 # 两者可以挂在同一个 Release 里，客户端各取各的地址，谁也不会盖掉谁。
 #
-# 平台：macOS Apple 芯片（必发）、Windows x64（必发）。Linux 不发布；
-# macOS Intel 暂不纳入（见 README「在线升级」）。
+# 平台：macOS Apple 芯片、macOS Intel、Windows x64、Linux x64、Linux ARM64（均必发）。
+# Linux 用 GitHub 原生 runner（ubuntu-22.04 / ubuntu-24.04-arm），非交叉编译。
 #
 # 触发：
 #   push v<版本> tag —— 与 Cloud 的 publish-desktop.yml 并行，各自上传自己的包与清单；
@@ -161,10 +161,22 @@ jobs:
             rust_target: aarch64-apple-darwin
             artifact_key: darwin-aarch64
             updater_name: vault_aarch64.app.tar.gz
+          - platform: macos-latest
+            rust_target: x86_64-apple-darwin
+            artifact_key: darwin-x86_64
+            updater_name: vault_x64.app.tar.gz
           - platform: windows-latest
             rust_target: x86_64-pc-windows-msvc
             artifact_key: windows-x86_64
             updater_name: ""
+          - platform: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            artifact_key: linux-x86_64
+            updater_name: vault_x64.AppImage.tar.gz
+          - platform: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+            artifact_key: linux-aarch64
+            updater_name: vault_aarch64.AppImage.tar.gz
     runs-on: ${{ matrix.platform }}
     defaults:
       run:
@@ -194,6 +206,12 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libfuse2
 
       - name: Import Windows code signing certificate
         if: runner.os == 'Windows'
@@ -254,10 +272,31 @@ jobs:
               base="$(basename "$dmg")"
               # 两台 macOS job 会产出同名 dmg；统一带架构后缀避免互相覆盖。
               if [[ "$base" != *"aarch64"* && "$base" != *"x64"* && "$base" != *"x86_64"* ]]; then
-                base="${base%.dmg}_aarch64.dmg"
+                if [[ "$ARTIFACT_KEY" == "darwin-aarch64" ]]; then
+                  base="${base%.dmg}_aarch64.dmg"
+                else
+                  base="${base%.dmg}_x64.dmg"
+                fi
               fi
               cp "$dmg" "${out}/${base}"
             done
+          elif [[ "$ARTIFACT_KEY" == linux-* ]]; then
+            shopt -s nullglob
+            for f in "${bundle}/appimage"/*; do
+              cp "$f" "${out}/$(basename "$f")"
+            done
+            for f in "${bundle}/deb"/*; do
+              cp "$f" "${out}/$(basename "$f")"
+            done
+            if [[ ! -f "${out}/${UPDATER_NAME}" ]]; then
+              echo "找不到 Linux 更新包 ${UPDATER_NAME}" >&2
+              find "src-tauri/target/${RUST_TARGET}/release/bundle" -type f -print >&2 || true
+              exit 1
+            fi
+            if [[ ! -f "${out}/${UPDATER_NAME}.sig" ]]; then
+              echo "缺少 ${UPDATER_NAME}.sig。确认 VAULT_SIGNING_PRIVATE_KEY 已配置且 createUpdaterArtifacts 已启用。" >&2
+              exit 1
+            fi
           else
             shopt -s nullglob
             for f in "${bundle}/nsis"/*; do
@@ -312,8 +351,14 @@ jobs:
           find dist -type f -print | sort
           test -f dist/vault_aarch64.app.tar.gz
           test -f dist/vault_aarch64.app.tar.gz.sig
+          test -f dist/vault_x64.app.tar.gz
+          test -f dist/vault_x64.app.tar.gz.sig
           test -f "dist/V5Notes Vault_${VERSION}_x64-setup.nsis.zip"
           test -f "dist/V5Notes Vault_${VERSION}_x64-setup.nsis.zip.sig"
+          test -f dist/vault_x64.AppImage.tar.gz
+          test -f dist/vault_x64.AppImage.tar.gz.sig
+          test -f dist/vault_aarch64.AppImage.tar.gz
+          test -f dist/vault_aarch64.AppImage.tar.gz.sig
 
       - name: Prepare release notes and vault-latest.json
         env:
@@ -339,7 +384,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --notes-file release-notes.md \
             --pub-date "$published_at" \
-            --require darwin-aarch64,windows-x86_64 \
+            --require darwin-aarch64,darwin-x86_64,windows-x86_64,linux-x86_64,linux-aarch64 \
             --out dist/vault-latest.json
           echo '--- dist/vault-latest.json ---'
           cat dist/vault-latest.json
