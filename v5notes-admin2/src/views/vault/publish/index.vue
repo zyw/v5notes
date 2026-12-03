@@ -879,6 +879,10 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.query-form {
+  margin-bottom: 14px;
+}
+
 .config-form {
   max-width: 560px;
   padding: 8px 0;
