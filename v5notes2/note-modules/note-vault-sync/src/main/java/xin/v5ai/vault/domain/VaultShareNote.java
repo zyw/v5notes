@@ -1,6 +1,8 @@
 package xin.v5ai.vault.domain;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -37,8 +39,10 @@ public class VaultShareNote implements Serializable {
 
     private Long sizeBytes;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String passwordHash;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Date expiresAt;
 
     /** 1 = active, 0 = revoked. */

@@ -1,8 +1,9 @@
 package xin.v5ai.vault.domain;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
@@ -30,13 +31,16 @@ public class VaultPublishSite implements Serializable {
 
     private String title;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String description;
 
     /** private / unlisted / public */
     private String visibility;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String passwordHash;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String homePath;
 
     private Integer publishedCount;
@@ -45,15 +49,18 @@ public class VaultPublishSite implements Serializable {
 
     private Date lastPublishAt;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String customDomain;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String domainVerifyToken;
 
     private Boolean domainVerified;
 
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Date domainVerifiedAt;
 
-    @TableLogic
+    /** 删除站点时执行物理删除以释放 slug/localVaultKey/customDomain 唯一约束，保留字段兼容历史查询。 */
     private String delFlag;
 
     private Date createTime;

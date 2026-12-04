@@ -447,4 +447,133 @@ class VaultPublishServiceTest {
         assertEquals(5L, stats.getLast7DaysViews());
         assertEquals(14, stats.getDaily().size());
     }
+
+    @Test
+    void configuredUnlockSecretSurvivesRestartAcrossInstances() {
+        mockConfig(true, true, true);
+        VaultPublishServiceImpl nodeA = new VaultPublishServiceImpl(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            JsonMapper.builder().build(),
+            dnsVerifier,
+            null,
+            "shared-cluster-secret-key"
+        );
+        VaultPublishServiceImpl nodeB = new VaultPublishServiceImpl(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            JsonMapper.builder().build(),
+            dnsVerifier,
+            null,
+            "shared-cluster-secret-key"
+        );
+
+        VaultShareNote share = new VaultShareNote();
+        share.setId(777L);
+        share.setShareToken("clustertok123456");
+        share.setStatus("1");
+        share.setTitle("Cluster");
+        share.setContent("# Shared");
+        share.setPasswordHash(BCrypt.hashpw("pass123"));
+        when(shareNoteMapper.selectOne(any())).thenReturn(share);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of());
+
+        VaultPublicUnlockVo unlock = nodeA.unlockPublicShare("clustertok123456", "pass123", "127.0.0.1");
+        VaultPublicShareVo readOnNodeB = nodeB.getPublicShare("clustertok123456", unlock.getUnlockToken());
+        assertFalse(Boolean.TRUE.equals(readOnNodeB.getLocked()));
+        assertEquals("# Shared", readOnNodeB.getContent());
+    }
+
+    @Test
+    void replaceOwnerAssetsSkipsUnchangedAndDeletesOnlyRemovedOrChanged() throws Exception {
+        mockConfig(true, true, true);
+        VaultShareNote existingShare = new VaultShareNote();
+        existingShare.setId(801L);
+        existingShare.setUserId(10L);
+        existingShare.setLocalVaultKey("kv1");
+        existingShare.setSourcePath("doc.md");
+        existingShare.setShareToken("tokasset12345678");
+        existingShare.setStatus("1");
+        when(shareNoteMapper.selectOne(any())).thenReturn(existingShare);
+
+        byte[] unchangedBytes = "same-png".getBytes(StandardCharsets.UTF_8);
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] digest = md.digest(unchangedBytes);
+        StringBuilder hex = new StringBuilder("sha256:");
+        for (byte b : digest) {
+            hex.append(Character.forDigit((b >>> 4) & 0x0f, 16));
+            hex.append(Character.forDigit(b & 0x0f, 16));
+        }
+
+        xin.v5ai.vault.domain.VaultPublishAsset kept = new xin.v5ai.vault.domain.VaultPublishAsset();
+        kept.setId(1L);
+        kept.setRelPath("img/same.png");
+        kept.setContentHash(hex.toString());
+        kept.setMimeType("image/png");
+
+        xin.v5ai.vault.domain.VaultPublishAsset removed = new xin.v5ai.vault.domain.VaultPublishAsset();
+        removed.setId(2L);
+        removed.setRelPath("img/old.png");
+        removed.setContentHash("sha256:old");
+        removed.setMimeType("image/png");
+
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(kept, removed));
+
+        VaultPublishAssetUploadBo sameUpload = new VaultPublishAssetUploadBo();
+        sameUpload.setRelPath("img/same.png");
+        sameUpload.setMimeType("image/png");
+        sameUpload.setContentBase64(Base64.getEncoder().encodeToString(unchangedBytes));
+
+        VaultPublishAssetUploadBo newUpload = new VaultPublishAssetUploadBo();
+        newUpload.setRelPath("img/new.png");
+        newUpload.setMimeType("image/png");
+        newUpload.setContentBase64(Base64.getEncoder().encodeToString("new-png".getBytes(StandardCharsets.UTF_8)));
+
+        VaultShareUpsertBo bo = new VaultShareUpsertBo();
+        bo.setLocalVaultKey("kv1");
+        bo.setSourcePath("doc.md");
+        bo.setTitle("Doc");
+        bo.setContent("# Doc");
+        bo.setAssets(List.of(sameUpload, newUpload));
+
+        service.upsertShare(10L, bo);
+
+        verify(publishAssetMapper, never()).deleteById(1L);
+        verify(publishAssetMapper).deleteById(2L);
+        ArgumentCaptor<xin.v5ai.vault.domain.VaultPublishAsset> inserted =
+            ArgumentCaptor.forClass(xin.v5ai.vault.domain.VaultPublishAsset.class);
+        verify(publishAssetMapper, times(1)).insert(inserted.capture());
+        assertEquals("img/new.png", inserted.getValue().getRelPath());
+    }
+
+    @Test
+    void publishEntitiesAllowClearingNullFieldsAndPhysicalSiteDelete() throws Exception {
+        assertNull(VaultPublishSite.class.getDeclaredField("delFlag").getAnnotation(
+            com.baomidou.mybatisplus.annotation.TableLogic.class));
+        assertEquals(
+            com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS,
+            VaultPublishSite.class.getDeclaredField("customDomain").getAnnotation(
+                com.baomidou.mybatisplus.annotation.TableField.class).updateStrategy()
+        );
+        assertEquals(
+            com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS,
+            VaultShareNote.class.getDeclaredField("passwordHash").getAnnotation(
+                com.baomidou.mybatisplus.annotation.TableField.class).updateStrategy()
+        );
+        assertEquals(
+            com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS,
+            VaultShareNote.class.getDeclaredField("expiresAt").getAnnotation(
+                com.baomidou.mybatisplus.annotation.TableField.class).updateStrategy()
+        );
+    }
 }

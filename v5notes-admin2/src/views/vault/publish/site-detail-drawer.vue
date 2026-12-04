@@ -445,13 +445,13 @@ const handleUnbindDomain = async () => {
         type: 'warning'
       }
     );
-    const res = await clearVaultSiteDomain(currentSite.value.siteId);
-    currentSite.value = res.data;
-    proxy?.$modal.msgSuccess(t('vault.publish.unbindDomainSuccess'));
-    emit('changed');
   } catch {
-    // cancelled
+    return;
   }
+  const res = await clearVaultSiteDomain(currentSite.value.siteId);
+  currentSite.value = res.data;
+  proxy?.$modal.msgSuccess(t('vault.publish.unbindDomainSuccess'));
+  emit('changed');
 };
 
 const handleRemovePage = async (raw: any) => {
@@ -464,13 +464,13 @@ const handleRemovePage = async (raw: any) => {
       confirmButtonClass: 'el-button--danger',
       type: 'warning'
     });
-    await removeVaultSitePage(currentSite.value.siteId, row.pageId);
-    proxy?.$modal.msgSuccess(t('vault.publish.removePageSuccess'));
-    await Promise.all([loadPages(), refreshSiteHeader()]);
-    emit('changed');
   } catch {
-    // cancelled
+    return;
   }
+  await removeVaultSitePage(currentSite.value.siteId, row.pageId);
+  proxy?.$modal.msgSuccess(t('vault.publish.removePageSuccess'));
+  await Promise.all([loadPages(), refreshSiteHeader()]);
+  emit('changed');
 };
 
 const handleDownloadAsset = async (raw: any) => {

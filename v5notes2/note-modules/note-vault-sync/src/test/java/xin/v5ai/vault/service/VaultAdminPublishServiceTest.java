@@ -182,9 +182,10 @@ class VaultAdminPublishServiceTest {
     }
 
     @Test
-    void removeSitePageRecalculatesCountsAndBytes() {
+    void removeSitePageRecalculatesCountsClearsHomePathAndScrubsReleases() {
         VaultPublishSite site = new VaultPublishSite();
         site.setId(301L);
+        site.setHomePath("notes/bad.md");
         site.setPublishedCount(2);
         site.setTotalBytes(500L);
         when(publishSiteMapper.selectById(301L)).thenReturn(site);
@@ -192,12 +193,14 @@ class VaultAdminPublishServiceTest {
         VaultPublishPage target = new VaultPublishPage();
         target.setId(401L);
         target.setSiteId(301L);
+        target.setRelPath("notes/bad.md");
         target.setSizeBytes(300L);
         when(publishPageMapper.selectById(401L)).thenReturn(target);
 
         VaultPublishPage remaining = new VaultPublishPage();
         remaining.setId(402L);
         remaining.setSiteId(301L);
+        remaining.setRelPath("notes/good.md");
         remaining.setSizeBytes(120L);
         when(publishPageMapper.selectList(any())).thenReturn(List.of(remaining));
 
@@ -206,6 +209,16 @@ class VaultAdminPublishServiceTest {
         asset.setSizeBytes(80L);
         when(publishAssetMapper.selectList(any())).thenReturn(List.of(asset));
 
+        xin.v5ai.vault.domain.VaultPublishRelease release = new xin.v5ai.vault.domain.VaultPublishRelease();
+        release.setId(601L);
+        release.setSiteId(301L);
+        release.setVersionNo(1);
+        when(publishReleaseMapper.selectList(any())).thenReturn(List.of(release));
+        when(publishReleaseMapper.selectSnapshotJsonById(601L)).thenReturn(
+            "[{\"relPath\":\"notes/bad.md\",\"permalink\":null,\"title\":\"Bad\",\"content\":\"bad\",\"sortOrder\":0},"
+                + "{\"relPath\":\"notes/good.md\",\"permalink\":null,\"title\":\"Good\",\"content\":\"good\",\"sortOrder\":1}]"
+        );
+
         service.removeSitePage(301L, 401L);
 
         verify(publishPageMapper).deleteById(401L);
@@ -213,6 +226,14 @@ class VaultAdminPublishServiceTest {
         verify(publishSiteMapper).updateById(siteCaptor.capture());
         assertEquals(1, siteCaptor.getValue().getPublishedCount());
         assertEquals(200L, siteCaptor.getValue().getTotalBytes());
+        assertNull(siteCaptor.getValue().getHomePath());
+
+        ArgumentCaptor<xin.v5ai.vault.domain.VaultPublishRelease> releaseCaptor =
+            ArgumentCaptor.forClass(xin.v5ai.vault.domain.VaultPublishRelease.class);
+        verify(publishReleaseMapper).updateById(releaseCaptor.capture());
+        assertEquals(1, releaseCaptor.getValue().getPublishedCount());
+        assertFalse(releaseCaptor.getValue().getSnapshotJson().contains("notes/bad.md"));
+        assertTrue(releaseCaptor.getValue().getSnapshotJson().contains("notes/good.md"));
     }
 
     @Test

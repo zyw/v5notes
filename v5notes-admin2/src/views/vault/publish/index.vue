@@ -649,12 +649,12 @@ const handleRevokeShare = async (raw: any) => {
       confirmButtonClass: 'el-button--danger',
       type: 'warning'
     });
-    await revokeVaultShare(row.shareId);
-    proxy?.$modal.msgSuccess(t('vault.publish.revokeSuccess'));
-    await Promise.all([loadShares(), loadConfig()]);
   } catch {
-    // cancelled
+    return;
   }
+  await revokeVaultShare(row.shareId);
+  proxy?.$modal.msgSuccess(t('vault.publish.revokeSuccess'));
+  await Promise.all([loadShares(), loadConfig()]);
 };
 
 const handleDeleteShare = async (raw: any) => {
@@ -666,12 +666,12 @@ const handleDeleteShare = async (raw: any) => {
       confirmButtonClass: 'el-button--danger',
       type: 'warning'
     });
-    await deleteVaultShare(row.shareId);
-    proxy?.$modal.msgSuccess(t('vault.publish.deleteShareSuccess'));
-    await Promise.all([loadShares(), loadConfig()]);
   } catch {
-    // cancelled
+    return;
   }
+  await deleteVaultShare(row.shareId);
+  proxy?.$modal.msgSuccess(t('vault.publish.deleteShareSuccess'));
+  await Promise.all([loadShares(), loadConfig()]);
 };
 
 const openSiteDetail = (raw: any) => {
@@ -688,18 +688,19 @@ const handleMakePrivate = async (raw: any) => {
       confirmButtonClass: 'el-button--warning',
       type: 'warning'
     });
-    await updateVaultSiteVisibility(row.siteId, 'private');
-    proxy?.$modal.msgSuccess(t('vault.publish.visibilityUpdated'));
-    await Promise.all([loadSites(), loadConfig()]);
   } catch {
-    // cancelled
+    return;
   }
+  await updateVaultSiteVisibility(row.siteId, 'private');
+  proxy?.$modal.msgSuccess(t('vault.publish.visibilityUpdated'));
+  await Promise.all([loadSites(), loadConfig()]);
 };
 
 const handleDeleteSite = async (raw: any) => {
   const row = raw as VaultAdminSite;
+  let value: string | undefined;
   try {
-    const { value } = await ElMessageBox.prompt(
+    const res = await ElMessageBox.prompt(
       t('vault.publish.deleteSiteConfirm', { title: row.title, slug: row.slug }),
       t('vault.publish.deleteSiteTitle'),
       {
@@ -711,16 +712,17 @@ const handleDeleteSite = async (raw: any) => {
         inputValidator: (input) => (input?.trim() === row.slug ? true : t('vault.publish.deleteSiteMismatch'))
       }
     );
-    if (value?.trim() !== row.slug) return;
-    await deleteVaultSite(row.siteId);
-    proxy?.$modal.msgSuccess(t('vault.publish.deleteSiteSuccess'));
-    if (activeSite.value?.siteId === row.siteId) {
-      drawerOpen.value = false;
-    }
-    await Promise.all([loadSites(), loadConfig()]);
+    value = res.value;
   } catch {
-    // cancelled
+    return;
   }
+  if (value?.trim() !== row.slug) return;
+  await deleteVaultSite(row.siteId);
+  proxy?.$modal.msgSuccess(t('vault.publish.deleteSiteSuccess'));
+  if (activeSite.value?.siteId === row.siteId) {
+    drawerOpen.value = false;
+  }
+  await Promise.all([loadSites(), loadConfig()]);
 };
 
 const onDrawerChanged = async () => {

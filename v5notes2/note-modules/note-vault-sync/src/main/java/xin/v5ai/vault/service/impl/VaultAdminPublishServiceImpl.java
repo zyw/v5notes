@@ -3,10 +3,15 @@ package xin.v5ai.vault.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+import xin.v5ai.common.core.constant.CacheNames;
 import xin.v5ai.common.core.constant.HttpStatus;
+import xin.v5ai.common.redis.utils.CacheUtils;
 import xin.v5ai.common.core.domain.PageResult;
 import xin.v5ai.common.mybatis.core.page.PageQuery;
 import xin.v5ai.vault.VaultErrorCodes;
@@ -51,7 +56,6 @@ import java.util.Set;
  * 管理端 Vault 发布与分享治理服务实现。
  */
 @Service
-@RequiredArgsConstructor
 public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
 
     private static final String CONFIG_PREFIX = "vault.";
@@ -68,6 +72,73 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private final VaultPublishAssetMapper publishAssetMapper;
     private final VaultPublishReleaseMapper publishReleaseMapper;
     private final VaultPublishDailyStatMapper publishDailyStatMapper;
+    private final JsonMapper jsonMapper;
+
+    @Autowired
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        ObjectProvider<JsonMapper> jsonMapperProvider
+    ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            jsonMapperProvider != null && jsonMapperProvider.getIfAvailable() != null
+                ? jsonMapperProvider.getIfAvailable()
+                : JsonMapper.builder().build()
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper
+    ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            JsonMapper.builder().build()
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        JsonMapper jsonMapper
+    ) {
+        this.adminMapper = adminMapper;
+        this.shareNoteMapper = shareNoteMapper;
+        this.publishSiteMapper = publishSiteMapper;
+        this.publishPageMapper = publishPageMapper;
+        this.publishAssetMapper = publishAssetMapper;
+        this.publishReleaseMapper = publishReleaseMapper;
+        this.publishDailyStatMapper = publishDailyStatMapper;
+        this.jsonMapper = jsonMapper != null ? jsonMapper : JsonMapper.builder().build();
+    }
 
     @Override
     public VaultAdminPublishConfigVo getConfig() {
@@ -98,6 +169,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             String.valueOf(Boolean.TRUE.equals(bo.getSitePublishEnabled())));
         adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED,
             String.valueOf(Boolean.TRUE.equals(bo.getBlockPublicReadWhenDisabled())));
+        evictSysConfigCache(VaultPublishServiceImpl.KEY_SHARE_ENABLE);
+        evictSysConfigCache(VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE);
+        evictSysConfigCache(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED);
         return getConfig();
     }
 
@@ -290,6 +364,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         if (page == null || !Objects.equals(page.getSiteId(), siteId)) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点页面不存在");
         }
+        String removedRelPath = page.getRelPath();
         publishPageMapper.deleteById(page.getId());
 
         List<VaultPublishPage> remainingPages = publishPageMapper.selectList(new LambdaQueryWrapper<VaultPublishPage>()
@@ -304,10 +379,66 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             .mapToLong(a -> a.getSizeBytes() == null ? 0L : a.getSizeBytes())
             .sum();
 
+        if (removedRelPath != null && removedRelPath.equals(site.getHomePath())) {
+            site.setHomePath(null);
+        }
         site.setPublishedCount(remainingPages.size());
         site.setTotalBytes(pageBytes + assetBytes);
         site.setUpdateTime(new Date());
         publishSiteMapper.updateById(site);
+
+        if (removedRelPath != null && !removedRelPath.isBlank()) {
+            scrubPageFromReleases(siteId, removedRelPath, assetBytes);
+        }
+    }
+
+    private record ReleasePageSnapshot(String relPath, String permalink, String title, String content, Integer sortOrder) {
+    }
+
+    private void scrubPageFromReleases(Long siteId, String removedRelPath, long assetBytes) {
+        List<VaultPublishRelease> releases = publishReleaseMapper.selectList(new LambdaQueryWrapper<VaultPublishRelease>()
+            .eq(VaultPublishRelease::getSiteId, siteId));
+        if (releases == null || releases.isEmpty()) {
+            return;
+        }
+        for (VaultPublishRelease release : releases) {
+            String snapshotJson = publishReleaseMapper.selectSnapshotJsonById(release.getId());
+            if (snapshotJson == null || snapshotJson.isBlank()) {
+                continue;
+            }
+            List<ReleasePageSnapshot> pages;
+            try {
+                pages = jsonMapper.readValue(snapshotJson, new TypeReference<List<ReleasePageSnapshot>>() {
+                });
+            } catch (Exception ignored) {
+                continue;
+            }
+            List<ReleasePageSnapshot> filtered = pages.stream()
+                .filter(p -> !removedRelPath.equals(p.relPath()))
+                .toList();
+            if (filtered.size() == pages.size()) {
+                continue;
+            }
+            try {
+                release.setSnapshotJson(jsonMapper.writeValueAsString(filtered));
+                release.setPublishedCount(filtered.size());
+                long filteredPageBytes = filtered.stream()
+                    .mapToLong(p -> p.content() == null ? 0L : p.content().getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+                    .sum();
+                release.setTotalBytes(filteredPageBytes + assetBytes);
+                publishReleaseMapper.updateById(release);
+            } catch (Exception ignored) {
+                // Best-effort snapshot scrub.
+            }
+        }
+    }
+
+    private static void evictSysConfigCache(String configKey) {
+        try {
+            CacheUtils.evict(CacheNames.SYS_CONFIG, configKey);
+        } catch (Exception ignored) {
+            // Ignore when running outside a full Spring cache context (e.g. unit tests).
+        }
     }
 
     @Override

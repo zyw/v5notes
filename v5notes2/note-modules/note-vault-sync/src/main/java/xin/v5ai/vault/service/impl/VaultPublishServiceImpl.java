@@ -3,8 +3,10 @@ package xin.v5ai.vault.service.impl;
 import cn.hutool.crypto.digest.BCrypt;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -58,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -93,7 +96,6 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     private static final char[] BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".toCharArray();
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final byte[] UNLOCK_HMAC_SECRET = generateProcessSecret();
 
     private final VaultShareNoteMapper shareNoteMapper;
     private final VaultPublishSiteMapper publishSiteMapper;
@@ -104,7 +106,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private final VaultAdminMapper adminMapper;
     private final JsonMapper jsonMapper;
     private final VaultDomainDnsVerifier dnsVerifier;
-    private final VaultUnlockRateLimiter unlockRateLimiter = new VaultUnlockRateLimiter();
+    private final VaultUnlockRateLimiter unlockRateLimiter;
+    private final byte[] unlockHmacSecret;
 
     @Autowired
     public VaultPublishServiceImpl(
@@ -115,7 +118,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultPublishReleaseMapper publishReleaseMapper,
         VaultPublishDailyStatMapper publishDailyStatMapper,
         VaultAdminMapper adminMapper,
-        ObjectProvider<JsonMapper> jsonMapperProvider
+        ObjectProvider<JsonMapper> jsonMapperProvider,
+        ObjectProvider<RedissonClient> redissonClientProvider,
+        @Value("${v5notes.vault.publish.unlock-secret:${sa-token.jwt-secret-key:}}") String configuredUnlockSecret
     ) {
         this(
             shareNoteMapper,
@@ -128,7 +133,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             jsonMapperProvider != null && jsonMapperProvider.getIfAvailable() != null
                 ? jsonMapperProvider.getIfAvailable()
                 : JsonMapper.builder().build(),
-            VaultDomainDnsVerifier.jndiDefault()
+            VaultDomainDnsVerifier.jndiDefault(),
+            redissonClientProvider != null ? redissonClientProvider.getIfAvailable() : null,
+            configuredUnlockSecret
         );
     }
 
@@ -143,6 +150,34 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         JsonMapper jsonMapper,
         VaultDomainDnsVerifier dnsVerifier
     ) {
+        this(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            jsonMapper,
+            dnsVerifier,
+            null,
+            null
+        );
+    }
+
+    public VaultPublishServiceImpl(
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        VaultAdminMapper adminMapper,
+        JsonMapper jsonMapper,
+        VaultDomainDnsVerifier dnsVerifier,
+        RedissonClient redissonClient,
+        String configuredUnlockSecret
+    ) {
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
         this.publishPageMapper = publishPageMapper;
@@ -152,9 +187,19 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         this.adminMapper = adminMapper;
         this.jsonMapper = jsonMapper != null ? jsonMapper : JsonMapper.builder().build();
         this.dnsVerifier = dnsVerifier != null ? dnsVerifier : VaultDomainDnsVerifier.jndiDefault();
+        this.unlockRateLimiter = new VaultUnlockRateLimiter(redissonClient);
+        this.unlockHmacSecret = resolveUnlockSecret(configuredUnlockSecret);
     }
 
-    private static byte[] generateProcessSecret() {
+    private static byte[] resolveUnlockSecret(String configuredSecret) {
+        if (configuredSecret != null && !configuredSecret.isBlank()) {
+            try {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                return md.digest(("v5notes-vault-unlock:" + configuredSecret.trim()).getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ex) {
+                throw new IllegalStateException("SHA-256 unavailable", ex);
+            }
+        }
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return bytes;
@@ -910,11 +955,27 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     private void replaceOwnerAssets(String ownerType, Long ownerId, List<VaultPublishAssetUploadBo> assets) {
-        publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+        if (assets == null || assets.isEmpty()) {
+            publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+                .eq(VaultPublishAsset::getOwnerType, ownerType)
+                .eq(VaultPublishAsset::getOwnerId, ownerId));
+            return;
+        }
+
+        List<VaultPublishAsset> existingRows = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .select(VaultPublishAsset::getId, VaultPublishAsset::getRelPath, VaultPublishAsset::getContentHash, VaultPublishAsset::getMimeType)
             .eq(VaultPublishAsset::getOwnerType, ownerType)
             .eq(VaultPublishAsset::getOwnerId, ownerId));
-        if (assets == null || assets.isEmpty()) return;
+        Map<String, VaultPublishAsset> existingByPath = new HashMap<>();
+        if (existingRows != null) {
+            for (VaultPublishAsset row : existingRows) {
+                if (row.getRelPath() != null) {
+                    existingByPath.put(row.getRelPath(), row);
+                }
+            }
+        }
 
+        Set<String> retainedPaths = new HashSet<>();
         Date now = new Date();
         for (VaultPublishAssetUploadBo item : assets) {
             byte[] decoded;
@@ -931,16 +992,35 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 && !actualHash.equalsIgnoreCase(item.getContentHash().trim())) {
                 throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "附件内容校验失败");
             }
+            String relPath = normalizeRelPath(item.getRelPath());
+            String mimeType = trimToNull(item.getMimeType()) == null ? "application/octet-stream" : item.getMimeType().trim();
+            retainedPaths.add(relPath);
+
+            VaultPublishAsset existing = existingByPath.get(relPath);
+            if (existing != null
+                && actualHash.equalsIgnoreCase(existing.getContentHash())
+                && Objects.equals(mimeType, existing.getMimeType())) {
+                continue;
+            }
+            if (existing != null && existing.getId() != null) {
+                publishAssetMapper.deleteById(existing.getId());
+            }
             VaultPublishAsset asset = new VaultPublishAsset();
             asset.setOwnerType(ownerType);
             asset.setOwnerId(ownerId);
-            asset.setRelPath(normalizeRelPath(item.getRelPath()));
+            asset.setRelPath(relPath);
             asset.setContentHash(actualHash);
-            asset.setMimeType(trimToNull(item.getMimeType()) == null ? "application/octet-stream" : item.getMimeType().trim());
+            asset.setMimeType(mimeType);
             asset.setSizeBytes((long) decoded.length);
             asset.setContent(decoded);
             asset.setCreateTime(now);
             publishAssetMapper.insert(asset);
+        }
+
+        for (Map.Entry<String, VaultPublishAsset> entry : existingByPath.entrySet()) {
+            if (!retainedPaths.contains(entry.getKey()) && entry.getValue().getId() != null) {
+                publishAssetMapper.deleteById(entry.getValue().getId());
+            }
         }
     }
 
@@ -1260,7 +1340,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
     }
 
-    private static String signUnlockToken(String ownerType, Long ownerId, String passwordHash) {
+    private String signUnlockToken(String ownerType, Long ownerId, String passwordHash) {
         long exp = System.currentTimeMillis() + UNLOCK_TTL_MS;
         String pwdSalt = passwordHash.length() >= 12 ? passwordHash.substring(passwordHash.length() - 12) : passwordHash;
         String payload = ownerType + ":" + ownerId + ":" + exp + ":" + pwdSalt;
@@ -1269,7 +1349,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             .encodeToString((ownerType + ":" + ownerId + ":" + exp + ":" + sig).getBytes(StandardCharsets.UTF_8));
     }
 
-    private static boolean verifyUnlockToken(String token, String ownerType, Long ownerId, String passwordHash) {
+    private boolean verifyUnlockToken(String token, String ownerType, Long ownerId, String passwordHash) {
         if (token == null || token.isBlank() || passwordHash == null) return false;
         try {
             String decoded = new String(Base64.getUrlDecoder().decode(token.trim()), StandardCharsets.UTF_8);
@@ -1290,10 +1370,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
     }
 
-    private static String hmacHex(String payload) {
+    private String hmacHex(String payload) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(UNLOCK_HMAC_SECRET, "HmacSHA256"));
+            mac.init(new SecretKeySpec(unlockHmacSecret, "HmacSHA256"));
             byte[] raw = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder(raw.length * 2);
             for (byte b : raw) {
