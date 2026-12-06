@@ -22,6 +22,7 @@ const props = defineProps<{
   loggedIn?: boolean
   cloudVaults?: readonly VaultSpaceSummary[]
   localCloudMap?: ReadonlyMap<string, string>
+  shareCounts?: ReadonlyMap<string, number>
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +33,7 @@ const emit = defineEmits<{
   scan: []
   reprobe: []
   'open-vault': [rootPath: string]
+  'open-vault-shares': [rootPath: string]
   'toggle-pin': [rootPath: string]
   'toggle-hidden': [rootPath: string]
   'edit-appearance': [entry: VaultRegistryEntry]
@@ -214,6 +216,15 @@ function confirmUnregister() {
                 <span v-if="activeVault?.rootPath === entry.rootPath" class="vc-pill current">当前</span>
                 <span v-if="isSyncing(entry.rootPath)" class="vc-pill syncing">同步中</span>
                 <span v-else-if="localSyncedPaths.has(entry.rootPath)" class="vc-pill cloud">云同步</span>
+                <button
+                  v-if="(shareCounts?.get(entry.rootPath) ?? 0) > 0"
+                  type="button"
+                  class="vc-pill cloud"
+                  title="管理该库的单篇分享链接"
+                  @click.stop="emit('open-vault-shares', entry.rootPath)"
+                >
+                  {{ shareCounts?.get(entry.rootPath) }} 篇分享
+                </button>
                 <span v-if="missingPaths.has(entry.rootPath)" class="vc-pill missing">路径不存在</span>
                 <span v-if="entry.hidden" class="vc-pill hidden-rail">轨道已隐藏</span>
               </div>

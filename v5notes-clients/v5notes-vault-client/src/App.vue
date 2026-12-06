@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
-import { usePublish } from './publish'
+import { countActiveSharesByRootPath, usePublish } from './publish'
 import { findUnsyncedCloudVaults, listCloudVaults, useSyncCoordinator, type VaultSpaceSummary } from './sync'
 import WelcomeView from './views/WelcomeView.vue'
 import VaultHubView from './views/VaultHubView.vue'
@@ -143,12 +143,17 @@ async function refreshCloudVaults(): Promise<void> {
   }
 }
 
+const hubShareCounts = computed(() =>
+  countActiveSharesByRootPath(publish.allShares.value, registryEntries.value, localCloudMap.value),
+)
+
 watch(
   () => [account.loggedIn.value, account.server.value, vault.value?.rootPath] as const,
   async ([loggedIn, _server, rootPath]) => {
     if (loggedIn) {
       void refreshCloudVaults()
       await publish.probeFeatures()
+      void publish.refreshAllShares()
       if (rootPath) void publish.refreshVaultState(rootPath)
     } else {
       cloudVaults.value = []
@@ -553,6 +558,19 @@ async function switchVaultFromSettings(rootPath: string) {
   }
 }
 
+async function openVaultSharesFromHub(rootPath: string) {
+  try {
+    const opened = await vaultWorkspace.openForSettings(rootPath)
+    settingsVault.value = opened
+    sync.vault.value = opened
+    page.value = 'settings'
+    await nextTick()
+    settingsRef.value?.navigateToSection('vault', 'v-shares')
+  } catch (error) {
+    banner.value = explain(error)
+  }
+}
+
 function onVaultDeletedFromSettings(rootPath: string) {
   if (vault.value?.rootPath === rootPath) {
     closeVault()
@@ -823,6 +841,7 @@ const globalSearchActions = computed<GlobalSearchActionItem[]>(() => {
 
   const globalSections: ReadonlyArray<{ id: string; title: string; keywords: string }> = [
     { id: 'g-account', title: '设置 · 账户', keywords: 'account login 账户 登录' },
+    { id: 'g-shares', title: '设置 · 分享管理', keywords: 'share link 分享 链接 管理' },
     { id: 'g-general', title: '设置 · 常规', keywords: 'general autostart 常规 开机启动' },
     { id: 'g-appearance', title: '设置 · 主题与明暗', keywords: 'theme appearance 主题 外观 明暗' },
     { id: 'g-shortcuts', title: '设置 · 快捷键', keywords: 'shortcut hotkey 快捷键 键位' },
@@ -846,7 +865,8 @@ const globalSearchActions = computed<GlobalSearchActionItem[]>(() => {
       { id: 'v-colors', title: '库设置 · 库色', keywords: 'color badge 库色 颜色' },
       { id: 'v-sync', title: '库设置 · 同步', keywords: 'sync cloud 同步' },
       { id: 'v-backup', title: '库设置 · 备份与迁移', keywords: 'backup migrate 备份 迁移' },
-      { id: 'v-publish', title: '库设置 · 官方发布 / 分享', keywords: 'publish share 发布 分享' },
+      { id: 'v-shares', title: '库设置 · 单篇分享', keywords: 'share link 单篇 分享 链接' },
+      { id: 'v-publish', title: '库设置 · 官方站点发布', keywords: 'publish site 发布 站点' },
     ]
     for (const sec of vaultSections) {
       items.push({
@@ -1413,6 +1433,7 @@ onUnmounted(() => {
           :logged-in="account.loggedIn.value"
           :cloud-vaults="cloudVaults"
           :local-cloud-map="localCloudMap"
+          :share-counts="hubShareCounts"
           @back="page = 'workspace'"
           @create="openCreateDialog"
           @pull-cloud="openCloudPullDialog($event)"
@@ -1420,6 +1441,7 @@ onUnmounted(() => {
           @scan="openScanDialog"
           @reprobe="probeAllEntries"
           @open-vault="switchToVault"
+          @open-vault-shares="openVaultSharesFromHub"
           @toggle-pin="togglePin"
           @toggle-hidden="toggleHidden"
           @edit-appearance="openAppearanceFor"
@@ -1433,6 +1455,11 @@ onUnmounted(() => {
           :vault="settingsVaultHandles"
           :sync="sync"
           :publish="publish"
+          :registry-entries="registryEntries"
+          :cloud-vaults="cloudVaults"
+          :local-cloud-map="localCloudMap"
+          :missing-paths="missingPaths"
+          :active-root-path="vault?.rootPath ?? null"
           :current-version="currentVersion"
           :update-checking="updateChecking"
           :offered-version="offeredVersion"
@@ -1444,6 +1471,7 @@ onUnmounted(() => {
           @switch-vault="switchVaultFromSettings"
           @delete-vault="onVaultDeletedFromSettings"
           @appearance-changed="colorRevision += 1"
+          @open-note="handleGlobalOpenNote({ ...$event, edit: false })"
         />
 
         <WorkspaceView
@@ -1471,6 +1499,7 @@ onUnmounted(() => {
           @open-global-search="openGlobalSearch"
           @open-login="openSettingsSection('global', 'g-account')"
           @open-site-settings="openSettingsSection('vault', 'v-publish')"
+          @open-share-manager="openSettingsSection('global', 'g-shares')"
         />
       </main>
     </div>

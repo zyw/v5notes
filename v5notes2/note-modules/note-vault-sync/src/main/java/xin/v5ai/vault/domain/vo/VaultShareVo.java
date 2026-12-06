@@ -13,6 +13,8 @@ public class VaultShareVo {
 
     private String localVaultKey;
 
+    private String vaultName;
+
     private String sourcePath;
 
     private String title;
@@ -29,7 +31,11 @@ public class VaultShareVo {
 
     private Date expiresAt;
 
+    private Boolean expired;
+
     private Long viewCount;
 
     private Date lastSyncedAt;
+
+    private Date createTime;
 }

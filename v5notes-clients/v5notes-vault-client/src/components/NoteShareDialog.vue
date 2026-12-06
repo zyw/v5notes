@@ -17,6 +17,7 @@ import { vaultFs } from '../vault/vaultFs'
 const props = defineProps<{
   open: boolean
   rootPath: string
+  vaultName?: string | null
   cloudVaultId?: string | null
   notePath: string
   noteTitle: string
@@ -30,6 +31,7 @@ const emit = defineEmits<{
   close: []
   openLogin: []
   openSiteSettings: []
+  openShareManager: []
 }>()
 
 const busy = ref(false)
@@ -158,6 +160,7 @@ async function createOrUpdateShare(forceSnapshotUpdate = false) {
     await props.publish.upsertShare(
       {
         vaultId: props.cloudVaultId || null,
+        vaultName: props.vaultName || null,
         sourcePath: props.notePath,
         title: props.noteTitle || props.notePath,
         content: props.noteContent,
@@ -563,18 +566,29 @@ onUnmounted(() => {
         </div>
 
         <footer class="share-foot">
-          <button
-            v-if="account.loggedIn.value && existingShare"
-            type="button"
-            class="share-btn share-btn--danger-ghost"
-            :disabled="busy"
-            @click="toggleShare"
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M4.4 4.5l.6 8a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8" />
-            </svg>
-            <span>撤销链接</span>
-          </button>
+          <div class="share-foot-left">
+            <button
+              v-if="account.loggedIn.value && existingShare"
+              type="button"
+              class="share-btn share-btn--danger-ghost"
+              :disabled="busy"
+              @click="toggleShare"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M4.4 4.5l.6 8a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8" />
+              </svg>
+              <span>撤销链接</span>
+            </button>
+            <button
+              v-if="account.loggedIn.value"
+              type="button"
+              class="share-btn share-btn--link"
+              :disabled="busy"
+              @click="emit('openShareManager')"
+            >
+              <span>管理全部链接</span>
+            </button>
+          </div>
           <div class="share-foot-right">
             <button
               v-if="account.loggedIn.value && existingShare"
@@ -1358,6 +1372,27 @@ onUnmounted(() => {
   padding: 12px 20px 15px;
   border-top: 1px solid color-mix(in srgb, var(--line) 68%, transparent);
   background: color-mix(in srgb, var(--surface) 30%, var(--panel));
+}
+
+.share-foot-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.share-btn--link {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.share-btn--link:hover:not(:disabled) {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .share-foot-right {

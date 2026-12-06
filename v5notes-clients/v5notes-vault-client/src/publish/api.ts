@@ -18,6 +18,7 @@ export interface VaultShareItem {
   shareId: string
   vaultId: string | null
   localVaultKey: string
+  vaultName?: string | null
   sourcePath: string
   title: string
   shareToken: string
@@ -26,13 +27,16 @@ export interface VaultShareItem {
   sizeBytes: number
   hasPassword: boolean
   expiresAt: string | null
+  expired?: boolean
   viewCount: number
   lastSyncedAt: string
+  createTime?: string | null
 }
 
 export interface VaultShareUpsertPayload {
   vaultId?: string | null
   localVaultKey: string
+  vaultName?: string | null
   sourcePath: string
   title: string
   content: string
@@ -253,8 +257,9 @@ export function createPublishApi(
     getFeatures(): Promise<PublishFeatures> {
       return request<PublishFeatures>('GET', '/vault/v1/publish/features')
     },
-    listShares(localVaultKey: string): Promise<VaultShareItem[]> {
-      return request<VaultShareItem[]>('GET', `/vault/v1/shares?localVaultKey=${encodeURIComponent(localVaultKey)}`)
+    listShares(localVaultKey?: string): Promise<VaultShareItem[]> {
+      const query = localVaultKey ? `?localVaultKey=${encodeURIComponent(localVaultKey)}` : ''
+      return request<VaultShareItem[]>('GET', `/vault/v1/shares${query}`)
     },
     upsertShare(payload: VaultShareUpsertPayload): Promise<VaultShareItem> {
       return request<VaultShareItem>('POST', '/vault/v1/shares', payload)
@@ -264,6 +269,9 @@ export function createPublishApi(
     },
     revokeShare(shareId: string): Promise<void> {
       return request<void>('DELETE', `/vault/v1/shares/${encodeURIComponent(shareId)}`)
+    },
+    batchRevokeShares(shareIds: string[]): Promise<{ revokedCount: number }> {
+      return request<{ revokedCount: number }>('POST', '/vault/v1/shares/batch-revoke', { shareIds })
     },
     getSiteByVault(localVaultKey: string): Promise<VaultPublishSiteItem | null> {
       return request<VaultPublishSiteItem | null>(

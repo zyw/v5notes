@@ -8,6 +8,9 @@ export interface ScanDependenciesResult {
 const MD_LINK_RE = /(!?)\[[^\]]*\]\(([^)\n]+)\)/g
 const WIKI_EMBED_RE = /!\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|[^\]]*)?\]\]/g
 const WIKI_LINK_RE = /(?<!!)\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|[^\]]*)?\]\]/g
+const MEDIA_FENCE_RE = /^```[ \t]*(video|audio)[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gim
+const MEDIA_ATTR_RE = /\b(src|poster)\s*(?:=|:)\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/gi
+const HTML_MEDIA_ATTR_RE = /<(?:video|audio|source)\b[^>]*?\b(src|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi
 
 function isExternalUrl(target: string): boolean {
   const lower = target.trim().toLowerCase()
@@ -106,6 +109,30 @@ export function scanMarkdownDependencies(sourceNotePath: string, markdown: strin
     if (resolved) notes.add(resolved)
   }
 
+  for (const block of text.matchAll(MEDIA_FENCE_RE)) {
+    const body = block[2] || ''
+    let foundAttr = false
+    for (const attr of body.matchAll(MEDIA_ATTR_RE)) {
+      foundAttr = true
+      const rawTarget = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim()
+      const resolved = resolveVaultRelativePath(sourceNotePath, rawTarget)
+      if (resolved) assets.add(resolved)
+    }
+    if (!foundAttr) {
+      const firstLine = body.trim().split(/\r?\n/)[0]?.trim() || ''
+      if (firstLine && !firstLine.includes('=')) {
+        const resolved = resolveVaultRelativePath(sourceNotePath, firstLine)
+        if (resolved) assets.add(resolved)
+      }
+    }
+  }
+
+  for (const attr of text.matchAll(HTML_MEDIA_ATTR_RE)) {
+    const rawTarget = (attr[2] ?? attr[3] ?? attr[4] ?? '').trim()
+    const resolved = resolveVaultRelativePath(sourceNotePath, rawTarget)
+    if (resolved) assets.add(resolved)
+  }
+
   return {
     assetPaths: [...assets],
     noteLinks: [...notes],
@@ -121,8 +148,15 @@ export function guessMimeType(relPath: string): string {
   if (lower.endsWith('.svg')) return 'image/svg+xml'
   if (lower.endsWith('.pdf')) return 'application/pdf'
   if (lower.endsWith('.mp4')) return 'video/mp4'
+  if (lower.endsWith('.webm')) return 'video/webm'
+  if (lower.endsWith('.mov')) return 'video/quicktime'
+  if (lower.endsWith('.ogv')) return 'video/ogg'
   if (lower.endsWith('.mp3')) return 'audio/mpeg'
   if (lower.endsWith('.m4a')) return 'audio/mp4'
+  if (lower.endsWith('.ogg')) return 'audio/ogg'
+  if (lower.endsWith('.wav')) return 'audio/wav'
+  if (lower.endsWith('.flac')) return 'audio/flac'
+  if (lower.endsWith('.aac')) return 'audio/aac'
   return 'application/octet-stream'
 }
 

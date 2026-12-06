@@ -51,6 +51,13 @@ export function resolvePublicUrlWithBase(
   return base ? `${base}${cleanRel}` : cleanRel
 }
 
+export function isShareExpired(item: Pick<VaultShareItem, 'expired' | 'expiresAt'>): boolean {
+  if (typeof item.expired === 'boolean') return item.expired
+  if (!item.expiresAt) return false
+  const ts = Date.parse(item.expiresAt)
+  return Number.isFinite(ts) && ts < Date.now()
+}
+
 export function usePublish(account: AccountHandle) {
   const features = ref<PublishFeatures>({
     shareEnabled: false,
@@ -59,6 +66,8 @@ export function usePublish(account: AccountHandle) {
   const featuresProbed = ref(false)
   const loading = ref(false)
   const sharesByPath = ref<Record<string, VaultShareItem>>({})
+  const allShares = ref<VaultShareItem[]>([])
+  const allSharesLoading = ref(false)
   const site = ref<VaultPublishSiteItem | null>(null)
   const activeVaultKey = ref('')
 
@@ -138,9 +147,34 @@ export function usePublish(account: AccountHandle) {
     }
   }
 
+  async function refreshAllShares(): Promise<VaultShareItem[]> {
+    if (!account.loggedIn.value || !account.server.value.trim()) {
+      allShares.value = []
+      return []
+    }
+    allSharesLoading.value = true
+    try {
+      const list = await api.listShares()
+      allShares.value = list
+      if (activeVaultKey.value) {
+        const nextMap: Record<string, VaultShareItem> = {}
+        for (const item of list) {
+          if (item.localVaultKey === activeVaultKey.value) {
+            nextMap[item.sourcePath] = item
+          }
+        }
+        sharesByPath.value = nextMap
+      }
+      return list
+    } finally {
+      allSharesLoading.value = false
+    }
+  }
+
   function clearVaultState(): void {
     activeVaultKey.value = ''
     sharesByPath.value = {}
+    allShares.value = []
     site.value = null
   }
 
@@ -154,11 +188,25 @@ export function usePublish(account: AccountHandle) {
     }
   }
 
+  function upsertAllSharesItem(item: VaultShareItem): void {
+    const idx = allShares.value.findIndex(s => s.shareId === item.shareId)
+    if (idx >= 0) {
+      const next = [...allShares.value]
+      next[idx] = item
+      allShares.value = next
+    } else {
+      allShares.value = [item, ...allShares.value]
+    }
+  }
+
   async function upsertShare(payload: Omit<VaultShareUpsertPayload, 'localVaultKey'>, rootPath: string): Promise<VaultShareItem> {
     const localVaultKey = computeLocalVaultKey(rootPath)
     try {
       const item = await api.upsertShare({ ...payload, localVaultKey })
-      sharesByPath.value = { ...sharesByPath.value, [item.sourcePath]: item }
+      if (!activeVaultKey.value || activeVaultKey.value === localVaultKey) {
+        sharesByPath.value = { ...sharesByPath.value, [item.sourcePath]: item }
+      }
+      upsertAllSharesItem(item)
       return item
     } catch (error) {
       handleDisabledError(error)
@@ -166,10 +214,14 @@ export function usePublish(account: AccountHandle) {
     }
   }
 
-  async function patchShare(shareId: string, sourcePath: string, payload: VaultSharePatchPayload): Promise<VaultShareItem> {
+  async function patchShare(shareId: string, sourcePath: string | null, payload: VaultSharePatchPayload): Promise<VaultShareItem> {
     try {
       const item = await api.patchShare(shareId, payload)
-      sharesByPath.value = { ...sharesByPath.value, [sourcePath]: item }
+      const keyPath = sourcePath || item.sourcePath
+      if (item.localVaultKey === activeVaultKey.value && keyPath) {
+        sharesByPath.value = { ...sharesByPath.value, [keyPath]: item }
+      }
+      upsertAllSharesItem(item)
       return item
     } catch (error) {
       handleDisabledError(error)
@@ -177,11 +229,41 @@ export function usePublish(account: AccountHandle) {
     }
   }
 
-  async function revokeShare(shareId: string, sourcePath: string): Promise<void> {
+  async function revokeShare(shareId: string, sourcePath?: string | null): Promise<void> {
     await api.revokeShare(shareId)
+    allShares.value = allShares.value.filter(s => s.shareId !== shareId)
     const next = { ...sharesByPath.value }
-    delete next[sourcePath]
-    sharesByPath.value = next
+    if (sourcePath && next[sourcePath]?.shareId === shareId) {
+      delete next[sourcePath]
+      sharesByPath.value = next
+    } else {
+      let changed = false
+      for (const [k, v] of Object.entries(next)) {
+        if (v.shareId === shareId) {
+          delete next[k]
+          changed = true
+        }
+      }
+      if (changed) sharesByPath.value = next
+    }
+  }
+
+  async function batchRevokeShares(shareIds: string[]): Promise<number> {
+    const unique = Array.from(new Set(shareIds.filter(Boolean)))
+    if (!unique.length) return 0
+    const res = await api.batchRevokeShares(unique)
+    const idSet = new Set(unique)
+    allShares.value = allShares.value.filter(s => !idSet.has(s.shareId))
+    let changed = false
+    const next = { ...sharesByPath.value }
+    for (const [k, v] of Object.entries(next)) {
+      if (idSet.has(v.shareId)) {
+        delete next[k]
+        changed = true
+      }
+    }
+    if (changed) sharesByPath.value = next
+    return res?.revokedCount ?? unique.length
   }
 
   async function upsertSite(payload: Omit<VaultPublishSiteUpsertPayload, 'localVaultKey'>, rootPath: string): Promise<VaultPublishSiteItem> {
@@ -293,16 +375,20 @@ export function usePublish(account: AccountHandle) {
     featuresProbed,
     loading,
     sharesByPath,
+    allShares,
+    allSharesLoading,
     site,
     sharedPaths,
     publishedPaths,
     resolvePublicUrl,
     probeFeatures,
     refreshVaultState,
+    refreshAllShares,
     clearVaultState,
     upsertShare,
     patchShare,
     revokeShare,
+    batchRevokeShares,
     upsertSite,
     publishSiteBatch,
     deleteSite,

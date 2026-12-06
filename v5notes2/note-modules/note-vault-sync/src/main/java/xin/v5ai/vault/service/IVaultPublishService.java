@@ -32,6 +32,8 @@ public interface IVaultPublishService {
 
     void revokeShare(Long userId, Long shareId);
 
+    int batchRevokeShares(Long userId, List<Long> shareIds);
+
     VaultPublishSiteVo getSiteByVault(Long userId, String localVaultKey);
 
     VaultPublishSiteVo upsertSite(Long userId, VaultPublishSiteUpsertBo bo);

@@ -108,6 +108,93 @@ function isSafeHttpUrl(url: string): boolean {
   return lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('#')
 }
 
+function detectMediaKind(target: string, mimeType?: string): 'video' | 'audio' | null {
+  const mime = (mimeType || '').toLowerCase()
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
+  const clean = target.split('#')[0].split('?')[0].trim().toLowerCase()
+  if (/\.(mp4|webm|mov|ogv|m4v)$/.test(clean)) return 'video'
+  if (/\.(mp3|m4a|wav|ogg|flac|aac)$/.test(clean)) return 'audio'
+  return null
+}
+
+function sanitizeCssDimension(raw?: string): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (/^\d+(?:\.\d+)?(?:px|%|vw|vh|rem|em)?$/i.test(trimmed)) {
+    return /^\d+(?:\.\d+)?$/.test(trimmed) ? `${trimmed}px` : trimmed
+  }
+  return null
+}
+
+function resolveMediaUrl(rawTarget: string, options: RenderMarkdownOptions): string | null {
+  const trimmed = rawTarget.trim()
+  if (!trimmed) return null
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  return findAssetUrl(trimmed, options)
+}
+
+function parseMediaBlockAttrs(rawBody: string): { attrs: Record<string, string>; flags: Set<string> } {
+  const attrs: Record<string, string> = {}
+  const flags = new Set<string>()
+  const body = (rawBody || '').trim()
+  if (!body) return { attrs, flags }
+
+  const attrRe = /([a-zA-Z_-]+)\s*(?:=|:)\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/g
+  let matchedAny = false
+  for (const m of body.matchAll(attrRe)) {
+    matchedAny = true
+    const key = m[1].toLowerCase()
+    const val = (m[2] ?? m[3] ?? m[4] ?? '').trim()
+    attrs[key] = val
+  }
+
+  const stripped = body.replace(attrRe, ' ')
+  for (const token of stripped.split(/\s+/)) {
+    const lower = token.trim().toLowerCase()
+    if (lower === 'loop' || lower === 'muted' || lower === 'autoplay' || lower === 'controls') {
+      flags.add(lower)
+    }
+  }
+
+  if (!matchedAny) {
+    const firstLine = body.split(/\r?\n/)[0]?.trim() || ''
+    if (firstLine) attrs.src = firstLine
+  }
+
+  return { attrs, flags }
+}
+
+function renderMediaBlock(kind: 'video' | 'audio', rawBody: string, options: RenderMarkdownOptions): string {
+  const { attrs, flags } = parseMediaBlockAttrs(rawBody)
+  const rawSrc = attrs.src || ''
+  const title = attrs.title || ''
+  const resolvedSrc = resolveMediaUrl(rawSrc, options)
+  if (!resolvedSrc) {
+    const label = escapeHtml(title || rawSrc || (kind === 'video' ? '视频' : '音频'))
+    return `<figure class="pub-media pub-media-missing"><div class="pub-media-placeholder">[${kind === 'video' ? '视频' : '音频'}未包含: ${label}]</div></figure>`
+  }
+
+  const styleDecls: string[] = []
+  const w = sanitizeCssDimension(attrs.width)
+  const h = sanitizeCssDimension(attrs.height)
+  if (w) styleDecls.push(`width:${w}`)
+  if (h) styleDecls.push(`height:${h}`)
+  const styleAttr = styleDecls.length ? ` style="${styleDecls.join(';')}"` : ''
+  const loopAttr = flags.has('loop') || attrs.loop === 'true' ? ' loop' : ''
+  const mutedAttr = flags.has('muted') || attrs.muted === 'true' ? ' muted' : ''
+  const autoplayAttr = flags.has('autoplay') || attrs.autoplay === 'true' ? ' autoplay' : ''
+  const captionHtml = title ? `<figcaption class="pub-media-caption">${escapeHtml(title)}</figcaption>` : ''
+
+  if (kind === 'video') {
+    const resolvedPoster = attrs.poster ? resolveMediaUrl(attrs.poster, options) : null
+    const posterAttr = resolvedPoster ? ` poster="${escapeHtml(resolvedPoster)}"` : ''
+    return `<figure class="pub-media pub-media-video"><video controls playsinline preload="metadata" src="${escapeHtml(resolvedSrc)}"${posterAttr}${styleAttr}${loopAttr}${mutedAttr}${autoplayAttr}></video>${captionHtml}</figure>`
+  }
+
+  return `<figure class="pub-media pub-media-audio"><audio controls preload="metadata" src="${escapeHtml(resolvedSrc)}"${styleAttr}${loopAttr}${mutedAttr}${autoplayAttr}></audio>${captionHtml}</figure>`
+}
+
 interface ParsedImageTarget {
   href: string
   width?: string
@@ -159,25 +246,47 @@ function renderInline(raw: string, options: RenderMarkdownOptions): string {
 
   // 2. Wiki embeds ![[asset]]
   text = text.replace(/!\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|([^\]]*))?\]\]/g, (_m, target: string, alias?: string) => {
-    const label = escapeHtml((alias || target).trim())
-    const assetUrl = findAssetUrl(target.trim(), options)
+    const trimmedTarget = target.trim()
+    const label = escapeHtml((alias || trimmedTarget).trim())
+    const assetUrl = findAssetUrl(trimmedTarget, options)
     if (!assetUrl) {
       return stash(`<span class="missing-asset">[附件不可用: ${label}]</span>`)
+    }
+    const mediaKind = detectMediaKind(trimmedTarget)
+    if (mediaKind === 'video') {
+      return stash(`<video class="pub-inline-video" controls playsinline preload="metadata" src="${escapeHtml(assetUrl)}"></video>`)
+    }
+    if (mediaKind === 'audio') {
+      return stash(`<audio class="pub-inline-audio" controls preload="metadata" src="${escapeHtml(assetUrl)}"></audio>`)
     }
     return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}" loading="lazy" />`)
   })
 
-  // 3. Markdown images ![alt](url)
+  // 3. Markdown images & media embeds ![alt](url)
   text = text.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (_m, alt: string, rawHref: string) => {
     const { href, width, height } = parseImageTarget(rawHref)
     const sizeAttr = buildImageSizeStyle(width, height)
     const label = escapeHtml(alt.trim())
+    const mediaKind = detectMediaKind(href)
     if (isSafeHttpUrl(href)) {
+      if (mediaKind === 'video') {
+        return stash(`<video class="pub-inline-video" controls playsinline preload="metadata" src="${escapeHtml(href)}"${sizeAttr}></video>`)
+      }
+      if (mediaKind === 'audio') {
+        return stash(`<audio class="pub-inline-audio" controls preload="metadata" src="${escapeHtml(href)}"></audio>`)
+      }
       return stash(`<img src="${escapeHtml(href)}" alt="${label}"${sizeAttr} loading="lazy" referrerpolicy="no-referrer" />`)
     }
     const assetUrl = findAssetUrl(href, options)
     if (!assetUrl) {
-      return stash(`<span class="missing-asset">[图片未包含: ${label || escapeHtml(href)}]</span>`)
+      const kindLabel = mediaKind === 'video' ? '视频未包含' : mediaKind === 'audio' ? '音频未包含' : '图片未包含'
+      return stash(`<span class="missing-asset">[${kindLabel}: ${label || escapeHtml(href)}]</span>`)
+    }
+    if (mediaKind === 'video') {
+      return stash(`<video class="pub-inline-video" controls playsinline preload="metadata" src="${escapeHtml(assetUrl)}"${sizeAttr}></video>`)
+    }
+    if (mediaKind === 'audio') {
+      return stash(`<audio class="pub-inline-audio" controls preload="metadata" src="${escapeHtml(assetUrl)}"></audio>`)
     }
     return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}"${sizeAttr} loading="lazy" />`)
   })
@@ -253,9 +362,10 @@ export function renderMarkdown(rawMarkdown: string, options: RenderMarkdownOptio
       continue
     }
 
-    // Fenced code block
+    // Fenced code block (including ```video / ```audio media blocks)
     if (trimmed.startsWith('```')) {
-      const lang = escapeHtml(trimmed.slice(3).trim())
+      const rawLang = trimmed.slice(3).trim()
+      const lowerLang = rawLang.toLowerCase()
       const codeLines: string[] = []
       i += 1
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
@@ -263,6 +373,11 @@ export function renderMarkdown(rawMarkdown: string, options: RenderMarkdownOptio
         i += 1
       }
       i += 1
+      if (lowerLang === 'video' || lowerLang === 'audio') {
+        chunks.push(renderMediaBlock(lowerLang, codeLines.join('\n'), options))
+        continue
+      }
+      const lang = escapeHtml(rawLang)
       const langAttr = lang ? ` class="language-${lang}"` : ''
       chunks.push(`<pre><code${langAttr}>${escapeHtml(codeLines.join('\n'))}</code></pre>`)
       continue

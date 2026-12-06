@@ -46,9 +46,22 @@ export {
 
 export {
   computeLocalVaultKey,
+  isShareExpired,
   resolvePublicUrlWithBase,
   usePublish,
   type PublishHandle,
 } from './usePublish'
+
+export {
+  filterShares,
+  countShareStatuses,
+  groupSharesByVault,
+  filterSharesForVault,
+  countActiveSharesByRootPath,
+  type ShareFilterStatus,
+  type ShareStatusCounts,
+  type ShareVaultGroup,
+  type GroupSharesOptions,
+} from './shareGroups'
 
 export { parsePublishFrontmatter, type PublishFrontmatter } from './frontmatter'

@@ -883,6 +883,54 @@ input {
   box-shadow: var(--shadow-lg);
 }
 
+.pub-prose .pub-media {
+  margin: 20px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pub-prose .pub-media video,
+.pub-prose .pub-inline-video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: 72vh;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: #000000;
+  box-shadow: var(--shadow-sm);
+}
+
+.pub-prose .pub-media audio,
+.pub-prose .pub-inline-audio {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}
+
+.pub-prose .pub-media-caption {
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.pub-prose .pub-media-placeholder {
+  width: 100%;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--line);
+  background: var(--panel-2);
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  color: var(--muted);
+  text-align: center;
+}
+
 /* Enhanced Code Block */
 .pub-code-block {
   margin: 18px 0;

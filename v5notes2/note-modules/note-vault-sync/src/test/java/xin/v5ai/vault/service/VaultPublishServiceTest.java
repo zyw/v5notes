@@ -702,4 +702,60 @@ class VaultPublishServiceTest {
 
         assertTrue(service.searchPublicSite("kb-site", "   ", 20, unlock.getUnlockToken(), null, null).isEmpty());
     }
+
+    @Test
+    void listSharesSupportsCrossVaultQueryVaultNameAndExpiredFlag() {
+        VaultShareNote active = new VaultShareNote();
+        active.setId(1001L);
+        active.setUserId(42L);
+        active.setLocalVaultKey("lv-aaa");
+        active.setVaultName("工作库");
+        active.setSourcePath("docs/spec.md");
+        active.setTitle("设计规范");
+        active.setShareToken("tokactive1234567");
+        active.setStatus("1");
+        active.setExpiresAt(new Date(System.currentTimeMillis() + 86_400_000L));
+
+        VaultShareNote expired = new VaultShareNote();
+        expired.setId(1002L);
+        expired.setUserId(42L);
+        expired.setLocalVaultKey("lv-bbb");
+        expired.setVaultName("读书笔记");
+        expired.setSourcePath("books/ddd.md");
+        expired.setTitle("领域驱动设计");
+        expired.setShareToken("tokexpired123456");
+        expired.setStatus("1");
+        expired.setExpiresAt(new Date(System.currentTimeMillis() - 60_000L));
+
+        when(shareNoteMapper.selectList(any())).thenReturn(List.of(active, expired));
+
+        List<VaultShareVo> all = service.listShares(42L, null);
+        assertEquals(2, all.size());
+        assertEquals("工作库", all.get(0).getVaultName());
+        assertFalse(Boolean.TRUE.equals(all.get(0).getExpired()));
+        assertEquals("读书笔记", all.get(1).getVaultName());
+        assertTrue(Boolean.TRUE.equals(all.get(1).getExpired()));
+    }
+
+    @Test
+    void batchRevokeSharesRevokesOnlyOwnedActiveSharesAndCleansAssets() {
+        VaultShareNote s1 = new VaultShareNote();
+        s1.setId(2001L);
+        s1.setUserId(42L);
+        s1.setStatus("1");
+
+        VaultShareNote s2 = new VaultShareNote();
+        s2.setId(2002L);
+        s2.setUserId(42L);
+        s2.setStatus("1");
+
+        when(shareNoteMapper.selectList(any())).thenReturn(List.of(s1, s2));
+
+        int revoked = service.batchRevokeShares(42L, List.of(2001L, 2002L, 2001L));
+        assertEquals(2, revoked);
+        assertEquals("0", s1.getStatus());
+        assertEquals("0", s2.getStatus());
+        verify(shareNoteMapper, times(2)).updateById(any(VaultShareNote.class));
+        verify(publishAssetMapper, times(2)).delete(any());
+    }
 }

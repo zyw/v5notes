@@ -127,6 +127,7 @@ const emit = defineEmits<{
   'open-global-search': [scope: 'all' | 'current']
   'open-login': []
   'open-site-settings': []
+  'open-share-manager': []
 }>()
 
 const shareDialogOpen = ref(false)
@@ -3083,6 +3084,7 @@ defineExpose({
       v-if="props.account && props.publish && selectedPath"
       :open="shareDialogOpen"
       :root-path="props.vault.rootPath"
+      :vault-name="props.vault.name"
       :cloud-vault-id="props.sync?.syncStatus.value?.cloudVaultId || null"
       :note-path="selectedPath"
       :note-title="noteTitle"
@@ -3093,6 +3095,7 @@ defineExpose({
       @close="shareDialogOpen = false"
       @open-login="shareDialogOpen = false; emit('open-login')"
       @open-site-settings="shareDialogOpen = false; emit('open-site-settings')"
+      @open-share-manager="shareDialogOpen = false; emit('open-share-manager')"
     />
   </div>
 </template>

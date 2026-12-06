@@ -19,6 +19,7 @@ import xin.v5ai.common.satoken.utils.LoginHelper;
 import xin.v5ai.common.web.core.BaseController;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.bo.VaultPublishSiteUpsertBo;
+import xin.v5ai.vault.domain.bo.VaultShareBatchRevokeBo;
 import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
 import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSiteDomainBo;
@@ -33,6 +34,7 @@ import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.service.IVaultPublishService;
 
 import java.util.List;
+import java.util.Map;
 
 @SaCheckLogin
 @RequiredArgsConstructor
@@ -48,7 +50,7 @@ public class VaultPublishController extends BaseController {
     }
 
     @GetMapping("/shares")
-    public R<List<VaultShareVo>> listShares(@RequestParam("localVaultKey") String localVaultKey) {
+    public R<List<VaultShareVo>> listShares(@RequestParam(value = "localVaultKey", required = false) String localVaultKey) {
         return R.ok(publishService.listShares(LoginHelper.getUserId(), localVaultKey));
     }
 
@@ -66,6 +68,13 @@ public class VaultPublishController extends BaseController {
     public R<Void> revokeShare(@PathVariable String shareId) {
         publishService.revokeShare(LoginHelper.getUserId(), parseId(shareId, "shareId"));
         return R.ok();
+    }
+
+    @PostMapping("/shares/batch-revoke")
+    public R<Map<String, Integer>> batchRevokeShares(@Valid @RequestBody VaultShareBatchRevokeBo bo) {
+        List<Long> ids = bo.getShareIds().stream().map(id -> parseId(id, "shareIds")).toList();
+        int revoked = publishService.batchRevokeShares(LoginHelper.getUserId(), ids);
+        return R.ok(Map.of("revokedCount", revoked));
     }
 
     @GetMapping("/sites/by-vault")

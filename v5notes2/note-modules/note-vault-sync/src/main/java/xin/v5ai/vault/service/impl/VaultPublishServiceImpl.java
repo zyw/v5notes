@@ -219,12 +219,14 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     @Override
     public List<VaultShareVo> listShares(Long userId, String localVaultKey) {
-        String key = normalizeVaultKey(localVaultKey);
-        List<VaultShareNote> rows = shareNoteMapper.selectList(new LambdaQueryWrapper<VaultShareNote>()
+        LambdaQueryWrapper<VaultShareNote> wrapper = new LambdaQueryWrapper<VaultShareNote>()
             .eq(VaultShareNote::getUserId, userId)
-            .eq(VaultShareNote::getLocalVaultKey, key)
-            .eq(VaultShareNote::getStatus, STATUS_ACTIVE)
-            .orderByDesc(VaultShareNote::getLastSyncedAt));
+            .eq(VaultShareNote::getStatus, STATUS_ACTIVE);
+        if (localVaultKey != null && !localVaultKey.isBlank()) {
+            wrapper.eq(VaultShareNote::getLocalVaultKey, localVaultKey.trim());
+        }
+        wrapper.orderByDesc(VaultShareNote::getLastSyncedAt);
+        List<VaultShareNote> rows = shareNoteMapper.selectList(wrapper);
         return rows.stream().map(this::toShareVo).toList();
     }
 
@@ -233,6 +235,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     public VaultShareVo upsertShare(Long userId, VaultShareUpsertBo bo) {
         requireShareEnabled();
         String key = normalizeVaultKey(bo.getLocalVaultKey());
+        String vaultName = trimToNull(bo.getVaultName());
         String sourcePath = normalizeRelPath(bo.getSourcePath());
         Long vaultId = parseOptionalId(bo.getVaultId());
         String content = bo.getContent() == null ? "" : bo.getContent();
@@ -252,6 +255,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             entity.setUserId(userId);
             entity.setVaultId(vaultId);
             entity.setLocalVaultKey(key);
+            entity.setVaultName(vaultName);
             entity.setSourcePath(sourcePath);
             entity.setTitle(bo.getTitle().trim());
             entity.setShareToken(generateUniqueShareToken());
@@ -271,6 +275,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
 
         existing.setVaultId(vaultId);
+        if (vaultName != null) {
+            existing.setVaultName(vaultName);
+        }
         existing.setTitle(bo.getTitle().trim());
         existing.setContentHash(contentHash);
         existing.setContent(content);
@@ -312,6 +319,38 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
             .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
             .eq(VaultPublishAsset::getOwnerId, share.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int batchRevokeShares(Long userId, List<Long> shareIds) {
+        if (shareIds == null || shareIds.isEmpty()) {
+            return 0;
+        }
+        Set<Long> uniqueIds = new LinkedHashSet<>();
+        for (Long id : shareIds) {
+            if (id != null) uniqueIds.add(id);
+        }
+        if (uniqueIds.isEmpty()) {
+            return 0;
+        }
+        List<VaultShareNote> owned = shareNoteMapper.selectList(new LambdaQueryWrapper<VaultShareNote>()
+            .eq(VaultShareNote::getUserId, userId)
+            .eq(VaultShareNote::getStatus, STATUS_ACTIVE)
+            .in(VaultShareNote::getId, uniqueIds));
+        if (owned == null || owned.isEmpty()) {
+            return 0;
+        }
+        Date now = new Date();
+        for (VaultShareNote share : owned) {
+            share.setStatus(STATUS_REVOKED);
+            share.setUpdateTime(now);
+            shareNoteMapper.updateById(share);
+            publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+                .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
+                .eq(VaultPublishAsset::getOwnerId, share.getId()));
+        }
+        return owned.size();
     }
 
     @Override
@@ -1328,6 +1367,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         vo.setShareId(String.valueOf(share.getId()));
         vo.setVaultId(share.getVaultId() == null ? null : String.valueOf(share.getVaultId()));
         vo.setLocalVaultKey(share.getLocalVaultKey());
+        vo.setVaultName(share.getVaultName());
         vo.setSourcePath(share.getSourcePath());
         vo.setTitle(share.getTitle());
         vo.setShareToken(share.getShareToken());
@@ -1336,8 +1376,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         vo.setSizeBytes(share.getSizeBytes());
         vo.setHasPassword(share.getPasswordHash() != null);
         vo.setExpiresAt(share.getExpiresAt());
+        vo.setExpired(share.getExpiresAt() != null && share.getExpiresAt().before(new Date()));
         vo.setViewCount(share.getViewCount());
         vo.setLastSyncedAt(share.getLastSyncedAt());
+        vo.setCreateTime(share.getCreateTime());
         return vo;
     }
 

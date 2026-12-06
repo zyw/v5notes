@@ -85,4 +85,46 @@ describe('renderMarkdown', () => {
     expect(res.html).toContain('src="/public/v1/assets/share/1/sha256:bb" alt="中文图" style="width:800px;height:600px"')
     expect(res.html).toContain('src="https://example.com/demo.png" alt="外链图" style="width:640px;height:auto"')
   })
+
+  it('renders fenced video and audio blocks and media embeds as HTML5 players', () => {
+    const md = [
+      '```video',
+      'src=attachments/video.mp4 poster=/samples/missing.jpg title="v5md 使用手册 · 功能演示"',
+      '```',
+      '',
+      '```audio',
+      'src=attachments/voice.mp3 title="语音备忘"',
+      '```',
+      '',
+      '![演示](attachments/video.mp4)',
+    ].join('\n')
+
+    const res = renderMarkdown(md, {
+      currentRelPath: 'notes/demo.md',
+      unlockToken: 'tok1',
+      assets: [
+        {
+          relPath: 'attachments/video.mp4',
+          contentHash: 'sha256:vid',
+          mimeType: 'video/mp4',
+          sizeBytes: 4096,
+          url: '/public/v1/assets/share/1/sha256:vid',
+        },
+        {
+          relPath: 'attachments/voice.mp3',
+          contentHash: 'sha256:aud',
+          mimeType: 'audio/mpeg',
+          sizeBytes: 1024,
+          url: '/public/v1/assets/share/1/sha256:aud',
+        },
+      ],
+    })
+
+    expect(res.html).not.toContain('language-video')
+    expect(res.html).toContain('<video controls playsinline preload="metadata" src="/public/v1/assets/share/1/sha256:vid?unlock=tok1"></video>')
+    expect(res.html).not.toContain('poster=')
+    expect(res.html).toContain('<figcaption class="pub-media-caption">v5md 使用手册 · 功能演示</figcaption>')
+    expect(res.html).toContain('<audio controls preload="metadata" src="/public/v1/assets/share/1/sha256:aud?unlock=tok1"></audio>')
+    expect(res.html).toContain('<video class="pub-inline-video" controls playsinline preload="metadata" src="/public/v1/assets/share/1/sha256:vid?unlock=tok1"></video>')
+  })
 })

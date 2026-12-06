@@ -8,7 +8,7 @@ import brandIcon from '../assets/brand-icon.png'
 import { detectShortcutPlatform } from '../models/platform'
 import { hasAnyCustomShortcut, resetAllShortcuts } from '../models/shortcuts'
 import type { AccountState } from '../account'
-import type { SyncCoordinatorHandles } from '../sync'
+import type { SyncCoordinatorHandles, VaultSpaceSummary } from '../sync'
 import {
   applyAppearance,
   BUILTIN_THEMES,
@@ -66,9 +66,10 @@ import {
 import { hydrateVaultRegistry, listVaultRegistry, removeRecentVault, unregisterVault } from '../vault/recent'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import PublishChangesDialog from '../components/PublishChangesDialog.vue'
+import ShareLinksPanel from '../components/ShareLinksPanel.vue'
 import { openExternalUrl } from '../account/openExternal'
 import { vaultFs } from '../vault/vaultFs'
-import type { VaultTreeNode } from '../vault/types'
+import type { VaultRegistryEntry, VaultTreeNode } from '../vault/types'
 import { liveDocKinds } from '../extension/runtime'
 import { vaultWorkspace } from '../vault/workspace'
 import { fetchCatalogList, type CatalogItem } from '../catalog'
@@ -79,6 +80,8 @@ import {
 } from '../backup'
 import {
   assertOfficialPublishChannel,
+  computeLocalVaultKey,
+  filterSharesForVault,
   loadOfficialPublishDraft,
   saveOfficialPublishDraft,
   type OfficialPublishDraft,
@@ -93,6 +96,11 @@ const props = defineProps<{
   vault?: OpenedVault | null
   sync?: SyncCoordinatorHandles
   publish?: PublishHandle
+  registryEntries?: readonly VaultRegistryEntry[]
+  cloudVaults?: readonly VaultSpaceSummary[]
+  localCloudMap?: ReadonlyMap<string, string>
+  missingPaths?: ReadonlySet<string>
+  activeRootPath?: string | null
   currentVersion?: string
   updateChecking?: boolean
   offeredVersion?: string | null
@@ -112,6 +120,8 @@ const emit = defineEmits<{
   'open-registry': []
   /** Notifies the shell that a vault's color or appearance changed. */
   'appearance-changed': []
+  /** Opens a specific note from a share management row. */
+  'open-note': [payload: { rootPath: string; path: string }]
 }>()
 
 const prefs = ref<AppearancePrefs>(loadAppearancePrefs())
@@ -173,7 +183,31 @@ function deriveDefaultSlug(rootPath: string | null | undefined, name: string | n
   return clean.length >= 3 ? clean.slice(0, 64) : 'my-vault'
 }
 
+const shareEnabled = computed(() => Boolean(props.publish?.features.value.shareEnabled))
 const sitePublishEnabled = computed(() => Boolean(props.publish?.features.value.sitePublishEnabled))
+const allSharesCount = computed(() => props.publish?.allShares.value.length ?? 0)
+const currentVaultSharesCount = computed(() => {
+  if (!props.publish || !props.vault?.rootPath) return 0
+  return filterSharesForVault(
+    props.publish.allShares.value,
+    computeLocalVaultKey(props.vault.rootPath),
+    props.sync?.syncStatus.value?.cloudVaultId || props.vault.config.binding?.cloudVaultId || null,
+  ).length
+})
+const showGlobalShares = computed(() =>
+  Boolean(props.publish) && props.account.loggedIn.value && (shareEnabled.value || allSharesCount.value > 0),
+)
+const showVaultShares = computed(() =>
+  Boolean(props.publish && props.vault) && props.account.loggedIn.value && (shareEnabled.value || currentVaultSharesCount.value > 0),
+)
+const shareRegistryEntries = computed<readonly VaultRegistryEntry[]>(() => {
+  if (props.registryEntries?.length) return props.registryEntries
+  return registryRows.value.map(r => ({
+    rootPath: r.rootPath,
+    name: r.name,
+    openedAt: r.registeredAt || '',
+  }))
+})
 const activePublishSite = computed(() => props.publish?.site.value || null)
 const sitePublicFullUrl = computed(() => {
   if (!activePublishSite.value || !props.publish) return ''
@@ -1210,6 +1244,7 @@ onMounted(async () => {
   // 第三方登录开关存在服务端，后台改完后不重启也要生效；失败时按关闭处理。
   void props.account.probeAuthFeatures()
   void props.publish?.probeFeatures().then(() => {
+    if (props.account.loggedIn.value) void props.publish?.refreshAllShares()
     if (props.vault?.rootPath) return props.publish?.refreshVaultState(props.vault.rootPath)
   })
   syncPublishFieldsFromSite()
@@ -1292,6 +1327,7 @@ watch(publishDraft, () => {
         </button>
         <div v-show="globalOpen" id="side-global-items" class="side-items" role="group" aria-label="全局设置">
           <button type="button" class="side-nav-item" :class="{ on: scope === 'global' }" @click="goGlobalSection('g-account')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.4"/><path d="M3.6 13c.4-2.4 2.2-3.8 4.4-3.8s4 1.4 4.4 3.8"/></svg>账户</button>
+          <a v-if="showGlobalShares" class="side-nav-item" href="#g-shares" @click.prevent="goGlobalSection('g-shares')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2 9.2 6.8M5.4 7.4l-1.5 1.5a2.4 2.4 0 1 0 3.4 3.4l1.5-1.5M10.6 8.6l1.5-1.5a2.4 2.4 0 1 0-3.4-3.4L7.2 5.2"/></svg>分享管理</a>
           <a class="side-nav-item" href="#g-general" @click.prevent="goGlobalSection('g-general')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg>常规</a>
           <a class="side-nav-item" href="#g-appearance" @click.prevent="goGlobalSection('g-appearance')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1"/><path d="M6 13h4M8 10.4V13"/></svg>主题与明暗</a>
           <a class="side-nav-item" href="#g-shortcuts" @click.prevent="goGlobalSection('g-shortcuts')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="1.4"/><path d="M4.5 6.8h1M7.5 6.8h1M10.5 6.8h1M5.2 9.4h5.6"/></svg>快捷键</a>
@@ -1347,6 +1383,37 @@ watch(publishDraft, () => {
               </div>
               <div class="p-body">
                 <AccountPanel :account="account" :vault="vault" :sync="sync" mode="account" />
+              </div>
+            </section>
+
+            <section v-if="showGlobalShares && props.publish" class="panel" id="g-shares" aria-labelledby="g-shares-title">
+              <div class="p-head">
+                <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2 9.2 6.8M5.4 7.4l-1.5 1.5a2.4 2.4 0 1 0 3.4 3.4l1.5-1.5M10.6 8.6l1.5-1.5a2.4 2.4 0 1 0-3.4-3.4L7.2 5.2"/></svg></span>
+                <h3 id="g-shares-title">分享管理</h3>
+                <span class="state">{{ allSharesCount }} 条链接</span>
+                <button
+                  type="button"
+                  class="p-head-action"
+                  :disabled="props.publish.allSharesLoading.value"
+                  :aria-label="props.publish.allSharesLoading.value ? '刷新中' : '刷新分享列表'"
+                  :title="props.publish.allSharesLoading.value ? '刷新中' : '刷新分享列表'"
+                  @click="props.publish.refreshAllShares()"
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ spinning: props.publish.allSharesLoading.value }"><path d="M12.9 8.5A5.1 5.1 0 1 1 11.2 4.1"/><path d="M11.6 1.9v3h-3"/></svg>
+                </button>
+              </div>
+              <div class="p-body">
+                <ShareLinksPanel
+                  mode="global"
+                  :account="account"
+                  :publish="props.publish"
+                  :registry-entries="shareRegistryEntries"
+                  :cloud-vaults="cloudVaults"
+                  :local-cloud-map="localCloudMap"
+                  :missing-paths="missingPaths"
+                  :active-root-path="activeRootPath"
+                  @open-note="emit('open-note', $event)"
+                />
               </div>
             </section>
 
@@ -1744,10 +1811,43 @@ watch(publishDraft, () => {
             </div>
           </section>
 
+          <section v-if="showVaultShares && props.publish" id="v-shares" class="panel" aria-labelledby="v-shares-title">
+            <div class="p-head">
+              <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2 9.2 6.8M5.4 7.4l-1.5 1.5a2.4 2.4 0 1 0 3.4 3.4l1.5-1.5M10.6 8.6l1.5-1.5a2.4 2.4 0 1 0-3.4-3.4L7.2 5.2"/></svg></span>
+              <h3 id="v-shares-title">单篇分享</h3>
+              <span class="state">{{ currentVaultSharesCount }} 条链接</span>
+              <button
+                type="button"
+                class="p-head-action"
+                :disabled="props.publish.allSharesLoading.value"
+                :aria-label="props.publish.allSharesLoading.value ? '刷新中' : '刷新分享列表'"
+                :title="props.publish.allSharesLoading.value ? '刷新中' : '刷新分享列表'"
+                @click="props.publish.refreshAllShares()"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ spinning: props.publish.allSharesLoading.value }"><path d="M12.9 8.5A5.1 5.1 0 1 1 11.2 4.1"/><path d="M11.6 1.9v3h-3"/></svg>
+              </button>
+            </div>
+            <div class="p-body">
+              <ShareLinksPanel
+                mode="vault"
+                :account="account"
+                :publish="props.publish"
+                :registry-entries="shareRegistryEntries"
+                :cloud-vaults="cloudVaults"
+                :local-cloud-map="localCloudMap"
+                :missing-paths="missingPaths"
+                :active-root-path="activeRootPath"
+                :vault-root-path="vault.rootPath"
+                :vault-cloud-id="sync?.syncStatus.value?.cloudVaultId || vault.config.binding?.cloudVaultId || null"
+                @open-note="emit('open-note', $event)"
+              />
+            </div>
+          </section>
+
           <section v-if="sitePublishEnabled" id="v-publish" class="panel" aria-labelledby="v-publish-title">
             <div class="p-head">
               <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 9.4V3.2M5.8 5.4 8 3.2l2.2 2.2M3 11.4h10"/></svg></span>
-              <h3 id="v-publish-title">官方发布 / 分享</h3>
+              <h3 id="v-publish-title">官方站点发布</h3>
               <span class="state">
                 {{
                   activePublishSite

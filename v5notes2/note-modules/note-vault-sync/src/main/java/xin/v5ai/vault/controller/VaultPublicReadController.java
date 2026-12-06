@@ -5,6 +5,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpRange;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,6 +33,7 @@ import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.service.IVaultPublishService;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -134,6 +137,7 @@ public class VaultPublicReadController {
         @PathVariable String ownerType,
         @PathVariable String ownerId,
         @PathVariable String contentHash,
+        @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader,
         @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
         @RequestParam(value = "unlock", required = false) String unlockParam,
         @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
@@ -158,10 +162,40 @@ public class VaultPublicReadController {
         } catch (Exception ex) {
             mediaType = MediaType.APPLICATION_OCTET_STREAM;
         }
+        byte[] data = asset.getContent() == null ? new byte[0] : asset.getContent();
+        CacheControl cacheControl = CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate();
+
+        if (rangeHeader != null && !rangeHeader.isBlank() && data.length > 0) {
+            try {
+                List<HttpRange> ranges = HttpRange.parseRanges(rangeHeader);
+                if (!ranges.isEmpty()) {
+                    HttpRange range = ranges.get(0);
+                    long start = range.getRangeStart(data.length);
+                    long end = range.getRangeEnd(data.length);
+                    if (start >= 0 && start <= end && end < data.length) {
+                        byte[] slice = Arrays.copyOfRange(data, (int) start, (int) end + 1);
+                        return ResponseEntity.status(org.springframework.http.HttpStatus.PARTIAL_CONTENT)
+                            .contentType(mediaType)
+                            .cacheControl(cacheControl)
+                            .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                            .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + data.length)
+                            .contentLength(slice.length)
+                            .body(slice);
+                    }
+                }
+            } catch (IllegalArgumentException ex) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    .header(HttpHeaders.CONTENT_RANGE, "bytes */" + data.length)
+                    .build();
+            }
+        }
+
         return ResponseEntity.ok()
             .contentType(mediaType)
-            .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
-            .body(asset.getContent());
+            .cacheControl(cacheControl)
+            .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+            .contentLength(data.length)
+            .body(data);
     }
 
     private static Long currentUserIdOrNull() {
