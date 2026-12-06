@@ -44,6 +44,11 @@ export {
   type ScanDependenciesResult,
 } from './dependencyScanner'
 
-export { computeLocalVaultKey, usePublish, type PublishHandle } from './usePublish'
+export {
+  computeLocalVaultKey,
+  resolvePublicUrlWithBase,
+  usePublish,
+  type PublishHandle,
+} from './usePublish'
 
 export { parsePublishFrontmatter, type PublishFrontmatter } from './frontmatter'

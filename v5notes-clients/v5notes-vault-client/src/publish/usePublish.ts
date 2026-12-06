@@ -35,6 +35,22 @@ export function computeLocalVaultKey(rootPath: string | null | undefined): strin
   return `lv-${part1}${part2}`
 }
 
+export function resolvePublicUrlWithBase(
+  relativePath: string,
+  shareBaseUrl?: string | null,
+  serverUrl?: string | null,
+): string {
+  const trimmedPath = (relativePath || '').trim()
+  if (/^https?:\/\//i.test(trimmedPath)) {
+    return trimmedPath
+  }
+  const preferredBase = (shareBaseUrl || '').trim().replace(/\/+$/, '')
+  const fallbackBase = (serverUrl || '').trim().replace(/\/+$/, '')
+  const base = preferredBase || fallbackBase
+  const cleanRel = trimmedPath.startsWith('/') ? trimmedPath : `/${trimmedPath}`
+  return base ? `${base}${cleanRel}` : cleanRel
+}
+
 export function usePublish(account: AccountHandle) {
   const features = ref<PublishFeatures>({
     shareEnabled: false,
@@ -63,9 +79,11 @@ export function usePublish(account: AccountHandle) {
   const publishedPaths = computed(() => new Set((site.value?.pages || []).map(p => p.relPath)))
 
   function resolvePublicUrl(relativePath: string): string {
-    const base = account.server.value.replace(/\/+$/, '')
-    const cleanRel = relativePath.startsWith('/') ? relativePath : `/${relativePath}`
-    return base ? `${base}${cleanRel}` : cleanRel
+    return resolvePublicUrlWithBase(
+      relativePath,
+      import.meta.env.VITE_SHARE_BASE_URL,
+      account.server.value,
+    )
   }
 
   async function probeFeatures(): Promise<PublishFeatures> {
