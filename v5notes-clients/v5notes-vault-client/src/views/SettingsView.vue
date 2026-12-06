@@ -1346,17 +1346,18 @@ watch(publishDraft, () => {
             type="button"
             class="side-vault"
             :class="{ active: row.active, missing: row.missing, switching: row.rootPath === switchingTo }"
+            :style="{ '--vault-row-color': rowColor(row.rootPath) }"
             :disabled="row.missing || switchingTo !== null"
             :aria-current="row.active && scope === 'vault' ? 'page' : undefined"
             :title="row.rootPath"
             @click="activateVault(row)"
           >
-            <span class="side-vault-bar" :style="{ background: rowColor(row.rootPath) }" aria-hidden="true"></span>
+            <span class="side-vault-bar" aria-hidden="true"></span>
             <span class="side-vault-copy">
               <b>{{ row.name }}</b>
               <span v-if="row.missing">文件夹不在</span>
             </span>
-            <span v-if="row.active" class="side-vault-go" aria-hidden="true"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></span>
+            <span v-if="row.active" class="side-vault-go" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="m6.2 4.2 3.8 3.8-3.8 3.8"/></svg></span>
             <!-- 打开中只多一个行尾小转圈：不占行高，列表不会因为换库而跳动 -->
             <span v-else-if="row.rootPath === switchingTo" class="side-vault-spin" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/></svg></span>
             <span class="side-vault-status" role="status">{{ row.rootPath === switchingTo ? '打开中' : '' }}</span>
@@ -1366,8 +1367,14 @@ watch(publishDraft, () => {
       </div>
 
       <div class="side-foot">
-        <button type="button" class="side-vault-action" @click="requestVault"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2v9.6M3.2 8h9.6"/></svg>打开库…</button>
-        <button type="button" class="side-vault-action" @click="requestRegistry">所有库</button>
+        <button type="button" class="side-vault-action is-accent" @click="requestVault">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.4v9.2M3.4 8h9.2"/></svg>
+          打开库…
+        </button>
+        <button type="button" class="side-vault-action" @click="requestRegistry">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.6" y="2.6" width="4.4" height="4.4" rx="1"/><rect x="9" y="2.6" width="4.4" height="4.4" rx="1"/><rect x="2.6" y="9" width="4.4" height="4.4" rx="1"/><rect x="9" y="9" width="4.4" height="4.4" rx="1"/></svg>
+          所有库
+        </button>
       </div>
     </aside>
 
@@ -1905,7 +1912,7 @@ watch(publishDraft, () => {
                     :disabled="publishBusy"
                   >
                 </div>
-                <div class="book-inline" style="gap:8px;flex-wrap:wrap;">
+                <div class="book-inline pub-actions-bar">
                   <button class="book-primary" type="button" :class="{ saved: publishSaved }" :disabled="publishBusy" @click="savePublishDraft">
                     <span class="book-primary-ico" aria-hidden="true">
                       <svg v-if="publishSaved" viewBox="0 0 16 16"><path d="m3.6 8.4 3 3 5.8-6.4"/></svg>
@@ -1913,22 +1920,24 @@ watch(publishDraft, () => {
                     </span>
                     {{ publishSaved ? '已保存' : '保存设置' }}
                   </button>
-                  <button type="button" class="book-row-btn" :disabled="publishBusy" @click="openPublishChanges">
+                  <button type="button" class="pub-btn" :disabled="publishBusy" @click="openPublishChanges">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 4.4h1.4M6.8 4.4h6M3.2 8h1.4M6.8 8h6M3.2 11.6h1.4M6.8 11.6h6"/></svg>
                     选择发布内容…
                   </button>
                   <button
                     v-if="activePublishSite && activePublishSite.publishedCount > 0 && activePublishSite.visibility !== 'private'"
                     type="button"
-                    class="book-row-btn"
+                    class="pub-btn"
                     :disabled="publishBusy"
                     @click="openPublishedSiteUrl"
                   >
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.4 3.2h3.4v3.4M12.6 3.4 7.4 8.6"/><path d="M11.6 9.2v2.4a1.2 1.2 0 0 1-1.2 1.2H4.4a1.2 1.2 0 0 1-1.2-1.2V5.6a1.2 1.2 0 0 1 1.2-1.2h2.4"/></svg>
                     访问站点
                   </button>
                   <button
                     v-if="activePublishSite"
                     type="button"
-                    class="book-danger-btn"
+                    class="book-danger-btn pub-delete-btn"
                     style="margin-left:auto;"
                     :disabled="publishBusy"
                     @click="deleteSiteOpen = true"
@@ -1944,16 +1953,25 @@ watch(publishDraft, () => {
                     :aria-label="activePublishSite.visibility === 'unlisted' ? '不公开访问链接' : '公开访问链接'"
                     @focus="($event.target as HTMLInputElement).select()"
                   >
-                  <button type="button" class="book-row-btn" :disabled="publishBusy" @click="copyPublishedSiteUrl">
+                  <button
+                    type="button"
+                    class="pub-btn"
+                    :class="{ 'is-accent': siteLinkCopied }"
+                    :disabled="publishBusy"
+                    @click="copyPublishedSiteUrl"
+                  >
+                    <svg v-if="siteLinkCopied" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.6 8.4 3 3 5.8-6.4"/></svg>
+                    <svg v-else viewBox="0 0 16 16" aria-hidden="true"><rect x="5.6" y="5.6" width="7.2" height="7.6" rx="1.2"/><path d="M3.6 10.4V4.4a1.2 1.2 0 0 1 1.2-1.2h5.6"/></svg>
                     {{ siteLinkCopied ? '已复制' : '复制链接' }}
                   </button>
                   <button
                     v-if="activePublishSite.visibility === 'unlisted'"
                     type="button"
-                    class="book-row-btn"
+                    class="pub-btn is-danger-subtle"
                     :disabled="publishBusy"
                     @click="resetAccessKeyOpen = true"
                   >
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8a4.6 4.6 0 1 1 1.3 3.2"/><path d="M3.2 4.8v3.2h3.2"/></svg>
                     重置链接
                   </button>
                 </div>
@@ -1977,16 +1995,18 @@ watch(publishDraft, () => {
                         autocomplete="off"
                         :disabled="publishDomainBusy"
                       >
-                      <button type="button" class="book-row-btn" :disabled="publishDomainBusy" @click="saveCustomDomain">
+                      <button type="button" class="pub-btn" :disabled="publishDomainBusy" @click="saveCustomDomain">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4 9.4 6.6M5.4 7.4 4.1 8.7a2.3 2.3 0 1 0 3.2 3.2l1.3-1.3M10.6 8.6l1.3-1.3a2.3 2.3 0 1 0-3.2-3.2L7.4 5.4"/></svg>
                         {{ activePublishSite.customDomain ? '更新域名' : '绑定域名' }}
                       </button>
                       <button
                         v-if="activePublishSite.customDomain && !activePublishSite.domainVerified"
                         type="button"
-                        class="book-row-btn"
+                        class="pub-btn is-accent"
                         :disabled="publishDomainBusy"
                         @click="verifyCustomDomain"
                       >
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4"/><path d="m5.6 8.2 1.7 1.7 3.2-3.4"/></svg>
                         验证解析
                       </button>
                     </div>
@@ -2020,11 +2040,13 @@ watch(publishDraft, () => {
                   <div class="pub-sub-panel">
                     <div class="pub-sub-head">
                       <strong>发布历史（{{ siteReleases.length }}）</strong>
-                      <div style="display:flex;gap:6px;">
-                        <button type="button" class="book-row-btn" :disabled="releasesBusy" @click="releasesOpen = !releasesOpen">
+                      <div class="pub-sub-actions">
+                        <button type="button" class="pub-btn is-sm" :disabled="releasesBusy" @click="releasesOpen = !releasesOpen">
+                          <svg class="pub-chevron" :class="{ open: releasesOpen }" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6.2 3 3.2 3-3.2"/></svg>
                           {{ releasesOpen ? '收起' : '展开记录' }}
                         </button>
-                        <button v-if="releasesOpen" type="button" class="book-row-btn" :disabled="releasesBusy" @click="reloadReleases">
+                        <button v-if="releasesOpen" type="button" class="pub-btn is-sm" :disabled="releasesBusy" @click="reloadReleases">
+                          <svg :class="{ spinning: releasesBusy }" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 8.4A4.8 4.8 0 1 1 11 4.2"/><path d="M11.4 2.2v2.8H8.6"/></svg>
                           刷新
                         </button>
                       </div>
@@ -2039,7 +2061,7 @@ watch(publishDraft, () => {
                         <button
                           v-if="idx > 0"
                           type="button"
-                          class="book-row-btn"
+                          class="pub-btn is-sm"
                           :disabled="publishBusy"
                           @click="rollbackTarget = rel"
                         >
@@ -2336,19 +2358,50 @@ a.side-nav-item:visited { color: var(--muted); }
   align-items: center;
   gap: 9px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 7px 9px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 9px;
   text-align: left;
-  transition: background 0.14s ease, border-color 0.14s ease;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.side-vault:hover:not(:disabled) { background: color-mix(in srgb, var(--panel) 70%, var(--surface)); }
+.side-vault:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--panel) 72%, var(--surface));
+}
 .side-vault.active {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
-  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  border-color: color-mix(in srgb, var(--vault-row-color, var(--accent)) 28%, var(--line));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--vault-row-color, var(--accent)) 12%, var(--panel)) 0%,
+    var(--panel) 74%
+  );
+  box-shadow:
+    0 1px 3px color-mix(in srgb, #000 6%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 55%, transparent);
+}
+.side-vault.active:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--vault-row-color, var(--accent)) 42%, var(--line));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--vault-row-color, var(--accent)) 16%, var(--panel)) 0%,
+    var(--panel) 78%
+  );
+}
+:root[data-color-mode='dark'] .side-vault.active {
+  box-shadow: 0 1px 3px color-mix(in srgb, #000 24%, transparent);
 }
 .side-vault.missing { opacity: 0.5; cursor: default; }
-.side-vault-bar { width: 5px; height: 20px; border-radius: 2px; flex: none; }
+.side-vault-bar {
+  width: 4px;
+  height: 18px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--vault-row-color, var(--accent));
+  transition: height 0.16s ease, box-shadow 0.16s ease;
+}
+.side-vault.active .side-vault-bar {
+  height: 20px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vault-row-color, var(--accent)) 18%, transparent);
+}
 .side-vault-copy { min-width: 0; flex: 1; }
 .side-vault-copy b {
   display: block;
@@ -2359,7 +2412,10 @@ a.side-nav-item:visited { color: var(--muted); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.side-vault.active .side-vault-copy b { font-weight: 600; }
+.side-vault.active .side-vault-copy b {
+  font-weight: 600;
+  color: var(--ink);
+}
 .side-vault-copy span {
   display: block;
   margin-top: 1px;
@@ -2367,10 +2423,33 @@ a.side-nav-item:visited { color: var(--muted); }
   font-size: 8px;
   color: var(--muted);
 }
-.side-vault-go { width: 12px; height: 12px; color: var(--accent); flex: none; }
-.side-vault-go svg { width: 12px; height: 12px; display: block; }
+.side-vault-go {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: color-mix(in srgb, var(--vault-row-color, var(--accent)) 12%, transparent);
+  color: color-mix(in srgb, var(--vault-row-color, var(--accent)) 82%, var(--ink));
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+.side-vault.active:hover .side-vault-go {
+  background: color-mix(in srgb, var(--vault-row-color, var(--accent)) 18%, transparent);
+  transform: translateX(1.5px);
+}
+.side-vault-go svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 /* 与右侧箭头同尺寸，切换时只换图标，不改变行的宽高 */
-.side-vault-spin { width: 12px; height: 12px; color: var(--accent); flex: none; }
+.side-vault-spin { width: 20px; height: 20px; display: grid; place-items: center; color: var(--accent); flex: none; }
 .side-vault-spin svg {
   width: 12px;
   height: 12px;
@@ -2399,32 +2478,50 @@ a.side-nav-item:visited { color: var(--muted); }
 .side-foot {
   margin-top: auto;
   padding-top: 12px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  gap: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
-.side-vault-action {
-  height: 28px;
+.settings-workspace button.side-vault-action {
+  height: 32px;
   padding: 0 10px;
-  flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  border: 1px solid color-mix(in srgb, var(--line) 92%, transparent);
-  border-radius: 7px;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 88%, transparent);
+  border-radius: 8px;
   background: var(--panel);
   color: var(--ink);
-  font-size: 10.5px;
-  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 4%, transparent);
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
 }
-.side-vault-action:hover {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+.settings-workspace button.side-vault-action:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
   color: var(--accent);
 }
+.settings-workspace button.side-vault-action.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent);
+}
+.settings-workspace button.side-vault-action.is-accent:hover {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+  background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+  color: var(--accent);
+}
+.settings-workspace button.side-vault-action:active {
+  transform: translateY(0.5px);
+}
 .side-vault-action svg {
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;

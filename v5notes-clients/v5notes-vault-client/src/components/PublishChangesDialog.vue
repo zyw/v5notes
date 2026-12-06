@@ -195,6 +195,15 @@ function isDirAllChecked(dirRow: TreeRow): boolean {
   return list.length > 0 && list.every(p => selectedPaths.value.has(p))
 }
 
+function isDirIndeterminate(dirRow: TreeRow): boolean {
+  const list = dirRow.notePathsInDir || []
+  if (list.length === 0) return false
+  const checkedCount = list.filter(p => selectedPaths.value.has(p)).length
+  return checkedCount > 0 && checkedCount < list.length
+}
+
+const totalChanges = computed(() => diffCounts.value.added + diffCounts.value.modified + diffCounts.value.removed)
+
 function toggleSelectAll() {
   if (selectedPaths.value.size === allNotePaths.value.length) {
     selectedPaths.value = new Set()
@@ -293,76 +302,132 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     aria-labelledby="publish-changes-dialog-title"
   >
     <button type="button" class="modal-backdrop" aria-label="关闭" :disabled="busy" @click="emit('close')" />
-    <div class="modal-card cloud-dialog-card">
-      <div class="cloud-dialog-head">
-        <h2 id="publish-changes-dialog-title">发布站点变更 · {{ site?.title || '' }}</h2>
-        <button type="button" class="ghost compact" :disabled="busy" @click="emit('close')">关闭</button>
+    <div class="modal-card cloud-dialog-card pub-changes-card">
+      <div class="pub-dialog-head">
+        <div class="pub-dialog-title-wrap">
+          <h2 id="publish-changes-dialog-title">发布站点变更</h2>
+          <span v-if="site?.title" class="pub-dialog-site">{{ site.title }}</span>
+        </div>
+        <button type="button" class="pub-dialog-close" aria-label="关闭" title="关闭" :disabled="busy" @click="emit('close')">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 4.2 11.8 11.8M11.8 4.2 4.2 11.8"/></svg>
+        </button>
       </div>
 
-      <div class="cloud-dialog-body">
+      <div class="cloud-dialog-body pub-dialog-body">
         <div class="pub-diff-bar">
-          <span>已选 <strong>{{ selectedPaths.size }}</strong> / {{ allNotePaths.length }} 篇</span>
+          <span class="pub-diff-count">已选 <strong>{{ selectedPaths.size }}</strong> / {{ allNotePaths.length }} 篇</span>
           <span v-if="diffCounts.added" class="pub-chip is-new">+{{ diffCounts.added }} 新增</span>
           <span v-if="diffCounts.modified" class="pub-chip is-mod">{{ diffCounts.modified }} 待更新</span>
           <span v-if="diffCounts.removed" class="pub-chip is-off">-{{ diffCounts.removed }} 待下线</span>
           <button
             type="button"
-            class="ghost compact"
-            style="margin-left:auto;"
-            :disabled="busy || loadingTree"
+            class="pub-btn is-sm pub-select-all-btn"
+            :disabled="busy || loadingTree || allNotePaths.length === 0"
             @click="toggleSelectAll"
           >
-            {{ selectedPaths.size === allNotePaths.length ? '清空' : '全选' }}
+            {{ selectedPaths.size === allNotePaths.length && allNotePaths.length > 0 ? '取消全选' : '全选' }}
           </button>
         </div>
 
         <div class="pub-tree-box">
-          <p v-if="loadingTree" class="pub-muted-note" style="padding:12px;">正在扫描笔记与内容指纹…</p>
-          <p v-else-if="flatRows.length === 0" class="pub-muted-note" style="padding:12px;">当前库暂无可发布的笔记</p>
+          <p v-if="loadingTree" class="pub-muted-note pub-tree-empty">正在扫描笔记与内容指纹…</p>
+          <p v-else-if="flatRows.length === 0" class="pub-muted-note pub-tree-empty">当前库暂无可发布的笔记</p>
           <template v-else>
             <label
               v-for="row in flatRows"
               :key="row.path"
               class="pub-check-row"
-              :style="{ paddingLeft: `${8 + row.depth * 18}px` }"
+              :class="[
+                row.kind === 'dir' ? 'is-dir-row' : '',
+                row.kind === 'note' ? `is-st-${noteStatus(row.path)}` : '',
+              ]"
+              :style="{ paddingLeft: `${10 + row.depth * 20}px` }"
             >
               <input
                 v-if="row.kind === 'dir'"
                 type="checkbox"
+                class="pub-checkbox"
                 :checked="isDirAllChecked(row)"
+                :indeterminate="isDirIndeterminate(row)"
                 :disabled="busy"
                 @change="toggleDir(row, ($event.target as HTMLInputElement).checked)"
               >
               <input
                 v-else
                 type="checkbox"
+                class="pub-checkbox"
                 :checked="selectedPaths.has(row.path)"
                 :disabled="busy"
                 @change="toggleNote(row.path, ($event.target as HTMLInputElement).checked)"
               >
+              <svg v-if="row.kind === 'dir'" class="pub-row-ico is-folder" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M2.2 4.6a1.2 1.2 0 0 1 1.2-1.2h3l1.3 1.4h4.9a1.2 1.2 0 0 1 1.2 1.2v5.4a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2z"/>
+              </svg>
+              <svg v-else class="pub-row-ico" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M4.2 2.4h5l2.6 2.6v8.6H4.2z"/>
+                <path d="M9.2 2.4V5h2.6M6 7.8h4M6 10.2h3"/>
+              </svg>
               <span class="pub-check-name" :class="{ 'is-dir': row.kind === 'dir' }">{{ row.name }}</span>
-              <span v-if="row.kind === 'note' && noteEntries[row.path]?.fmPublish === true" class="pub-chip" title="Frontmatter publish: true">FM</span>
-              <span v-if="row.kind === 'note' && noteStatus(row.path) === 'new'" class="pub-chip is-new">新增</span>
-              <span v-else-if="row.kind === 'note' && noteStatus(row.path) === 'modified'" class="pub-chip is-mod">已修改</span>
-              <span v-else-if="row.kind === 'note' && noteStatus(row.path) === 'live'" class="pub-chip is-live">已上线</span>
-              <span v-else-if="row.kind === 'note' && noteStatus(row.path) === 'remove'" class="pub-chip is-off">待下线</span>
+              <span
+                v-if="row.kind === 'note' && noteEntries[row.path]?.fmPublish === true"
+                class="pub-chip is-fm"
+                title="笔记 Frontmatter 设置了 publish: true"
+              >FM</span>
+              <span
+                v-if="row.kind === 'note' && noteStatus(row.path) === 'new'"
+                class="pub-chip is-new"
+                title="尚未上线，本次发布将新增此笔记"
+              >新增</span>
+              <span
+                v-else-if="row.kind === 'note' && noteStatus(row.path) === 'modified'"
+                class="pub-chip is-mod"
+                title="本地内容已修改，本次发布将更新"
+              >待更新</span>
+              <span
+                v-else-if="row.kind === 'note' && noteStatus(row.path) === 'live'"
+                class="pub-chip is-live"
+                title="已发布上线，内容无变更"
+              >已上线</span>
+              <span
+                v-else-if="row.kind === 'note' && noteStatus(row.path) === 'remove'"
+                class="pub-chip is-off"
+                title="已取消勾选，本次发布将从站点下线"
+              >待下线</span>
             </label>
           </template>
         </div>
 
-        <label class="pub-switch-row">
-          <span>自动包含已选笔记引用的本地附件（未发布内链自动降级为纯文本）</span>
-          <input v-model="includeAssets" type="checkbox" :disabled="busy">
-        </label>
+        <div class="pub-switch-row">
+          <div class="pub-switch-copy">
+            <strong>自动包含引用的本地附件</strong>
+            <span>同步已选笔记引用的图片与文件，未发布内链将自动降级为纯文本</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            class="pub-switch-btn"
+            :class="{ on: includeAssets }"
+            :aria-checked="includeAssets"
+            aria-label="自动包含引用的本地附件"
+            :disabled="busy"
+            @click="includeAssets = !includeAssets"
+          />
+        </div>
 
         <p v-if="error" class="pub-error" role="alert">{{ error }}</p>
       </div>
 
-      <div class="modal-actions">
-        <button type="button" class="ghost" :disabled="busy" @click="emit('close')">取消</button>
-        <button type="button" class="primary" :disabled="busy || loadingTree" @click="commitPublish">
-          {{ busy ? '正在发布…' : '发布所选变更' }}
-        </button>
+      <div class="pub-dialog-foot">
+        <span class="pub-dialog-foot-hint">
+          {{ totalChanges > 0 ? `共 ${totalChanges} 项待发布变更` : '当前所选与线上一致' }}
+        </span>
+        <div class="pub-dialog-foot-actions">
+          <button type="button" class="pub-btn" :disabled="busy" @click="emit('close')">取消</button>
+          <button type="button" class="pub-btn is-primary" :disabled="busy || loadingTree" @click="commitPublish">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 9.8V3.2M5.4 5.8 8 3.2l2.6 2.6M3.2 11.8h9.6"/></svg>
+            {{ busy ? '正在发布…' : '发布所选变更' }}
+          </button>
+        </div>
       </div>
     </div>
   </div>

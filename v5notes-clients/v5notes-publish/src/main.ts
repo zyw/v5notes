@@ -25,6 +25,7 @@ import {
   mergeSiteSearchHits,
   splitSearchTerms,
 } from './search'
+import { buildPageTree, getAncestorDirPaths, type PageTreeNode } from './tree'
 
 type PublishStyle = 'paper' | 'docs' | 'bento' | 'swiss'
 
@@ -91,6 +92,7 @@ interface AppState {
   customDomainMode: boolean
   site: PublicSitePayload | null
   activePage: PublicPagePayload | null
+  collapsedDirs: Set<string>
 }
 
 const state: AppState = {
@@ -116,6 +118,7 @@ const state: AppState = {
   customDomainMode: false,
   site: null,
   activePage: null,
+  collapsedDirs: new Set<string>(),
 }
 
 const ICONS = {
@@ -126,6 +129,10 @@ const ICONS = {
   moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
   menu: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  chevronRight: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  folder: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+  folderOpen: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>',
+  file: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 2.4h5l2.6 2.6v8.6H4.2z"/><path d="M9.2 2.4V5h2.6M6 7.8h4M6 10.2h3"/></svg>',
   clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
   lock: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
@@ -244,6 +251,7 @@ async function loadCurrentRoute(): Promise<void> {
   state.share = null
   state.site = null
   state.activePage = null
+  state.collapsedDirs.clear()
   state.mobileNavOpen = false
   cancelPendingSiteSearch()
   siteSearchCache.clear()
@@ -492,6 +500,48 @@ function renderCommonOverlays(): string {
   `
 }
 
+function ensureActivePageExpanded(relPath: string | null | undefined): void {
+  for (const dirPath of getAncestorDirPaths(relPath)) {
+    state.collapsedDirs.delete(dirPath)
+  }
+}
+
+function renderTreeNodesHtml(
+  nodes: PageTreeNode[],
+  slug: string,
+  activePath: string | null,
+  forceExpand: boolean,
+): string {
+  return nodes
+    .map(node => {
+      if (node.kind === 'dir') {
+        const isCollapsed = !forceExpand && state.collapsedDirs.has(node.path)
+        const expanded = !isCollapsed
+        return `
+          <li class="pub-tree-branch ${isCollapsed ? 'is-collapsed' : ''}" role="treeitem" aria-expanded="${expanded}">
+            <button type="button" class="pub-tree-dir" data-tree-dir="${escapeHtml(node.path)}" aria-expanded="${expanded}" title="${escapeHtml(node.name)}">
+              <span class="pub-tree-chevron" aria-hidden="true">${ICONS.chevronRight}</span>
+              <span class="pub-tree-ico is-folder" aria-hidden="true"><span class="pub-tree-folder-open">${ICONS.folderOpen}</span><span class="pub-tree-folder-closed">${ICONS.folder}</span></span>
+              <span class="pub-tree-label">${escapeHtml(node.name)}</span>
+            </button>
+            <ul class="pub-tree-list pub-tree-children" role="group">${renderTreeNodesHtml(node.children, slug, activePath, forceExpand)}</ul>
+          </li>
+        `
+      }
+      const isActive = activePath === node.page.relPath
+      const href = buildSitePageHref(slug, node.page.relPath, state.customDomainMode, state.accessKey)
+      return `
+        <li class="pub-tree-leaf" role="treeitem">
+          <a class="pub-tree-link ${isActive ? 'active' : ''}" data-site-path="${escapeHtml(node.page.relPath)}" href="${escapeHtml(href)}" title="${escapeHtml(node.page.title)}"${isActive ? ' aria-current="page"' : ''}>
+            <span class="pub-tree-ico is-file" aria-hidden="true">${ICONS.file}</span>
+            <span class="pub-tree-label">${escapeHtml(node.page.title)}</span>
+          </a>
+        </li>
+      `
+    })
+    .join('')
+}
+
 function buildTreeHtml(pages: PublicPageMeta[], slug: string, activePath: string | null): string {
   const terms = splitSearchTerms(state.searchQuery)
   const remotePaths = new Set((state.siteSearchHits || []).map(h => h.relPath))
@@ -503,19 +553,10 @@ function buildTreeHtml(pages: PublicPageMeta[], slug: string, activePath: string
     return '<p style="font-size:0.82rem;color:var(--muted);padding:8px;">暂无匹配页面</p>'
   }
 
-  let lastGroup = ''
-  return filtered
-    .map(p => {
-      const idx = p.relPath.lastIndexOf('/')
-      const group = idx >= 0 ? p.relPath.slice(0, idx) : ''
-      const groupRow =
-        group && group !== lastGroup ? `<div class="pub-tree-group">${escapeHtml(group)}</div>` : ''
-      if (group) lastGroup = group
-      const active = activePath === p.relPath ? 'active' : ''
-      const href = buildSitePageHref(slug, p.relPath, state.customDomainMode, state.accessKey)
-      return `${groupRow}<a class="pub-tree-link ${active}" data-site-path="${escapeHtml(p.relPath)}" href="${escapeHtml(href)}" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</a>`
-    })
-    .join('')
+  ensureActivePageExpanded(activePath)
+  const treeNodes = buildPageTree(filtered)
+  const forceExpand = terms.length > 0
+  return `<ul class="pub-tree-list pub-tree-root" role="tree">${renderTreeNodesHtml(treeNodes, slug, activePath, forceExpand)}</ul>`
 }
 
 function enhanceProse(): void {
@@ -615,7 +656,7 @@ function refreshSiteSidebarTree(): void {
   const nav = document.getElementById('pub-site-nav')
   if (!nav) return
   nav.innerHTML = buildTreeHtml(state.site.pages || [], state.site.slug, state.activePage?.relPath || null)
-  bindSiteLinkClicks(nav)
+  bindSiteTreeEvents(nav)
 }
 
 function pulseHighlightElement(el: HTMLElement): void {
@@ -1338,9 +1379,27 @@ function bindUnlockForm(kind: 'share' | 'site', targetId: string): void {
 
 function bindSiteEvents(): void {
   const navEl = document.getElementById('pub-site-nav')
-  if (navEl) bindSiteLinkClicks(navEl)
+  if (navEl) bindSiteTreeEvents(navEl)
   const proseEl = document.getElementById('pub-prose')
   if (proseEl) bindSiteLinkClicks(proseEl)
+}
+
+function bindSiteTreeEvents(nav: HTMLElement): void {
+  bindSiteLinkClicks(nav)
+  nav.querySelectorAll<HTMLButtonElement>('button.pub-tree-dir[data-tree-dir]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const dirPath = btn.dataset.treeDir
+      if (!dirPath) return
+      const branch = btn.closest<HTMLElement>('.pub-tree-branch')
+      const isCollapsed = branch?.classList.contains('is-collapsed') ?? state.collapsedDirs.has(dirPath)
+      const nextCollapsed = !isCollapsed
+      if (nextCollapsed) state.collapsedDirs.add(dirPath)
+      else state.collapsedDirs.delete(dirPath)
+      branch?.classList.toggle('is-collapsed', nextCollapsed)
+      branch?.setAttribute('aria-expanded', String(!nextCollapsed))
+      btn.setAttribute('aria-expanded', String(!nextCollapsed))
+    })
+  })
 }
 
 function bindSiteLinkClicks(container: HTMLElement): void {

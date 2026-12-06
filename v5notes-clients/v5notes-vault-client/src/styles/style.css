@@ -8631,72 +8631,373 @@ button.dock-save:hover:not(:disabled) {
   font-family: var(--font-mono, monospace);
 }
 
-.pub-diff-bar {
+/* Publish action buttons (harmonized with SettingsView .book-primary / inputs) */
+.pub-actions-bar {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-workspace button.book-danger-btn.pub-delete-btn {
+  height: 34px;
+  border-radius: 8px;
+}
+
+.pub-btn,
+.settings-workspace button.pub-btn {
+  height: 34px;
+  padding: 0 12px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 94%, transparent);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 4%, transparent);
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+}
+
+.pub-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pub-btn svg.spinning {
+  animation: v5-sync-spin 0.8s linear infinite;
+}
+
+.pub-btn .pub-chevron {
+  transition: transform 0.16s ease;
+}
+
+.pub-btn .pub-chevron.open {
+  transform: rotate(180deg);
+}
+
+.pub-btn:hover:not(:disabled),
+.settings-workspace button.pub-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  color: var(--accent);
+}
+
+.pub-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.pub-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.pub-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  box-shadow: none;
+}
+
+.pub-btn.is-sm,
+.settings-workspace button.pub-btn.is-sm {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11px;
+  gap: 5px;
+  box-shadow: none;
+}
+
+.pub-btn.is-sm svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pub-btn.is-accent,
+.settings-workspace button.pub-btn.is-accent {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+  color: var(--accent);
+}
+
+.pub-btn.is-accent:hover:not(:disabled),
+.settings-workspace button.pub-btn.is-accent:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 68%, var(--line));
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  color: var(--accent);
+}
+
+.pub-btn.is-danger-subtle:hover:not(:disabled),
+.settings-workspace button.pub-btn.is-danger-subtle:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--line));
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.pub-btn.is-primary {
+  border-color: color-mix(in srgb, var(--accent-hover) 55%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #fff 12%), var(--accent));
+  color: #fff;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 16%, transparent), inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent);
+}
+
+.pub-btn.is-primary:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-hover) 82%, #fff 18%), var(--accent-hover));
+  color: #fff;
+}
+
+:root[data-color-mode='dark'] .pub-btn.is-primary {
+  color: #10231b;
+}
+
+:root[data-color-mode='dark'] .pub-btn.is-primary:hover:not(:disabled) {
+  color: #10231b;
+}
+
+.pub-sub-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Publish Changes Modal */
+.modal-card.pub-changes-card {
+  width: min(540px, 100%);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.pub-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+
+.pub-dialog-title-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  font-size: 0.78rem;
+  min-width: 0;
 }
 
+.pub-dialog-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pub-dialog-site {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 75%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pub-dialog-close {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.pub-dialog-close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+}
+
+.pub-dialog-close svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.pub-dialog-body {
+  padding: 14px 20px 16px;
+  gap: 12px;
+}
+
+.pub-diff-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--bg) 78%, var(--panel));
+  font-size: 12px;
+}
+
+.pub-diff-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pub-diff-count strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.pub-select-all-btn {
+  margin-left: auto;
+}
+
+/* Passive status tags — visually distinct from clickable buttons */
 .pub-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 0.7rem;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
   font-weight: 600;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  line-height: 1.35;
+  border: 0;
+  background: color-mix(in srgb, var(--surface) 75%, var(--panel));
+  color: var(--muted);
+  user-select: none;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.pub-chip.is-fm {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  padding: 1px 5px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--muted);
 }
 
 .pub-chip.is-new {
   color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
 .pub-chip.is-mod {
-  color: #b8732a;
-  border-color: color-mix(in srgb, #b8732a 45%, var(--line));
+  color: #a9631e;
+  background: color-mix(in srgb, #b8732a 14%, transparent);
+}
+
+:root[data-color-mode='dark'] .pub-chip.is-mod {
+  color: #e4a862;
+  background: color-mix(in srgb, #b8732a 22%, transparent);
 }
 
 .pub-chip.is-live {
-  color: #6a8a9a;
-  border-color: color-mix(in srgb, #6a8a9a 45%, var(--line));
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 
 .pub-chip.is-off {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  background: var(--danger-bg);
 }
 
 .pub-tree-box {
-  max-height: 260px;
+  max-height: 280px;
   overflow-y: auto;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   border-radius: 10px;
   padding: 6px;
-  background: var(--bg);
+  background: color-mix(in srgb, var(--bg) 65%, var(--panel));
   display: grid;
   gap: 2px;
+}
+
+.pub-tree-empty {
+  padding: 20px 12px;
+  text-align: center;
 }
 
 .pub-check-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  font-size: 0.82rem;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--ink);
   cursor: pointer;
+  transition: background 0.12s ease;
 }
 
 .pub-check-row:hover {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.pub-check-row.is-st-new {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.pub-check-row.is-st-new:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.pub-check-row.is-st-remove {
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+}
+
+.pub-check-row.is-st-remove .pub-check-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.pub-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pub-row-ico {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pub-row-ico.is-folder {
+  stroke: color-mix(in srgb, var(--accent) 72%, var(--muted));
 }
 
 .pub-check-name {
@@ -8708,7 +9009,46 @@ button.dock-save:hover:not(:disabled) {
 }
 
 .pub-check-name.is-dir {
-  font-weight: 650;
+  font-weight: 600;
+}
+
+.pub-switch-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.pub-switch-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pub-switch-copy span {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.pub-dialog-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px 15px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: color-mix(in srgb, var(--bg) 45%, var(--panel));
+}
+
+.pub-dialog-foot-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.pub-dialog-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .pub-error {
