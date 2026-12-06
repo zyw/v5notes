@@ -22,6 +22,8 @@ public class VaultPublishSiteVo {
 
     private String visibility;
 
+    private String accessKey;
+
     private Boolean hasPassword;
 
     private String homePath;

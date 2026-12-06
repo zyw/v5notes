@@ -6,23 +6,79 @@ import {
   getStoredUnlockToken,
   PublicApiError,
   resolveCustomDomain,
+  searchPublicSite,
   unlockPublicShare,
   unlockPublicSite,
   type PublicPageMeta,
   type PublicPagePayload,
+  type PublicSearchHit,
   type PublicSharePayload,
   type PublicSitePayload,
 } from './api'
-import { escapeHtml, renderMarkdown, type OutlineItem } from './markdown'
+import { escapeHtml, renderMarkdown, stripFrontmatter, type OutlineItem } from './markdown'
 import { buildSitePageHref, parsePublishRoute } from './router'
+import {
+  extractSnippet,
+  highlightTerms,
+  matchesAllTerms,
+  matchTypeLabel,
+  mergeSiteSearchHits,
+  splitSearchTerms,
+} from './search'
+
+type PublishStyle = 'paper' | 'docs' | 'bento' | 'swiss'
+
+interface StyleOption {
+  id: PublishStyle
+  name: string
+  short: string
+  desc: string
+  swatch: string
+}
+
+const STYLE_OPTIONS: StyleOption[] = [
+  { id: 'paper', name: '纸墨书卷', short: '纸墨', desc: '暖纸衬线 · 沉浸阅读', swatch: '#2e664b' },
+  { id: 'docs', name: '极简文档', short: '文档', desc: '纯净高对比 · 技术手册', swatch: '#2563eb' },
+  { id: 'bento', name: '晨雾画纸', short: '画纸', desc: '悬浮白卡 · 层次通透', swatch: '#0d9488' },
+  { id: 'swiss', name: '瑞士极客', short: '极客', desc: '网格等宽 · 克制利落', swatch: '#c2410c' },
+]
 
 const THEME_STORAGE_KEY = 'v5notes.publish.theme'
+const STYLE_STORAGE_KEY = 'v5notes.publish.style'
 const app = document.getElementById('app')!
+let lastLoadedPathname = window.location.pathname
+let scrollSpyLockUntil = 0
+let lastActiveOutlineId = ''
+let activeJumpCleanup: (() => void) | null = null
+const HEADING_SCROLL_OFFSET = 76
+let siteSearchTimer: number | null = null
+let siteSearchAbort: AbortController | null = null
+let siteSearchSeq = 0
+const siteSearchCache = new Map<string, PublicSearchHit[]>()
+let pendingSearchJump: { query: string; heading?: string | null } | null = null
+
+interface SearchResultItem {
+  kind: 'page' | 'block'
+  title: string
+  tag: string
+  snippet: string
+  meta?: string
+  relPath?: string
+  heading?: string | null
+  element?: HTMLElement
+}
 
 interface AppState {
   theme: 'light' | 'dark'
+  style: PublishStyle
+  styleMenuOpen: boolean
   mobileNavOpen: boolean
   searchQuery: string
+  searchResults: SearchResultItem[]
+  searchActiveIndex: number
+  siteSearchLoading: boolean
+  siteSearchError: string
+  siteSearchHits: PublicSearchHit[] | null
   loading: boolean
   errorTitle: string
   errorBody: string
@@ -31,6 +87,7 @@ interface AppState {
   shareToken: string
   share: PublicSharePayload | null
   siteSlug: string
+  accessKey: string
   customDomainMode: boolean
   site: PublicSitePayload | null
   activePage: PublicPagePayload | null
@@ -38,8 +95,15 @@ interface AppState {
 
 const state: AppState = {
   theme: loadInitialTheme(),
+  style: loadInitialStyle(),
+  styleMenuOpen: false,
   mobileNavOpen: false,
   searchQuery: '',
+  searchResults: [],
+  searchActiveIndex: 0,
+  siteSearchLoading: false,
+  siteSearchError: '',
+  siteSearchHits: null,
   loading: false,
   errorTitle: '',
   errorBody: '',
@@ -48,9 +112,24 @@ const state: AppState = {
   shareToken: '',
   share: null,
   siteSlug: '',
+  accessKey: '',
   customDomainMode: false,
   site: null,
   activePage: null,
+}
+
+const ICONS = {
+  book: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  close: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  sun: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+  moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+  menu: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+  chevron: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  lock: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+  arrowUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
 }
 
 function loadInitialTheme(): 'light' | 'dark' {
@@ -63,8 +142,23 @@ function loadInitialTheme(): 'light' | 'dark' {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-function applyTheme(): void {
+function loadInitialStyle(): PublishStyle {
+  try {
+    const saved = localStorage.getItem(STYLE_STORAGE_KEY)
+    if (saved === 'paper' || saved === 'docs' || saved === 'bento' || saved === 'swiss') return saved
+  } catch {
+    /* ignore */
+  }
+  return 'paper'
+}
+
+function applyAppearance(): void {
   document.documentElement.dataset.theme = state.theme
+  document.documentElement.dataset.style = state.style
+}
+
+function getCurrentStyleOption(): StyleOption {
+  return STYLE_OPTIONS.find(o => o.id === state.style) || STYLE_OPTIONS[0]
 }
 
 function setRobotsMeta(allowIndex: boolean): void {
@@ -84,8 +178,47 @@ function toggleTheme(): void {
   } catch {
     /* ignore */
   }
-  applyTheme()
-  render()
+  applyAppearance()
+  const btn = document.getElementById('pub-theme-btn')
+  if (btn) {
+    btn.innerHTML = `${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span class="pub-btn-label">${state.theme === 'dark' ? '浅色' : '深色'}</span>`
+  }
+}
+
+function selectStyle(nextStyle: PublishStyle): void {
+  state.style = nextStyle
+  state.styleMenuOpen = false
+  try {
+    localStorage.setItem(STYLE_STORAGE_KEY, state.style)
+  } catch {
+    /* ignore */
+  }
+  applyAppearance()
+  const opt = getCurrentStyleOption()
+  const btn = document.getElementById('pub-style-btn')
+  if (btn) {
+    btn.innerHTML = `<span class="pub-style-swatch" style="background:${opt.swatch}"></span><span class="pub-btn-label">${escapeHtml(opt.short)}</span>${ICONS.chevron}`
+  }
+  const menu = document.getElementById('pub-style-menu')
+  menu?.classList.remove('open')
+  menu?.querySelectorAll<HTMLButtonElement>('.pub-style-option').forEach(el => {
+    el.classList.toggle('active', el.dataset.styleId === nextStyle)
+  })
+  const outlineTitle = document.querySelector<HTMLElement>('.pub-outline-title')
+  if (outlineTitle) outlineTitle.textContent = nextStyle === 'swiss' ? 'OUTLINE / 大纲' : '大纲'
+}
+
+function computeReadingStats(markdown: string): { words: number; minutes: number } {
+  const plain = stripFrontmatter(markdown)
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_`~|-]/g, ' ')
+  const cjk = (plain.match(/[\u4e00-\u9fff]/g) || []).length
+  const latin = (plain.replace(/[\u4e00-\u9fff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length
+  const words = cjk + latin
+  const minutes = Math.max(1, Math.round(words / 350))
+  return { words, minutes }
 }
 
 function formatError(err: unknown): { title: string; body: string } {
@@ -100,7 +233,10 @@ function formatError(err: unknown): { title: string; body: string } {
 }
 
 async function loadCurrentRoute(): Promise<void> {
+  lastLoadedPathname = window.location.pathname
   const route = parsePublishRoute(window.location.pathname)
+  const urlKey = new URLSearchParams(window.location.search).get('key')?.trim() || ''
+  state.accessKey = urlKey
   state.loading = true
   state.errorTitle = ''
   state.errorBody = ''
@@ -109,6 +245,14 @@ async function loadCurrentRoute(): Promise<void> {
   state.site = null
   state.activePage = null
   state.mobileNavOpen = false
+  cancelPendingSiteSearch()
+  siteSearchCache.clear()
+  pendingSearchJump = null
+  state.searchQuery = ''
+  state.searchResults = []
+  state.siteSearchLoading = false
+  state.siteSearchError = ''
+  state.siteSearchHits = null
   render()
 
   try {
@@ -122,19 +266,19 @@ async function loadCurrentRoute(): Promise<void> {
             state.siteSlug = resolved.slug
             state.customDomainMode = true
             state.shareToken = ''
-            const site = await fetchPublicSite(resolved.slug)
+            const site = await fetchPublicSite(resolved.slug, state.accessKey)
             state.site = site
             setRobotsMeta(site.visibility === 'public')
             document.title = site.title || 'V5Notes 站点'
             if (!site.locked) {
               if (rawPath) {
-                const page = await fetchPublicSitePage(resolved.slug, decodeURIComponent(rawPath))
+                const page = await fetchPublicSitePage(resolved.slug, decodeURIComponent(rawPath), state.accessKey)
                 state.activePage = page
                 document.title = `${page.title} · ${site.title}`
               } else if (site.homePage) {
                 state.activePage = site.homePage
               } else if (site.pages && site.pages.length > 0) {
-                state.activePage = await fetchPublicSitePage(resolved.slug, site.pages[0].relPath)
+                state.activePage = await fetchPublicSitePage(resolved.slug, site.pages[0].relPath, state.accessKey)
               }
             }
             return
@@ -164,20 +308,20 @@ async function loadCurrentRoute(): Promise<void> {
     state.siteSlug = route.slug
     state.customDomainMode = false
     state.shareToken = ''
-    const site = await fetchPublicSite(route.slug)
+    const site = await fetchPublicSite(route.slug, state.accessKey)
     state.site = site
     setRobotsMeta(site.visibility === 'public')
     document.title = site.title || 'V5Notes 站点'
 
     if (!site.locked) {
       if (route.pagePath) {
-        const page = await fetchPublicSitePage(route.slug, route.pagePath)
+        const page = await fetchPublicSitePage(route.slug, route.pagePath, state.accessKey)
         state.activePage = page
         document.title = `${page.title} · ${site.title}`
       } else if (site.homePage) {
         state.activePage = site.homePage
       } else if (site.pages && site.pages.length > 0) {
-        const first = await fetchPublicSitePage(route.slug, site.pages[0].relPath)
+        const first = await fetchPublicSitePage(route.slug, site.pages[0].relPath, state.accessKey)
         state.activePage = first
       }
     }
@@ -194,14 +338,15 @@ async function loadCurrentRoute(): Promise<void> {
 async function switchSitePage(relPath: string, pushHistory = true): Promise<void> {
   if (!state.site || state.site.locked) return
   if (pushHistory) {
-    const href = buildSitePageHref(state.site.slug, relPath, state.customDomainMode)
+    const href = buildSitePageHref(state.site.slug, relPath, state.customDomainMode, state.accessKey)
     window.history.pushState({}, '', href)
+    lastLoadedPathname = window.location.pathname
   }
   state.loading = true
   state.mobileNavOpen = false
   render()
   try {
-    const page = await fetchPublicSitePage(state.site.slug, relPath)
+    const page = await fetchPublicSitePage(state.site.slug, relPath, state.accessKey)
     state.activePage = page
     document.title = `${page.title} · ${state.site.title}`
     window.scrollTo({ top: 0 })
@@ -215,37 +360,101 @@ async function switchSitePage(relPath: string, pushHistory = true): Promise<void
   }
 }
 
-function renderHeader(title: string, showSiteTools: boolean): string {
+function renderHeader(title: string, opts: { showSiteMenu: boolean; showSearch: boolean }): string {
+  const curStyle = getCurrentStyleOption()
+  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+  const kbdHint = isMac ? '⌘K' : 'Ctrl K'
+  const searchPlaceholder = opts.showSiteMenu ? '搜索全站…' : '搜索本文内容…'
+
   return `
+    <div class="pub-progress" id="pub-progress" aria-hidden="true"></div>
     <header class="pub-header">
-      ${showSiteTools ? '<button type="button" class="pub-icon-btn pub-mobile-menu-btn" id="pub-menu-btn">目录</button>' : ''}
+      ${
+        opts.showSiteMenu
+          ? `<button type="button" class="pub-icon-btn pub-mobile-menu-btn" id="pub-menu-btn" aria-label="展开目录">${ICONS.menu}<span class="pub-btn-label">目录</span></button>`
+          : ''
+      }
       <div class="pub-brand">
-        <span class="pub-brand-dot" aria-hidden="true"></span>
-        <span>${escapeHtml(title)}</span>
+        <span class="pub-brand-badge" aria-hidden="true">${ICONS.book}</span>
+        <span class="pub-brand-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
       </div>
       <div class="pub-header-spacer"></div>
       ${
-        showSiteTools
-          ? `<input type="search" id="pub-site-search" class="pub-search-input" placeholder="筛选已发布页面…" value="${escapeHtml(state.searchQuery)}" aria-label="筛选已发布页面" />`
+        opts.showSearch
+          ? `
+            <div class="pub-search-wrap" id="pub-search-wrap">
+              <span class="pub-search-icon" aria-hidden="true">${ICONS.search}</span>
+              <input
+                type="search"
+                id="pub-search-input"
+                class="pub-search-input"
+                placeholder="${searchPlaceholder}"
+                value="${escapeHtml(state.searchQuery)}"
+                autocomplete="off"
+                aria-label="${searchPlaceholder}"
+              />
+              <span class="pub-search-kbd" id="pub-search-kbd" ${state.searchQuery ? 'style="display:none"' : ''}>${kbdHint}</span>
+              <button type="button" class="pub-search-clear ${state.searchQuery ? 'visible' : ''}" id="pub-search-clear" aria-label="清空搜索">${ICONS.close}</button>
+              <div class="pub-search-dropdown" id="pub-search-dropdown" role="listbox"></div>
+            </div>
+          `
           : ''
       }
-      <button type="button" class="pub-icon-btn" id="pub-theme-btn">${state.theme === 'dark' ? '浅色' : '深色'}</button>
+      <div class="pub-style-switcher" id="pub-style-switcher">
+        <button type="button" class="pub-icon-btn" id="pub-style-btn" aria-haspopup="menu" aria-expanded="${state.styleMenuOpen}" title="切换主题风格">
+          <span class="pub-style-swatch" style="background:${curStyle.swatch}"></span>
+          <span class="pub-btn-label">${escapeHtml(curStyle.short)}</span>
+          ${ICONS.chevron}
+        </button>
+        <div class="pub-style-menu ${state.styleMenuOpen ? 'open' : ''}" id="pub-style-menu" role="menu">
+          ${STYLE_OPTIONS.map(
+            opt => `
+              <button type="button" class="pub-style-option ${opt.id === state.style ? 'active' : ''}" data-style-id="${opt.id}" role="menuitemradio" aria-checked="${opt.id === state.style}">
+                <span class="pub-style-option-swatch" style="background:${opt.swatch}"></span>
+                <span class="pub-style-option-meta">
+                  <span class="pub-style-option-name">${escapeHtml(opt.name)}</span>
+                  <span class="pub-style-option-desc">${escapeHtml(opt.desc)}</span>
+                </span>
+                <span class="pub-style-check" aria-hidden="true">✓</span>
+              </button>
+            `,
+          ).join('')}
+        </div>
+      </div>
+      <button type="button" class="pub-icon-btn" id="pub-theme-btn" title="切换浅色/深色模式">
+        ${state.theme === 'dark' ? ICONS.sun : ICONS.moon}
+        <span class="pub-btn-label">${state.theme === 'dark' ? '浅色' : '深色'}</span>
+      </button>
     </header>
   `
 }
 
+function renderMetaBar(dateLabel: string | null, markdown: string): string {
+  const stats = computeReadingStats(markdown)
+  const pills: string[] = []
+  if (dateLabel) {
+    pills.push(`<span class="pub-meta-pill">${ICONS.clock}<span>${escapeHtml(dateLabel)}</span></span>`)
+  }
+  if (stats.words > 0) {
+    pills.push(`<span class="pub-meta-pill">约 ${stats.minutes} 分钟阅读</span>`)
+    pills.push(`<span class="pub-meta-pill">${stats.words.toLocaleString()} 字</span>`)
+  }
+  return pills.length ? `<div class="pub-meta-bar">${pills.join('')}</div>` : ''
+}
+
 function renderOutlineHtml(outline: OutlineItem[]): string {
+  const minLevel = outline.length ? Math.min(...outline.map(item => item.level)) : 1
   return `
     <aside class="pub-outline" aria-label="大纲">
-      <p class="pub-outline-title">大纲</p>
+      <p class="pub-outline-title">${state.style === 'swiss' ? 'OUTLINE / 大纲' : '大纲'}</p>
       ${
         outline.length
-          ? outline
-              .map(
-                item =>
-                  `<a class="pub-outline-link" href="#${escapeHtml(item.id)}" style="padding-left:${(item.level - 1) * 12}px;">${escapeHtml(item.text)}</a>`,
-              )
-              .join('')
+          ? `<div class="pub-outline-list">${outline
+              .map((item, idx) => {
+                const depth = Math.min(4, Math.max(0, item.level - minLevel))
+                return `<a class="pub-outline-link ${idx === 0 ? 'active' : ''}" href="#${escapeHtml(item.id)}" data-outline-id="${escapeHtml(item.id)}" title="${escapeHtml(item.text)}" style="padding-left:${10 + depth * 12}px;">${escapeHtml(item.text)}</a>`
+              })
+              .join('')}</div>`
           : '<p style="font-size:0.8rem;color:var(--muted);margin:0;">暂无标题</p>'
       }
     </aside>
@@ -256,6 +465,7 @@ function renderPasswordGate(title: string): string {
   return `
     <main class="pub-center-state">
       <form class="pub-card" id="pub-unlock-form">
+        <div class="pub-state-icon" aria-hidden="true">${ICONS.lock}</div>
         <h1>${escapeHtml(title)}</h1>
         <p>作者已设置访问密码保护，请输入密码解锁阅读。</p>
         <input type="password" id="pub-pwd-input" placeholder="输入访问密码" autocomplete="off" autofocus />
@@ -268,10 +478,25 @@ function renderPasswordGate(title: string): string {
   `
 }
 
+function renderCommonOverlays(): string {
+  return `
+    <div class="pub-lightbox" id="pub-lightbox" role="dialog" aria-modal="true" aria-label="图片预览">
+      <div class="pub-lightbox-content">
+        <img id="pub-lightbox-img" src="" alt="" />
+        <div class="pub-lightbox-caption" id="pub-lightbox-caption"></div>
+      </div>
+    </div>
+    <button type="button" class="pub-back-top" id="pub-back-top" aria-label="返回顶部" title="返回顶部">
+      ${ICONS.arrowUp}
+    </button>
+  `
+}
+
 function buildTreeHtml(pages: PublicPageMeta[], slug: string, activePath: string | null): string {
-  const q = state.searchQuery.trim().toLowerCase()
-  const filtered = q
-    ? pages.filter(p => p.title.toLowerCase().includes(q) || p.relPath.toLowerCase().includes(q))
+  const terms = splitSearchTerms(state.searchQuery)
+  const remotePaths = new Set((state.siteSearchHits || []).map(h => h.relPath))
+  const filtered = terms.length
+    ? pages.filter(p => matchesAllTerms(`${p.title} ${p.relPath}`, terms) || remotePaths.has(p.relPath))
     : pages
 
   if (filtered.length === 0) {
@@ -287,57 +512,655 @@ function buildTreeHtml(pages: PublicPageMeta[], slug: string, activePath: string
         group && group !== lastGroup ? `<div class="pub-tree-group">${escapeHtml(group)}</div>` : ''
       if (group) lastGroup = group
       const active = activePath === p.relPath ? 'active' : ''
-      const href = buildSitePageHref(slug, p.relPath, state.customDomainMode)
-      return `${groupRow}<a class="pub-tree-link ${active}" data-site-path="${escapeHtml(p.relPath)}" href="${escapeHtml(href)}">${escapeHtml(p.title)}</a>`
+      const href = buildSitePageHref(slug, p.relPath, state.customDomainMode, state.accessKey)
+      return `${groupRow}<a class="pub-tree-link ${active}" data-site-path="${escapeHtml(p.relPath)}" href="${escapeHtml(href)}" title="${escapeHtml(p.title)}">${escapeHtml(p.title)}</a>`
     })
     .join('')
 }
 
+function enhanceProse(): void {
+  const prose = document.getElementById('pub-prose')
+  if (!prose) return
+
+  // Wrap code blocks with language header & copy button
+  prose.querySelectorAll<HTMLPreElement>('pre').forEach(pre => {
+    if (pre.parentElement?.classList.contains('pub-code-block')) return
+    const codeEl = pre.querySelector('code')
+    const langMatch = codeEl?.className.match(/language-([\w-]+)/)
+    const lang = langMatch ? langMatch[1] : 'code'
+
+    const wrapper = document.createElement('div')
+    wrapper.className = 'pub-code-block'
+
+    const head = document.createElement('div')
+    head.className = 'pub-code-head'
+    head.innerHTML = `
+      <span class="pub-code-lang">
+        <span class="pub-code-dots" aria-hidden="true">
+          <span class="pub-code-dot" style="background:#ef4444"></span>
+          <span class="pub-code-dot" style="background:#f59e0b"></span>
+          <span class="pub-code-dot" style="background:#10b981"></span>
+        </span>
+        <span>${escapeHtml(lang)}</span>
+      </span>
+      <button type="button" class="pub-copy-btn">复制</button>
+    `
+
+    const copyBtn = head.querySelector<HTMLButtonElement>('.pub-copy-btn')!
+    copyBtn.addEventListener('click', () => {
+      const text = codeEl?.textContent || pre.textContent || ''
+      const onDone = () => {
+        copyBtn.textContent = '已复制 ✓'
+        window.setTimeout(() => {
+          copyBtn.textContent = '复制'
+        }, 1500)
+      }
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(text).then(onDone).catch(() => {})
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+        onDone()
+      }
+    })
+
+    pre.parentNode?.insertBefore(wrapper, pre)
+    wrapper.appendChild(head)
+    wrapper.appendChild(pre)
+  })
+
+  // Wrap tables for horizontal scrolling
+  prose.querySelectorAll<HTMLTableElement>('table').forEach(table => {
+    if (table.parentElement?.classList.contains('pub-table-wrap')) return
+    const wrap = document.createElement('div')
+    wrap.className = 'pub-table-wrap'
+    table.parentNode?.insertBefore(wrap, table)
+    wrap.appendChild(table)
+  })
+
+  // Lightbox zoom on images
+  const lightbox = document.getElementById('pub-lightbox')
+  const lightboxImg = document.getElementById('pub-lightbox-img') as HTMLImageElement | null
+  const lightboxCaption = document.getElementById('pub-lightbox-caption')
+  prose.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+    img.addEventListener('click', () => {
+      if (!lightbox || !lightboxImg) return
+      lightboxImg.src = img.currentSrc || img.src
+      lightboxImg.alt = img.alt || ''
+      if (lightboxCaption) lightboxCaption.textContent = img.alt || ''
+      lightbox.classList.add('open')
+    })
+  })
+}
+
+function cancelPendingSiteSearch(): void {
+  if (siteSearchTimer !== null) {
+    window.clearTimeout(siteSearchTimer)
+    siteSearchTimer = null
+  }
+  if (siteSearchAbort) {
+    siteSearchAbort.abort()
+    siteSearchAbort = null
+  }
+}
+
+function refreshSiteSidebarTree(): void {
+  if (!state.site || state.site.locked) return
+  const nav = document.getElementById('pub-site-nav')
+  if (!nav) return
+  nav.innerHTML = buildTreeHtml(state.site.pages || [], state.site.slug, state.activePage?.relPath || null)
+  bindSiteLinkClicks(nav)
+}
+
+function pulseHighlightElement(el: HTMLElement): void {
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  el.classList.remove('pub-search-hit')
+  void el.offsetWidth
+  el.classList.add('pub-search-hit')
+  window.setTimeout(() => el.classList.remove('pub-search-hit'), 1900)
+}
+
+function jumpToFirstProseMatch(query: string, preferredHeading?: string | null): void {
+  const prose = document.getElementById('pub-prose')
+  if (!prose) return
+  const terms = splitSearchTerms(query)
+  const blocks = Array.from(
+    prose.querySelectorAll<HTMLElement>('h1, h2, h3, h4, p, li, blockquote, pre code, td, th'),
+  )
+  const headingKey = (preferredHeading || '').trim().toLowerCase()
+
+  let inPreferredSection = !headingKey
+  let preferredBlock: HTMLElement | null = null
+  let firstAllTermsBlock: HTMLElement | null = null
+  let firstAnyTermBlock: HTMLElement | null = null
+  let preferredHeadingEl: HTMLElement | null = null
+
+  for (const el of blocks) {
+    const txt = (el.textContent || '').trim()
+    if (!txt) continue
+    const isHeading = /^H[1-4]$/.test(el.tagName)
+    const targetEl = el.tagName === 'CODE' && el.parentElement ? el.parentElement : el
+    if (isHeading && headingKey) {
+      const matchedHeading = txt.toLowerCase().includes(headingKey) || headingKey.includes(txt.toLowerCase())
+      if (matchedHeading) {
+        inPreferredSection = true
+        if (!preferredHeadingEl) preferredHeadingEl = targetEl
+      } else if (preferredHeadingEl) {
+        inPreferredSection = false
+      }
+    }
+    if (terms.length > 0 && matchesAllTerms(txt, terms)) {
+      if (!firstAllTermsBlock) firstAllTermsBlock = targetEl
+      if (inPreferredSection && !preferredBlock && (!isHeading || !headingKey)) {
+        preferredBlock = targetEl
+      }
+    } else if (terms.length > 0 && !firstAnyTermBlock) {
+      const lower = txt.toLowerCase()
+      if (terms.some(t => lower.includes(t))) {
+        firstAnyTermBlock = targetEl
+      }
+    }
+  }
+
+  const target = preferredBlock || firstAllTermsBlock || preferredHeadingEl || firstAnyTermBlock
+  if (target) {
+    pulseHighlightElement(target)
+  }
+}
+
+function renderSearchDropdown(q: string): void {
+  const dropdown = document.getElementById('pub-search-dropdown')
+  if (!dropdown) return
+  const terms = splitSearchTerms(q)
+  if (!q || terms.length === 0) {
+    state.searchResults = []
+    state.searchActiveIndex = 0
+    dropdown.classList.remove('open')
+    dropdown.innerHTML = ''
+    return
+  }
+
+  const results: SearchResultItem[] = []
+  const isSiteMode = Boolean(state.site && !state.site.locked)
+
+  // 1. Site-wide full-text + metadata matches
+  if (isSiteMode && state.site) {
+    const merged = mergeSiteSearchHits(state.site.pages || [], q, state.siteSearchHits)
+    for (const entry of merged) {
+      const metaParts = [entry.relPath]
+      if (entry.heading) metaParts.push(entry.heading)
+      if (entry.matchCount > 1) metaParts.push(`${entry.matchCount} 处匹配`)
+      results.push({
+        kind: 'page',
+        title: entry.title,
+        tag: matchTypeLabel(entry.matchType),
+        snippet: entry.snippet,
+        meta: metaParts.join(' · '),
+        relPath: entry.relPath,
+        heading: entry.heading,
+      })
+    }
+  }
+
+  // 2. Current article headings & blocks match
+  const prose = document.getElementById('pub-prose')
+  if (prose) {
+    const blocks = prose.querySelectorAll<HTMLElement>('h1, h2, h3, h4, p, li, blockquote, pre code, td, th')
+    let blockCount = 0
+    for (const el of Array.from(blocks)) {
+      if (blockCount >= 8) break
+      const txt = (el.textContent || '').trim()
+      if (!txt || !matchesAllTerms(txt, terms)) continue
+      const isHeading = /^H[1-4]$/.test(el.tagName)
+      const targetEl = el.tagName === 'CODE' && el.parentElement ? el.parentElement : el
+      results.push({
+        kind: 'block',
+        title: isHeading ? txt : extractSnippet(txt, q),
+        tag: isHeading ? '标题' : '正文',
+        snippet: isHeading ? '点击跳转至该章节' : extractSnippet(txt, q),
+        element: targetEl,
+      })
+      blockCount += 1
+    }
+  }
+
+  state.searchResults = results
+  if (state.searchActiveIndex >= results.length) {
+    state.searchActiveIndex = 0
+  }
+
+  if (results.length === 0) {
+    if (state.siteSearchLoading) {
+      dropdown.innerHTML = `<div class="pub-search-status">正在搜索全站内容…</div>`
+    } else if (state.siteSearchError) {
+      dropdown.innerHTML = `<div class="pub-search-empty">${escapeHtml(state.siteSearchError)}</div>`
+    } else {
+      dropdown.innerHTML = `<div class="pub-search-empty">未找到与「${escapeHtml(q)}」相关的内容</div>`
+    }
+    dropdown.classList.add('open')
+    return
+  }
+
+  const pageItems = results.map((item, idx) => ({ item, idx })).filter(x => x.item.kind === 'page')
+  const blockItems = results.map((item, idx) => ({ item, idx })).filter(x => x.item.kind === 'block')
+
+  const renderItem = ({ item, idx }: { item: SearchResultItem; idx: number }) => `
+    <button type="button" class="pub-search-item ${idx === state.searchActiveIndex ? 'active' : ''}" data-search-idx="${idx}" role="option">
+      <span class="pub-search-item-title">
+        <span class="pub-search-item-tag">${escapeHtml(item.tag)}</span>
+        <span class="pub-search-item-label">${highlightTerms(item.title, q)}</span>
+      </span>
+      ${item.meta ? `<span class="pub-search-item-meta">${highlightTerms(item.meta, q)}</span>` : ''}
+      ${
+        item.kind === 'page' && item.snippet && item.snippet !== item.relPath
+          ? `<span class="pub-search-item-snippet">${highlightTerms(item.snippet, q)}</span>`
+          : item.tag === '标题'
+            ? `<span class="pub-search-item-snippet">${escapeHtml(item.snippet)}</span>`
+            : ''
+      }
+    </button>
+  `
+
+  let html = ''
+  if (isSiteMode && (pageItems.length || state.siteSearchLoading)) {
+    const countBadge = state.siteSearchLoading ? '搜索中…' : String(pageItems.length)
+    html += `<div class="pub-search-section"><span>全站匹配</span><span>${countBadge}</span></div>`
+    html += pageItems.map(renderItem).join('')
+    if (state.siteSearchLoading && pageItems.length === 0) {
+      html += `<div class="pub-search-status">正在检索全站正文…</div>`
+    }
+  }
+  if (blockItems.length) {
+    html += `<div class="pub-search-section"><span>本文匹配</span><span>${blockItems.length}</span></div>`
+    html += blockItems.map(renderItem).join('')
+  }
+
+  dropdown.innerHTML = html
+  dropdown.classList.add('open')
+
+  dropdown.querySelectorAll<HTMLButtonElement>('.pub-search-item').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.searchIdx)
+      activateSearchResult(idx)
+    })
+  })
+}
+
+function runSearch(query: string): void {
+  const q = query.trim()
+  const kbd = document.getElementById('pub-search-kbd')
+  const clearBtn = document.getElementById('pub-search-clear')
+
+  if (kbd) kbd.style.display = q ? 'none' : ''
+  if (clearBtn) clearBtn.classList.toggle('visible', Boolean(q))
+
+  cancelPendingSiteSearch()
+
+  if (!q) {
+    state.siteSearchHits = null
+    state.siteSearchLoading = false
+    state.siteSearchError = ''
+    refreshSiteSidebarTree()
+    renderSearchDropdown('')
+    return
+  }
+
+  state.searchActiveIndex = 0
+
+  if (state.site && !state.site.locked) {
+    const slug = state.site.slug
+    const accessKey = state.accessKey
+    const cacheKey = `${slug}::${q.toLowerCase()}`
+    const cached = siteSearchCache.get(cacheKey)
+    if (cached) {
+      state.siteSearchHits = cached
+      state.siteSearchLoading = false
+      state.siteSearchError = ''
+      refreshSiteSidebarTree()
+      renderSearchDropdown(q)
+      return
+    }
+
+    state.siteSearchHits = null
+    state.siteSearchLoading = true
+    state.siteSearchError = ''
+    refreshSiteSidebarTree()
+    renderSearchDropdown(q)
+
+    const seq = ++siteSearchSeq
+    siteSearchTimer = window.setTimeout(() => {
+      siteSearchTimer = null
+      const controller = new AbortController()
+      siteSearchAbort = controller
+      void searchPublicSite(slug, q, accessKey, 20, controller.signal)
+        .then(hits => {
+          if (seq !== siteSearchSeq || state.searchQuery.trim() !== q) return
+          siteSearchCache.set(cacheKey, hits)
+          state.siteSearchHits = hits
+          state.siteSearchLoading = false
+          state.siteSearchError = ''
+          refreshSiteSidebarTree()
+          renderSearchDropdown(q)
+        })
+        .catch(err => {
+          if (err instanceof DOMException && err.name === 'AbortError') return
+          if (seq !== siteSearchSeq || state.searchQuery.trim() !== q) return
+          state.siteSearchLoading = false
+          state.siteSearchError = err instanceof PublicApiError && err.status === 404 ? '' : '全站搜索暂不可用'
+          renderSearchDropdown(q)
+        })
+    }, 180)
+    return
+  }
+
+  renderSearchDropdown(q)
+}
+
+function activateSearchResult(idx: number): void {
+  const item = state.searchResults[idx]
+  if (!item) return
+  const dropdown = document.getElementById('pub-search-dropdown')
+  dropdown?.classList.remove('open')
+
+  if (item.kind === 'page' && item.relPath) {
+    const q = state.searchQuery.trim()
+    if (state.activePage?.relPath === item.relPath) {
+      if (q) jumpToFirstProseMatch(q, item.heading)
+      return
+    }
+    if (q) {
+      pendingSearchJump = { query: q, heading: item.heading }
+    }
+    void switchSitePage(item.relPath, true)
+    return
+  }
+
+  if (item.element) {
+    pulseHighlightElement(item.element)
+  }
+}
+
+function updateSearchActiveUI(): void {
+  const dropdown = document.getElementById('pub-search-dropdown')
+  if (!dropdown) return
+  dropdown.querySelectorAll<HTMLButtonElement>('.pub-search-item').forEach(btn => {
+    const active = Number(btn.dataset.searchIdx) === state.searchActiveIndex
+    btn.classList.toggle('active', active)
+    if (active) btn.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function updateScrollUI(): void {
+  const progressEl = document.getElementById('pub-progress')
+  const backTopEl = document.getElementById('pub-back-top')
+  const doc = document.documentElement
+  const maxScroll = doc.scrollHeight - doc.clientHeight
+
+  if (progressEl) {
+    const pct = maxScroll > 0 ? Math.min(100, Math.max(0, (window.scrollY / maxScroll) * 100)) : 0
+    progressEl.style.width = `${pct}%`
+  }
+
+  if (backTopEl) {
+    backTopEl.classList.toggle('visible', window.scrollY > 360)
+  }
+
+  // Outline Scroll Spy
+  if (Date.now() < scrollSpyLockUntil) return
+  const outlineLinks = document.querySelectorAll<HTMLAnchorElement>('.pub-outline-link[data-outline-id]')
+  if (outlineLinks.length === 0) return
+  let activeId = outlineLinks[0].dataset.outlineId || ''
+  for (const link of Array.from(outlineLinks)) {
+    const id = link.dataset.outlineId
+    if (!id) continue
+    const heading = document.getElementById(id)
+    if (heading && heading.getBoundingClientRect().top <= 110) {
+      activeId = id
+    }
+  }
+  setActiveOutlineLink(activeId)
+}
+
+function setActiveOutlineLink(activeId: string): void {
+  let activeEl: HTMLAnchorElement | null = null
+  document.querySelectorAll<HTMLAnchorElement>('.pub-outline-link[data-outline-id]').forEach(link => {
+    const isActive = link.dataset.outlineId === activeId
+    link.classList.toggle('active', isActive)
+    if (isActive) activeEl = link
+  })
+  if (activeId && activeId !== lastActiveOutlineId) {
+    lastActiveOutlineId = activeId
+    keepOutlineLinkInView(activeEl)
+  }
+}
+
+function keepOutlineLinkInView(activeLink: HTMLElement | null): void {
+  if (!activeLink) return
+  const container = activeLink.closest<HTMLElement>('.pub-outline')
+  if (!container || container.scrollHeight <= container.clientHeight) return
+  const cRect = container.getBoundingClientRect()
+  const lRect = activeLink.getBoundingClientRect()
+  const pad = 28
+  if (lRect.top < cRect.top + pad) {
+    container.scrollTop -= cRect.top + pad - lRect.top
+  } else if (lRect.bottom > cRect.bottom - pad) {
+    container.scrollTop += lRect.bottom - (cRect.bottom - pad)
+  }
+}
+
+function cancelActiveJump(): void {
+  if (activeJumpCleanup) {
+    activeJumpCleanup()
+    activeJumpCleanup = null
+  }
+}
+
+function getClampedHeadingTop(target: HTMLElement): number {
+  const desired = Math.max(0, target.getBoundingClientRect().top + window.scrollY - HEADING_SCROLL_OFFSET)
+  const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+  return Math.min(desired, maxScroll)
+}
+
+function scrollToHeading(rawId: string, opts: { instant?: boolean } = {}): void {
+  cancelActiveJump()
+  let id = rawId
+  let target = document.getElementById(id)
+  if (!target) {
+    try {
+      id = decodeURIComponent(rawId)
+      target = document.getElementById(id)
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!target) return
+  const headingEl = target
+
+  // Eagerly load any lazy images above the target heading so they don't shift
+  // layout mid-scroll and leave the viewport stranded on an earlier section.
+  const prose = document.getElementById('pub-prose')
+  const pendingImgs = new Set<HTMLImageElement>()
+  if (prose) {
+    prose.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+      if (
+        !img.complete
+        && (img.compareDocumentPosition(headingEl) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      ) {
+        img.loading = 'eager'
+        pendingImgs.add(img)
+      }
+    })
+  }
+
+  const initialBehavior: ScrollBehavior = opts.instant ? 'instant' : 'smooth'
+  let isInitialSmooth = initialBehavior === 'smooth'
+  let lastProseHeight = prose ? prose.scrollHeight : 0
+  scrollSpyLockUntil = Date.now() + 900
+  window.scrollTo({ top: getClampedHeadingTop(headingEl), behavior: initialBehavior })
+  setActiveOutlineLink(id)
+  try {
+    window.history.replaceState(null, '', `#${encodeURIComponent(id)}`)
+  } catch {
+    /* ignore */
+  }
+
+  let smoothTimer = 0
+  let settleTimer = 0
+  let hardTimer = 0
+  let resizeObserver: ResizeObserver | null = null
+  let finished = false
+
+  const realign = (behavior: ScrollBehavior) => {
+    if (finished || !headingEl.isConnected) return
+    const nextTop = getClampedHeadingTop(headingEl)
+    if (Math.abs(window.scrollY - nextTop) > 4) {
+      scrollSpyLockUntil = Date.now() + (behavior === 'smooth' ? 700 : 400)
+      window.scrollTo({ top: nextTop, behavior })
+    }
+    setActiveOutlineLink(id)
+  }
+
+  const scheduleSettle = (delayMs: number) => {
+    window.clearTimeout(settleTimer)
+    settleTimer = window.setTimeout(() => {
+      isInitialSmooth = false
+      realign('smooth')
+      if (pendingImgs.size === 0) cleanup()
+    }, delayMs)
+  }
+
+  const onLayoutShift = () => {
+    if (finished) return
+    if (prose) {
+      const nextHeight = prose.scrollHeight
+      if (nextHeight === lastProseHeight) return
+      lastProseHeight = nextHeight
+    }
+    realign(isInitialSmooth ? 'smooth' : 'instant')
+    scheduleSettle(isInitialSmooth ? 700 : 350)
+  }
+
+  const onImgDone = (e: Event) => {
+    const img = e.currentTarget as HTMLImageElement
+    pendingImgs.delete(img)
+    if (prose) lastProseHeight = prose.scrollHeight
+    realign(isInitialSmooth ? 'smooth' : 'instant')
+    if (pendingImgs.size === 0) scheduleSettle(isInitialSmooth ? 700 : 250)
+  }
+
+  const onUserInterrupt = (e: Event) => {
+    if (e.type === 'keydown') {
+      const key = (e as KeyboardEvent).key
+      if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(key)) return
+    }
+    scrollSpyLockUntil = 0
+    cleanup()
+  }
+
+  const cleanup = () => {
+    if (finished) return
+    finished = true
+    window.clearTimeout(smoothTimer)
+    window.clearTimeout(settleTimer)
+    window.clearTimeout(hardTimer)
+    resizeObserver?.disconnect()
+    pendingImgs.forEach(img => {
+      img.removeEventListener('load', onImgDone)
+      img.removeEventListener('error', onImgDone)
+    })
+    pendingImgs.clear()
+    window.removeEventListener('wheel', onUserInterrupt)
+    window.removeEventListener('touchstart', onUserInterrupt)
+    window.removeEventListener('keydown', onUserInterrupt)
+    if (activeJumpCleanup === cleanup) activeJumpCleanup = null
+  }
+
+  activeJumpCleanup = cleanup
+
+  pendingImgs.forEach(img => {
+    img.addEventListener('load', onImgDone, { once: true })
+    img.addEventListener('error', onImgDone, { once: true })
+  })
+
+  if (prose && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(onLayoutShift)
+    resizeObserver.observe(prose)
+  }
+
+  window.addEventListener('wheel', onUserInterrupt, { passive: true })
+  window.addEventListener('touchstart', onUserInterrupt, { passive: true })
+  window.addEventListener('keydown', onUserInterrupt)
+
+  if (isInitialSmooth) {
+    smoothTimer = window.setTimeout(() => {
+      isInitialSmooth = false
+    }, 650)
+  }
+  scheduleSettle(initialBehavior === 'smooth' ? 850 : 350)
+  hardTimer = window.setTimeout(cleanup, 5000)
+}
+
 function render(): void {
-  applyTheme()
+  cancelActiveJump()
+  lastActiveOutlineId = ''
+  applyAppearance()
 
   if (state.loading && !state.share && !state.site) {
-    app.innerHTML = `${renderHeader('V5Notes Publish', false)}<main class="pub-center-state"><div class="pub-card"><h1>正在加载…</h1><p>正在拉取已发布快照。</p></div></main>`
+    app.innerHTML = `${renderHeader('V5Notes Publish', { showSiteMenu: false, showSearch: false })}<main class="pub-center-state"><div class="pub-card"><div class="pub-state-icon" aria-hidden="true">${ICONS.book}</div><h1>正在加载…</h1><p>正在拉取已发布快照。</p></div></main>`
     bindCommonEvents()
     return
   }
 
   if (state.errorTitle) {
-    app.innerHTML = `${renderHeader('V5Notes Publish', false)}<main class="pub-center-state"><div class="pub-card"><h1>${escapeHtml(state.errorTitle)}</h1><p>${escapeHtml(state.errorBody)}</p></div></main>`
+    app.innerHTML = `${renderHeader('V5Notes Publish', { showSiteMenu: false, showSearch: false })}<main class="pub-center-state"><div class="pub-card"><div class="pub-state-icon" aria-hidden="true">${ICONS.info}</div><h1>${escapeHtml(state.errorTitle)}</h1><p>${escapeHtml(state.errorBody)}</p></div></main>`
     bindCommonEvents()
     return
   }
 
   if (state.share) {
     if (state.share.locked) {
-      app.innerHTML = `${renderHeader(state.share.title || '受保护的分享', false)}${renderPasswordGate(state.share.title || '受保护的分享')}`
+      app.innerHTML = `${renderHeader(state.share.title || '受保护的分享', { showSiteMenu: false, showSearch: false })}${renderPasswordGate(state.share.title || '受保护的分享')}`
       bindCommonEvents()
       bindUnlockForm('share', state.shareToken)
       return
     }
     const unlockToken = getStoredUnlockToken('share', state.shareToken)
-    const rendered = renderMarkdown(state.share.content || '', {
+    const content = state.share.content || ''
+    const rendered = renderMarkdown(content, {
       assets: state.share.assets,
       unlockToken,
     })
-    const updatedText = state.share.updatedAt ? new Date(state.share.updatedAt).toLocaleString() : ''
+    const updatedText = state.share.updatedAt ? `快照更新于 ${new Date(state.share.updatedAt).toLocaleString()}` : null
     app.innerHTML = `
-      ${renderHeader(state.share.title, false)}
+      ${renderHeader(state.share.title, { showSiteMenu: false, showSearch: true })}
       <main class="pub-layout-single">
         <article class="pub-article-inner">
-          ${updatedText ? `<div class="pub-article-meta">快照更新于 ${escapeHtml(updatedText)}</div>` : ''}
-          <div class="pub-prose">${rendered.html}</div>
+          ${renderMetaBar(updatedText, content)}
+          <div class="pub-prose" id="pub-prose">${rendered.html}</div>
         </article>
         ${renderOutlineHtml(rendered.outline)}
       </main>
+      ${renderCommonOverlays()}
     `
+    enhanceProse()
     bindCommonEvents()
+    updateScrollUI()
+    if (window.location.hash.length > 1) {
+      const initialHash = window.location.hash.slice(1)
+      window.requestAnimationFrame(() => scrollToHeading(initialHash, { instant: true }))
+    }
     return
   }
 
   if (state.site) {
     if (state.site.locked) {
-      app.innerHTML = `${renderHeader(state.site.title, false)}${renderPasswordGate(state.site.title)}`
+      app.innerHTML = `${renderHeader(state.site.title, { showSiteMenu: false, showSearch: false })}${renderPasswordGate(state.site.title)}`
       bindCommonEvents()
       bindUnlockForm('site', state.siteSlug)
       return
@@ -346,18 +1169,22 @@ function render(): void {
     const pages = state.site.pages || []
     const page = state.activePage
     const unlockToken = getStoredUnlockToken('site', state.siteSlug)
+    const content = page?.content || ''
     const rendered = page
-      ? renderMarkdown(page.content || '', {
+      ? renderMarkdown(content, {
           currentRelPath: page.relPath,
           assets: state.site.assets,
           publishedPages: pages,
           siteSlug: state.site.slug,
           unlockToken,
+          accessKey: state.accessKey,
         })
       : { html: '<p>该站点暂未发布任何页面。</p>', outline: [] }
 
+    const publishedText = page?.publishedAt ? `发布于 ${new Date(page.publishedAt).toLocaleString()}` : null
     app.innerHTML = `
-      ${renderHeader(state.site.title, true)}
+      ${renderHeader(state.site.title, { showSiteMenu: true, showSearch: true })}
+      <div class="pub-sidebar-backdrop ${state.mobileNavOpen ? 'open' : ''}" id="pub-sidebar-backdrop"></div>
       <div class="pub-layout-site">
         <aside class="pub-sidebar ${state.mobileNavOpen ? 'open' : ''}" id="pub-sidebar" aria-label="已发布目录">
           ${state.site.description ? `<p class="pub-sidebar-desc">${escapeHtml(state.site.description)}</p>` : ''}
@@ -365,23 +1192,122 @@ function render(): void {
         </aside>
         <main class="pub-article-wrap">
           <article class="pub-article-inner">
-            ${page?.publishedAt ? `<div class="pub-article-meta">发布于 ${escapeHtml(new Date(page.publishedAt).toLocaleString())}</div>` : ''}
+            ${renderMetaBar(publishedText, content)}
             <div class="pub-prose" id="pub-prose">${rendered.html}</div>
           </article>
         </main>
         ${renderOutlineHtml(rendered.outline)}
       </div>
+      ${renderCommonOverlays()}
     `
+    enhanceProse()
     bindCommonEvents()
     bindSiteEvents()
+    updateScrollUI()
+    if (pendingSearchJump) {
+      const jump = pendingSearchJump
+      pendingSearchJump = null
+      window.requestAnimationFrame(() => jumpToFirstProseMatch(jump.query, jump.heading))
+    } else if (window.location.hash.length > 1) {
+      const initialHash = window.location.hash.slice(1)
+      window.requestAnimationFrame(() => scrollToHeading(initialHash, { instant: true }))
+    }
   }
 }
 
 function bindCommonEvents(): void {
   document.getElementById('pub-theme-btn')?.addEventListener('click', toggleTheme)
-  document.getElementById('pub-menu-btn')?.addEventListener('click', () => {
-    state.mobileNavOpen = !state.mobileNavOpen
-    document.getElementById('pub-sidebar')?.classList.toggle('open', state.mobileNavOpen)
+
+  // Style switcher popover
+  const styleBtn = document.getElementById('pub-style-btn')
+  const styleMenu = document.getElementById('pub-style-menu')
+  styleBtn?.addEventListener('click', e => {
+    e.stopPropagation()
+    state.styleMenuOpen = !state.styleMenuOpen
+    styleMenu?.classList.toggle('open', state.styleMenuOpen)
+    styleBtn.setAttribute('aria-expanded', String(state.styleMenuOpen))
+  })
+  styleMenu?.querySelectorAll<HTMLButtonElement>('.pub-style-option').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.styleId as PublishStyle | undefined
+      if (id) selectStyle(id)
+    })
+  })
+
+  // Mobile sidebar drawer
+  const toggleMobileMenu = (open: boolean) => {
+    state.mobileNavOpen = open
+    document.getElementById('pub-sidebar')?.classList.toggle('open', open)
+    document.getElementById('pub-sidebar-backdrop')?.classList.toggle('open', open)
+  }
+  document.getElementById('pub-menu-btn')?.addEventListener('click', () => toggleMobileMenu(!state.mobileNavOpen))
+  document.getElementById('pub-sidebar-backdrop')?.addEventListener('click', () => toggleMobileMenu(false))
+
+  // Unified search box
+  const searchInput = document.getElementById('pub-search-input') as HTMLInputElement | null
+  const clearBtn = document.getElementById('pub-search-clear')
+  searchInput?.addEventListener('input', () => {
+    state.searchQuery = searchInput.value
+    runSearch(state.searchQuery)
+  })
+  searchInput?.addEventListener('focus', () => {
+    if (state.searchQuery.trim()) runSearch(state.searchQuery)
+  })
+  searchInput?.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      document.getElementById('pub-search-dropdown')?.classList.remove('open')
+      searchInput.blur()
+      return
+    }
+    if (state.searchResults.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      state.searchActiveIndex = (state.searchActiveIndex + 1) % state.searchResults.length
+      updateSearchActiveUI()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      state.searchActiveIndex = (state.searchActiveIndex - 1 + state.searchResults.length) % state.searchResults.length
+      updateSearchActiveUI()
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      activateSearchResult(state.searchActiveIndex)
+    }
+  })
+  clearBtn?.addEventListener('click', () => {
+    state.searchQuery = ''
+    if (searchInput) {
+      searchInput.value = ''
+      searchInput.focus()
+    }
+    runSearch('')
+  })
+
+  // Lightbox close
+  document.getElementById('pub-lightbox')?.addEventListener('click', e => {
+    ;(e.currentTarget as HTMLElement).classList.remove('open')
+  })
+
+  // Outline & in-page heading anchors
+  document.querySelectorAll<HTMLAnchorElement>('.pub-outline-link[data-outline-id]').forEach(link => {
+    link.addEventListener('click', e => {
+      const id = link.dataset.outlineId
+      if (!id) return
+      e.preventDefault()
+      scrollToHeading(id)
+    })
+  })
+  document.querySelectorAll<HTMLAnchorElement>('#pub-prose a[href^="#"]').forEach(link => {
+    link.addEventListener('click', e => {
+      const hash = link.getAttribute('href')?.slice(1)
+      if (!hash) return
+      e.preventDefault()
+      scrollToHeading(hash)
+    })
+  })
+
+  // Back to top
+  document.getElementById('pub-back-top')?.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   })
 }
 
@@ -399,7 +1325,7 @@ function bindUnlockForm(kind: 'share' | 'site', targetId: string): void {
     render()
     try {
       if (kind === 'share') await unlockPublicShare(targetId, pwd)
-      else await unlockPublicSite(targetId, pwd)
+      else await unlockPublicSite(targetId, pwd, state.accessKey)
       await loadCurrentRoute()
     } catch (err) {
       state.unlockError = err instanceof Error ? err.message : '解锁失败'
@@ -411,15 +1337,6 @@ function bindUnlockForm(kind: 'share' | 'site', targetId: string): void {
 }
 
 function bindSiteEvents(): void {
-  const searchEl = document.getElementById('pub-site-search') as HTMLInputElement | null
-  searchEl?.addEventListener('input', () => {
-    state.searchQuery = searchEl.value
-    const nav = document.getElementById('pub-site-nav')
-    if (nav && state.site) {
-      nav.innerHTML = buildTreeHtml(state.site.pages || [], state.site.slug, state.activePage?.relPath || null)
-      bindSiteLinkClicks(nav)
-    }
-  })
   const navEl = document.getElementById('pub-site-nav')
   if (navEl) bindSiteLinkClicks(navEl)
   const proseEl = document.getElementById('pub-prose')
@@ -436,7 +1353,47 @@ function bindSiteLinkClicks(container: HTMLElement): void {
   })
 }
 
+// Global listeners (bound once)
+document.addEventListener('click', e => {
+  const target = e.target as Node | null
+  const switcher = document.getElementById('pub-style-switcher')
+  if (state.styleMenuOpen && switcher && target && !switcher.contains(target)) {
+    state.styleMenuOpen = false
+    document.getElementById('pub-style-menu')?.classList.remove('open')
+    document.getElementById('pub-style-btn')?.setAttribute('aria-expanded', 'false')
+  }
+  const searchWrap = document.getElementById('pub-search-wrap')
+  if (searchWrap && target && !searchWrap.contains(target)) {
+    document.getElementById('pub-search-dropdown')?.classList.remove('open')
+  }
+})
+
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    const input = document.getElementById('pub-search-input') as HTMLInputElement | null
+    if (input) {
+      e.preventDefault()
+      input.focus()
+      input.select()
+      if (state.searchQuery.trim()) runSearch(state.searchQuery)
+    }
+  } else if (e.key === 'Escape') {
+    document.getElementById('pub-lightbox')?.classList.remove('open')
+    if (state.styleMenuOpen) {
+      state.styleMenuOpen = false
+      document.getElementById('pub-style-menu')?.classList.remove('open')
+    }
+  }
+})
+
+window.addEventListener('scroll', updateScrollUI, { passive: true })
+
 window.addEventListener('popstate', () => {
+  if (window.location.pathname === lastLoadedPathname) {
+    const hash = window.location.hash.slice(1)
+    if (hash) scrollToHeading(hash)
+    return
+  }
   void loadCurrentRoute()
 })
 

@@ -26,12 +26,18 @@ export function parsePublishRoute(pathname: string): PublishRoute {
   return { kind: 'home' }
 }
 
-export function buildSitePageHref(slug: string, relPath: string, customDomainMode = false): string {
+export function buildSitePageHref(
+  slug: string,
+  relPath: string,
+  customDomainMode = false,
+  accessKey?: string,
+): string {
   const encodedPath = relPath
     .split('/')
     .filter(Boolean)
     .map(seg => encodeURIComponent(seg))
     .join('/')
-  if (customDomainMode) return `/${encodedPath}`
-  return `/p/${encodeURIComponent(slug)}/${encodedPath}`
+  const base = customDomainMode ? `/${encodedPath}` : `/p/${encodeURIComponent(slug)}/${encodedPath}`
+  const key = (accessKey || '').trim()
+  return key ? `${base}?key=${encodeURIComponent(key)}` : base
 }

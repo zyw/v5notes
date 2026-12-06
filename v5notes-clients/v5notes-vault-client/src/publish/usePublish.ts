@@ -223,6 +223,17 @@ export function usePublish(account: AccountHandle) {
     }
   }
 
+  async function resetSiteAccessKey(siteId: string): Promise<VaultPublishSiteItem> {
+    try {
+      const next = await api.resetSiteAccessKey(siteId)
+      site.value = next
+      return next
+    } catch (error) {
+      handleDisabledError(error)
+      throw error
+    }
+  }
+
   async function updateSiteDomain(siteId: string, customDomain: string | null): Promise<VaultPublishSiteItem> {
     try {
       const next = await api.updateSiteDomain(siteId, customDomain)
@@ -295,6 +306,7 @@ export function usePublish(account: AccountHandle) {
     upsertSite,
     publishSiteBatch,
     deleteSite,
+    resetSiteAccessKey,
     updateSiteDomain,
     verifySiteDomain,
     listSiteReleases,

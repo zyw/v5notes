@@ -27,6 +27,7 @@ import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
 import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
 import xin.v5ai.vault.domain.vo.VaultPublicAssetVo;
 import xin.v5ai.vault.domain.vo.VaultPublicPageVo;
+import xin.v5ai.vault.domain.vo.VaultPublicSearchHitVo;
 import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
 import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
 import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
@@ -58,9 +59,11 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -350,6 +353,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             site.setTitle(bo.getTitle().trim());
             site.setDescription(trimToNull(bo.getDescription()));
             site.setVisibility(visibility);
+            if ("unlisted".equals(visibility)) {
+                site.setAccessKey(randomBase62(20));
+            }
             site.setPasswordHash(resolvePasswordHash(null, bo.getPasswordAction(), bo.getPassword()));
             site.setHomePath(homePath);
             site.setPublishedCount(0);
@@ -366,6 +372,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         existing.setTitle(bo.getTitle().trim());
         existing.setDescription(trimToNull(bo.getDescription()));
         existing.setVisibility(visibility);
+        if ("unlisted".equals(visibility) && (existing.getAccessKey() == null || existing.getAccessKey().isBlank())) {
+            existing.setAccessKey(randomBase62(20));
+        }
         existing.setPasswordHash(resolvePasswordHash(existing.getPasswordHash(), bo.getPasswordAction(), bo.getPassword()));
         existing.setHomePath(homePath);
         existing.setUpdateTime(now);
@@ -456,7 +465,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         result.setPublishedCount(currentPages.size());
         result.setRemovedCount(removedCount);
         result.setTotalBytes(site.getTotalBytes());
-        result.setPublicUrl("/p/" + site.getSlug());
+        result.setPublicUrl(buildPublicSiteUrl(site));
         result.setLastPublishAt(now);
         result.setPages(currentPages);
         return result;
@@ -476,6 +485,17 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
             .eq(VaultPublishAsset::getOwnerId, site.getId()));
         publishSiteMapper.deleteById(site.getId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultPublishSiteVo resetSiteAccessKey(Long userId, Long siteId) {
+        requireSitePublishEnabled();
+        VaultPublishSite site = requireOwnedSite(userId, siteId);
+        site.setAccessKey(randomBase62(20));
+        site.setUpdateTime(new Date());
+        publishSiteMapper.updateById(site);
+        return toSiteVo(site, listSitePageMetas(site.getId()));
     }
 
     @Override
@@ -609,7 +629,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         result.setPublishedCount(currentPages.size());
         result.setRemovedCount(0);
         result.setTotalBytes(site.getTotalBytes());
-        result.setPublicUrl("/p/" + site.getSlug());
+        result.setPublicUrl(buildPublicSiteUrl(site));
         result.setLastPublishAt(now);
         result.setPages(currentPages);
         return result;
@@ -691,9 +711,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     @Override
-    public VaultPublicSiteVo getPublicSite(String slug, String unlockToken, Long viewerUserId) {
+    public VaultPublicSiteVo getPublicSite(String slug, String unlockToken, String accessKey, Long viewerUserId) {
         enforcePublicReadSwitch(KEY_SITE_PUBLISH_ENABLE, VaultErrorCodes.SITE_PUBLISH_DISABLED, "站点发布服务暂未开放");
-        VaultPublishSite site = requireReadableSite(slug, viewerUserId);
+        VaultPublishSite site = requireReadableSite(slug, accessKey, viewerUserId);
         boolean isOwner = viewerUserId != null && Objects.equals(site.getUserId(), viewerUserId);
         boolean locked = !isOwner
             && site.getPasswordHash() != null
@@ -726,14 +746,14 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     @Override
-    public VaultPublicUnlockVo unlockPublicSite(String slug, String password, String clientIp) {
+    public VaultPublicUnlockVo unlockPublicSite(String slug, String password, String accessKey, String clientIp) {
         enforcePublicReadSwitch(KEY_SITE_PUBLISH_ENABLE, VaultErrorCodes.SITE_PUBLISH_DISABLED, "站点发布服务暂未开放");
         String rateKey = "site:" + slug + "::" + (clientIp == null ? "unknown" : clientIp);
         long nowMs = System.currentTimeMillis();
         if (unlockRateLimiter.isBlocked(rateKey, nowMs)) {
             throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, "密码尝试次数过多，请 1 分钟后再试");
         }
-        VaultPublishSite site = requireReadableSite(slug, null);
+        VaultPublishSite site = requireReadableSite(slug, accessKey, null);
         if (site.getPasswordHash() == null) {
             return new VaultPublicUnlockVo("");
         }
@@ -746,9 +766,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     @Override
-    public VaultPublicPageVo getPublicSitePage(String slug, String path, String unlockToken, Long viewerUserId) {
+    public VaultPublicPageVo getPublicSitePage(String slug, String path, String unlockToken, String accessKey, Long viewerUserId) {
         enforcePublicReadSwitch(KEY_SITE_PUBLISH_ENABLE, VaultErrorCodes.SITE_PUBLISH_DISABLED, "站点发布服务暂未开放");
-        VaultPublishSite site = requireReadableSite(slug, viewerUserId);
+        VaultPublishSite site = requireReadableSite(slug, accessKey, viewerUserId);
         boolean isOwner = viewerUserId != null && Objects.equals(site.getUserId(), viewerUserId);
         if (!isOwner && site.getPasswordHash() != null
             && !verifyUnlockToken(unlockToken, OWNER_SITE, site.getId(), site.getPasswordHash())) {
@@ -765,7 +785,247 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     @Override
-    public VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, Long viewerUserId) {
+    public List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId) {
+        enforcePublicReadSwitch(KEY_SITE_PUBLISH_ENABLE, VaultErrorCodes.SITE_PUBLISH_DISABLED, "站点发布服务暂未开放");
+        VaultPublishSite site = requireReadableSite(slug, accessKey, viewerUserId);
+        boolean isOwner = viewerUserId != null && Objects.equals(site.getUserId(), viewerUserId);
+        if (!isOwner && site.getPasswordHash() != null
+            && !verifyUnlockToken(unlockToken, OWNER_SITE, site.getId(), site.getPasswordHash())) {
+            throw new VaultBusinessException(HttpStatus.UNAUTHORIZED, VaultErrorCodes.UNLOCK_REQUIRED, "请先输入站点访问密码");
+        }
+
+        List<String> terms = parseSearchTerms(query);
+        if (terms.isEmpty()) {
+            return List.of();
+        }
+        int effectiveLimit = limit == null ? 20 : Math.max(1, Math.min(50, limit));
+        String fullQueryLower = String.join(" ", terms);
+        String primaryTerm = terms.stream().max(Comparator.comparingInt(String::length)).orElse(terms.get(0));
+        String likePattern = "%" + escapeSqlLike(primaryTerm) + "%";
+
+        List<VaultPublishPage> candidates = publishPageMapper.searchPagesBySiteId(site.getId(), likePattern);
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
+
+        List<ScoredSearchHit> scored = new ArrayList<>();
+        for (VaultPublishPage page : candidates) {
+            ScoredSearchHit hit = scoreSearchCandidate(page, terms, fullQueryLower);
+            if (hit != null) {
+                scored.add(hit);
+            }
+        }
+
+        scored.sort(Comparator
+            .comparingInt(ScoredSearchHit::score).reversed()
+            .thenComparingInt(ScoredSearchHit::sortOrder)
+            .thenComparing(s -> s.hit().getRelPath(), Comparator.nullsLast(String::compareTo)));
+
+        return scored.stream().limit(effectiveLimit).map(ScoredSearchHit::hit).toList();
+    }
+
+    private record ScoredSearchHit(VaultPublicSearchHitVo hit, int score, int sortOrder) {
+    }
+
+    private static List<String> parseSearchTerms(String rawQuery) {
+        if (rawQuery == null) return List.of();
+        String trimmed = rawQuery.trim();
+        if (trimmed.isEmpty()) return List.of();
+        if (trimmed.length() > 120) {
+            trimmed = trimmed.substring(0, 120);
+        }
+        String[] parts = trimmed.toLowerCase(Locale.ROOT).split("\\s+");
+        Set<String> unique = new LinkedHashSet<>();
+        for (String part : parts) {
+            if (!part.isBlank()) {
+                unique.add(part);
+                if (unique.size() >= 5) break;
+            }
+        }
+        return new ArrayList<>(unique);
+    }
+
+    private static String escapeSqlLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private static ScoredSearchHit scoreSearchCandidate(VaultPublishPage page, List<String> terms, String fullQueryLower) {
+        String title = page.getTitle() == null ? "" : page.getTitle();
+        String relPath = page.getRelPath() == null ? "" : page.getRelPath();
+        String body = stripFrontmatter(page.getContent() == null ? "" : page.getContent());
+
+        String titleLower = title.toLowerCase(Locale.ROOT);
+        String pathLower = relPath.toLowerCase(Locale.ROOT);
+        String bodyLower = body.toLowerCase(Locale.ROOT);
+
+        for (String term : terms) {
+            if (!titleLower.contains(term) && !pathLower.contains(term) && !bodyLower.contains(term)) {
+                return null;
+            }
+        }
+
+        int score = 0;
+        boolean titleMatched = false;
+        if (titleLower.contains(fullQueryLower)) {
+            score += 160;
+            titleMatched = true;
+        }
+        for (String term : terms) {
+            if (titleLower.contains(term)) {
+                score += 70;
+                titleMatched = true;
+            }
+            if (pathLower.contains(term)) {
+                score += 25;
+            }
+        }
+
+        String currentHeading = null;
+        String firstMatchHeading = null;
+        String firstMatchLine = null;
+        String firstPreviewLine = null;
+        boolean headingMatched = false;
+        boolean contentMatched = false;
+        int totalMatches = 0;
+
+        String[] lines = body.split("\n");
+        for (String rawLine : lines) {
+            String trimmed = rawLine.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("```")) {
+                continue;
+            }
+            boolean isHeading = trimmed.matches("^#{1,6}\\s+.+$");
+            String cleaned = cleanMarkdownLine(trimmed);
+            if (cleaned.isEmpty()) {
+                continue;
+            }
+            if (isHeading) {
+                currentHeading = cleaned;
+            } else if (firstPreviewLine == null) {
+                firstPreviewLine = cleaned;
+            }
+
+            String cleanedLower = cleaned.toLowerCase(Locale.ROOT);
+            int lineHits = 0;
+            for (String term : terms) { 
+                lineHits += countOccurrences(cleanedLower, term);
+            }
+            if (lineHits > 0) {
+                totalMatches += lineHits;
+                if (isHeading) {
+                    headingMatched = true;
+                    if (firstMatchLine == null) {
+                        firstMatchLine = cleaned;
+                        firstMatchHeading = cleaned;
+                    }
+                } else {
+                    contentMatched = true;
+                    if (firstMatchLine == null || Objects.equals(firstMatchLine, firstMatchHeading)) {
+                        firstMatchLine = cleaned;
+                        firstMatchHeading = currentHeading;
+                    }
+                }
+            }
+        }
+
+        if (headingMatched) {
+            score += 55;
+        }
+        if (contentMatched) {
+            score += 20 + Math.min(15, totalMatches) * 2;
+        }
+        if (score == 0) {
+            score = 10;
+        }
+
+        String matchType;
+        if (titleMatched) {
+            matchType = "title";
+        } else if (headingMatched) {
+            matchType = "heading";
+        } else if (contentMatched) {
+            matchType = "content";
+        } else {
+            matchType = "path";
+        }
+
+        String snippet;
+        if (firstMatchLine != null) {
+            snippet = buildSnippet(firstMatchLine, terms);
+        } else if (firstPreviewLine != null) {
+            snippet = firstPreviewLine.length() > 100 ? firstPreviewLine.substring(0, 100) + "…" : firstPreviewLine;
+        } else {
+            snippet = relPath;
+        }
+
+        VaultPublicSearchHitVo vo = new VaultPublicSearchHitVo();
+        vo.setRelPath(relPath);
+        vo.setPermalink(page.getPermalink());
+        vo.setTitle(title);
+        vo.setMatchType(matchType);
+        vo.setHeading(firstMatchHeading);
+        vo.setSnippet(snippet);
+        vo.setMatchCount(Math.max(1, totalMatches));
+        vo.setPublishedAt(page.getPublishedAt());
+        int order = page.getSortOrder() == null ? 0 : page.getSortOrder();
+        return new ScoredSearchHit(vo, score, order);
+    }
+
+    private static String stripFrontmatter(String markdown) {
+        String normalized = markdown.replace("\r\n", "\n");
+        if (!normalized.startsWith("---\n")) return normalized;
+        int endIdx = normalized.indexOf("\n---\n", 4);
+        if (endIdx != -1) return normalized.substring(endIdx + 5);
+        if (normalized.endsWith("\n---")) return "";
+        return normalized;
+    }
+
+    private static String cleanMarkdownLine(String line) {
+        String s = line
+            .replaceFirst("^#{1,6}\\s+", "")
+            .replaceFirst("^>\\s?", "")
+            .replaceFirst("^[-*+]\\s+(?:\\[[ xX]\\]\\s+)?", "")
+            .replaceFirst("^\\d+\\.\\s+", "");
+        s = s.replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        s = s.replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1");
+        s = s.replaceAll("!?\\[\\[(?:[^\\]|]+\\|)?([^\\]]+)\\]\\]", "$1");
+        s = s.replaceAll("[`*_~]+", "");
+        s = s.replaceAll("\\s+", " ").trim();
+        return s;
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+            if (count >= 20) break;
+        }
+        return count;
+    }
+
+    private static String buildSnippet(String line, List<String> terms) {
+        String lower = line.toLowerCase(Locale.ROOT);
+        int bestIdx = -1;
+        int matchLen = 0;
+        for (String term : terms) { 
+            int idx = lower.indexOf(term);
+            if (idx >= 0 && (bestIdx < 0 || idx < bestIdx)) {
+                bestIdx = idx;
+                matchLen = term.length();
+            }
+        }
+        if (bestIdx < 0) {
+            return line.length() > 110 ? line.substring(0, 110) + "…" : line;
+        }
+        int start = Math.max(0, bestIdx - 28);
+        int end = Math.min(line.length(), bestIdx + matchLen + 72);
+        return (start > 0 ? "…" : "") + line.substring(start, end) + (end < line.length() ? "…" : "");
+    }
+
+    @Override
+    public VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId) {
         if (OWNER_SHARE.equals(ownerType)) {
             enforcePublicReadSwitch(KEY_SHARE_ENABLE, VaultErrorCodes.SHARE_DISABLED, "单篇分享服务暂未开放");
             VaultShareNote share = shareNoteMapper.selectById(ownerId);
@@ -789,6 +1049,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             boolean isOwner = viewerUserId != null && Objects.equals(site.getUserId(), viewerUserId);
             if (!isOwner && "private".equals(site.getVisibility())) {
                 throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点未公开");
+            }
+            if (!isOwner && "unlisted".equals(site.getVisibility()) && !matchesAccessKey(site.getAccessKey(), accessKey)) {
+                throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在或访问链接无效");
             }
             if (!isOwner && site.getPasswordHash() != null
                 && !verifyUnlockToken(unlockToken, OWNER_SITE, site.getId(), site.getPasswordHash())) {
@@ -898,7 +1161,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         return site;
     }
 
-    private VaultPublishSite requireReadableSite(String slug, Long viewerUserId) {
+    private VaultPublishSite requireReadableSite(String slug, String accessKey, Long viewerUserId) {
         if (slug == null || slug.isBlank()) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在");
         }
@@ -912,7 +1175,28 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (!isOwner && "private".equals(site.getVisibility())) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在或未公开");
         }
+        if (!isOwner && "unlisted".equals(site.getVisibility()) && !matchesAccessKey(site.getAccessKey(), accessKey)) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在或访问链接无效");
+        }
         return site;
+    }
+
+    private static String buildPublicSiteUrl(VaultPublishSite site) {
+        String base = "/p/" + site.getSlug();
+        if ("unlisted".equals(site.getVisibility()) && site.getAccessKey() != null && !site.getAccessKey().isBlank()) {
+            return base + "?key=" + site.getAccessKey();
+        }
+        return base;
+    }
+
+    private static boolean matchesAccessKey(String expected, String provided) {
+        if (expected == null || expected.isBlank() || provided == null || provided.isBlank()) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+            expected.trim().getBytes(StandardCharsets.UTF_8),
+            provided.trim().getBytes(StandardCharsets.UTF_8)
+        );
     }
 
     private List<VaultPublishPageMetaVo> listSitePageMetas(Long siteId) {
@@ -1066,12 +1350,13 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         vo.setTitle(site.getTitle());
         vo.setDescription(site.getDescription());
         vo.setVisibility(site.getVisibility());
+        vo.setAccessKey(site.getAccessKey());
         vo.setHasPassword(site.getPasswordHash() != null);
         vo.setHomePath(site.getHomePath());
         vo.setPublishedCount(site.getPublishedCount());
         vo.setTotalBytes(site.getTotalBytes());
         vo.setLastPublishAt(site.getLastPublishAt());
-        vo.setPublicUrl("/p/" + site.getSlug());
+        vo.setPublicUrl(buildPublicSiteUrl(site));
         vo.setCustomDomain(site.getCustomDomain());
         vo.setDomainVerifyToken(site.getDomainVerifyToken());
         vo.setDomainVerified(Boolean.TRUE.equals(site.getDomainVerified()));

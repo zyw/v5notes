@@ -27,6 +27,8 @@ public class VaultShareNote implements Serializable {
 
     private String localVaultKey;
 
+    private String vaultName;
+
     private String sourcePath;
 
     private String title;

@@ -153,6 +153,8 @@ const publishPwdEnabled = ref(false)
 const publishPwdInput = ref('')
 const publishChangesOpen = ref(false)
 const deleteSiteOpen = ref(false)
+const resetAccessKeyOpen = ref(false)
+const siteLinkCopied = ref(false)
 const publishTree = ref<VaultTreeNode[]>([])
 const publishCustomDomain = ref('')
 const publishDomainBusy = ref(false)
@@ -1089,6 +1091,34 @@ async function confirmDeleteSite() {
   }
 }
 
+async function copyPublishedSiteUrl() {
+  if (!sitePublicFullUrl.value) return
+  try {
+    await navigator.clipboard.writeText(sitePublicFullUrl.value)
+    siteLinkCopied.value = true
+    setTimeout(() => { siteLinkCopied.value = false }, 1800)
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : '复制链接失败'
+  }
+}
+
+async function confirmResetAccessKey() {
+  if (!activePublishSite.value || !props.publish) return
+  publishBusy.value = true
+  publishError.value = ''
+  publishStatusMsg.value = ''
+  try {
+    await props.publish.resetSiteAccessKey(activePublishSite.value.siteId)
+    resetAccessKeyOpen.value = false
+    publishStatusMsg.value = '已重置不公开链接，旧链接已失效'
+  } catch (error) {
+    publishError.value = error instanceof Error ? error.message : String(error)
+    resetAccessKeyOpen.value = false
+  } finally {
+    publishBusy.value = false
+  }
+}
+
 async function savePublishDraft() {
   publishError.value = ''
   publishStatusMsg.value = ''
@@ -1806,6 +1836,27 @@ watch(publishDraft, () => {
                     下线并删除站点
                   </button>
                 </div>
+                <div v-if="activePublishSite && activePublishSite.visibility !== 'private' && sitePublicFullUrl" class="pub-link-row" style="margin-top:10px;">
+                  <input
+                    :value="sitePublicFullUrl"
+                    type="text"
+                    readonly
+                    :aria-label="activePublishSite.visibility === 'unlisted' ? '不公开访问链接' : '公开访问链接'"
+                    @focus="($event.target as HTMLInputElement).select()"
+                  >
+                  <button type="button" class="book-row-btn" :disabled="publishBusy" @click="copyPublishedSiteUrl">
+                    {{ siteLinkCopied ? '已复制' : '复制链接' }}
+                  </button>
+                  <button
+                    v-if="activePublishSite.visibility === 'unlisted'"
+                    type="button"
+                    class="book-row-btn"
+                    :disabled="publishBusy"
+                    @click="resetAccessKeyOpen = true"
+                  >
+                    重置链接
+                  </button>
+                </div>
                 <p v-if="publishStatusMsg" class="book-small" role="status">{{ publishStatusMsg }}</p>
                 <p v-if="publishError" class="book-small book-danger-text" role="alert">{{ publishError }}</p>
 
@@ -1975,6 +2026,16 @@ watch(publishDraft, () => {
       :busy="publishBusy"
       @cancel="deleteSiteOpen = false"
       @confirm="confirmDeleteSite"
+    />
+    <ConfirmDialog
+      :open="resetAccessKeyOpen"
+      title="重置不公开链接？"
+      message="将生成新的随机访问密钥，此前发出的旧链接会立即失效，需要重新分享新链接。"
+      confirm-label="确认重置"
+      danger
+      :busy="publishBusy"
+      @cancel="resetAccessKeyOpen = false"
+      @confirm="confirmResetAccessKey"
     />
     <ConfirmDialog
       :open="rollbackTarget !== null"

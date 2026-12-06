@@ -90,6 +90,11 @@ public class VaultPublishController extends BaseController {
         return R.ok();
     }
 
+    @PostMapping("/sites/{siteId}/reset-access-key")
+    public R<VaultPublishSiteVo> resetSiteAccessKey(@PathVariable String siteId) {
+        return R.ok(publishService.resetSiteAccessKey(LoginHelper.getUserId(), parseId(siteId, "siteId")));
+    }
+
     @PutMapping("/sites/{siteId}/domain")
     public R<VaultPublishSiteVo> updateSiteDomain(@PathVariable String siteId, @Valid @RequestBody VaultSiteDomainBo bo) {
         return R.ok(publishService.updateSiteDomain(LoginHelper.getUserId(), parseId(siteId, "siteId"), bo.getCustomDomain()));

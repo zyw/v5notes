@@ -37,6 +37,9 @@ public class VaultPublishSite implements Serializable {
     /** private / unlisted / public */
     private String visibility;
 
+    /** 不公开链接（unlisted）随机访问密钥 */
+    private String accessKey;
+
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String passwordHash;
 

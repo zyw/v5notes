@@ -7,6 +7,7 @@ import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
 import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
 import xin.v5ai.vault.domain.vo.VaultPublicPageVo;
+import xin.v5ai.vault.domain.vo.VaultPublicSearchHitVo;
 import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
 import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
 import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
@@ -39,6 +40,8 @@ public interface IVaultPublishService {
 
     void deleteSite(Long userId, Long siteId);
 
+    VaultPublishSiteVo resetSiteAccessKey(Long userId, Long siteId);
+
     VaultPublishSiteVo updateSiteDomain(Long userId, Long siteId, String customDomain);
 
     VaultPublishSiteVo verifySiteDomain(Long userId, Long siteId);
@@ -57,11 +60,13 @@ public interface IVaultPublishService {
 
     VaultPublicUnlockVo unlockPublicShare(String token, String password, String clientIp);
 
-    VaultPublicSiteVo getPublicSite(String slug, String unlockToken, Long viewerUserId);
+    VaultPublicSiteVo getPublicSite(String slug, String unlockToken, String accessKey, Long viewerUserId);
 
-    VaultPublicUnlockVo unlockPublicSite(String slug, String password, String clientIp);
+    VaultPublicUnlockVo unlockPublicSite(String slug, String password, String accessKey, String clientIp);
 
-    VaultPublicPageVo getPublicSitePage(String slug, String path, String unlockToken, Long viewerUserId);
+    VaultPublicPageVo getPublicSitePage(String slug, String path, String unlockToken, String accessKey, Long viewerUserId);
 
-    VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, Long viewerUserId);
+    List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId);
+
+    VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId);
 }

@@ -26,5 +26,8 @@ describe('parsePublishRoute', () => {
     expect(buildSitePageHref('my-site', '文献/读书笔记.md', true)).toBe(
       '/%E6%96%87%E7%8C%AE/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0.md',
     )
+    expect(buildSitePageHref('my-site', '文献/读书笔记.md', false, 'SecRetKey123')).toBe(
+      '/p/my-site/%E6%96%87%E7%8C%AE/%E8%AF%BB%E4%B9%A6%E7%AC%94%E8%AE%B0.md?key=SecRetKey123',
+    )
   })
 })

@@ -34,6 +34,17 @@ export interface PublicPagePayload {
   publishedAt: string
 }
 
+export interface PublicSearchHit {
+  relPath: string
+  permalink: string | null
+  title: string
+  matchType: 'title' | 'heading' | 'content' | 'path'
+  heading: string | null
+  snippet: string
+  matchCount: number
+  publishedAt: string | null
+}
+
 export interface PublicSitePayload {
   locked: boolean
   slug: string
@@ -87,10 +98,18 @@ export function setStoredUnlockToken(kind: 'share' | 'site', id: string, token: 
   }
 }
 
-async function requestPublic<T>(path: string, init: RequestInit = {}, unlockToken?: string): Promise<T> {
+async function requestPublic<T>(
+  path: string,
+  init: RequestInit = {},
+  unlockToken?: string,
+  accessKey?: string,
+): Promise<T> {
   const headers = new Headers(init.headers)
   if (unlockToken) {
     headers.set('X-Vault-Unlock-Token', unlockToken)
+  }
+  if (accessKey) {
+    headers.set('X-Vault-Access-Key', accessKey)
   }
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -99,7 +118,10 @@ async function requestPublic<T>(path: string, init: RequestInit = {}, unlockToke
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, { ...init, headers })
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err
+    }
     throw new PublicApiError('网络连接失败，请稍后重试', 0, null)
   }
 
@@ -137,36 +159,61 @@ export async function unlockPublicShare(token: string, password: string): Promis
   return data.unlockToken
 }
 
-export function fetchPublicSite(slug: string): Promise<PublicSitePayload> {
+export function fetchPublicSite(slug: string, accessKey?: string): Promise<PublicSitePayload> {
   const unlockToken = getStoredUnlockToken('site', slug)
-  return requestPublic<PublicSitePayload>(`/public/v1/p/${encodeURIComponent(slug)}`, {}, unlockToken)
+  return requestPublic<PublicSitePayload>(`/public/v1/p/${encodeURIComponent(slug)}`, {}, unlockToken, accessKey)
 }
 
 export function resolveCustomDomain(host: string): Promise<{ slug: string }> {
   return requestPublic<{ slug: string }>(`/public/v1/resolve-domain?host=${encodeURIComponent(host)}`)
 }
 
-export async function unlockPublicSite(slug: string, password: string): Promise<string> {
-  const data = await requestPublic<{ unlockToken: string }>(`/public/v1/p/${encodeURIComponent(slug)}/unlock`, {
-    method: 'POST',
-    body: JSON.stringify({ password }),
-  })
+export async function unlockPublicSite(slug: string, password: string, accessKey?: string): Promise<string> {
+  const data = await requestPublic<{ unlockToken: string }>(
+    `/public/v1/p/${encodeURIComponent(slug)}/unlock`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    },
+    undefined,
+    accessKey,
+  )
   setStoredUnlockToken('site', slug, data.unlockToken)
   return data.unlockToken
 }
 
-export function fetchPublicSitePage(slug: string, pagePath: string): Promise<PublicPagePayload> {
+export function fetchPublicSitePage(slug: string, pagePath: string, accessKey?: string): Promise<PublicPagePayload> {
   const unlockToken = getStoredUnlockToken('site', slug)
   return requestPublic<PublicPagePayload>(
     `/public/v1/p/${encodeURIComponent(slug)}/page?path=${encodeURIComponent(pagePath)}`,
     {},
     unlockToken,
+    accessKey,
   )
 }
 
-export function buildAssetUrl(urlPath: string, unlockToken?: string): string {
+export function searchPublicSite(
+  slug: string,
+  query: string,
+  accessKey?: string,
+  limit = 20,
+  signal?: AbortSignal,
+): Promise<PublicSearchHit[]> {
+  const unlockToken = getStoredUnlockToken('site', slug)
+  return requestPublic<PublicSearchHit[]>(
+    `/public/v1/p/${encodeURIComponent(slug)}/search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
+    { signal },
+    unlockToken,
+    accessKey,
+  )
+}
+
+export function buildAssetUrl(urlPath: string, unlockToken?: string, accessKey?: string): string {
   const baseUrl = `${API_BASE}${urlPath}`
-  if (!unlockToken) return baseUrl
+  const params: string[] = []
+  if (unlockToken) params.push(`unlock=${encodeURIComponent(unlockToken)}`)
+  if (accessKey) params.push(`key=${encodeURIComponent(accessKey)}`)
+  if (params.length === 0) return baseUrl
   const sep = baseUrl.includes('?') ? '&' : '?'
-  return `${baseUrl}${sep}unlock=${encodeURIComponent(unlockToken)}`
+  return `${baseUrl}${sep}${params.join('&')}`
 }

@@ -17,6 +17,9 @@ public class VaultShareUpsertBo {
     @Size(max = 128, message = "localVaultKey 最长 128 字符")
     private String localVaultKey;
 
+    @Size(max = 128, message = "vaultName 最长 128 字符")
+    private String vaultName;
+
     @NotBlank(message = "sourcePath 不能为空")
     @Size(max = 1024, message = "sourcePath 最长 1024 字符")
     private String sourcePath;

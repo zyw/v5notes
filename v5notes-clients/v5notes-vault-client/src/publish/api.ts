@@ -67,6 +67,7 @@ export interface VaultPublishSiteItem {
   title: string
   description: string | null
   visibility: SiteVisibility
+  accessKey: string | null
   hasPassword: boolean
   homePath: string | null
   publishedCount: number
@@ -278,6 +279,9 @@ export function createPublishApi(
     },
     deleteSite(siteId: string): Promise<void> {
       return request<void>('DELETE', `/vault/v1/sites/${encodeURIComponent(siteId)}`)
+    },
+    resetSiteAccessKey(siteId: string): Promise<VaultPublishSiteItem> {
+      return request<VaultPublishSiteItem>('POST', `/vault/v1/sites/${encodeURIComponent(siteId)}/reset-access-key`)
     },
     updateSiteDomain(siteId: string, customDomain: string | null): Promise<VaultPublishSiteItem> {
       return request<VaultPublishSiteItem>('PUT', `/vault/v1/sites/${encodeURIComponent(siteId)}/domain`, {

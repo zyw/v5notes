@@ -20,6 +20,7 @@ import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
 import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
 import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
+import xin.v5ai.vault.domain.vo.VaultPublicSearchHitVo;
 import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
 import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
 import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
@@ -50,6 +51,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -296,7 +299,7 @@ class VaultPublishServiceTest {
         when(publishSiteMapper.selectOne(any())).thenReturn(site);
         when(publishPageMapper.selectOne(any())).thenReturn(savedPage);
         when(publishPageMapper.selectContentById(301L)).thenReturn("# Intro");
-        VaultPublicSiteVo pubSite = service.getPublicSite("research-notes", null, null);
+        VaultPublicSiteVo pubSite = service.getPublicSite("research-notes", null, null, null);
         assertFalse(Boolean.TRUE.equals(pubSite.getLocked()));
         assertEquals(1, pubSite.getPages().size());
         assertEquals("# Intro", pubSite.getHomePage().getContent());
@@ -575,5 +578,128 @@ class VaultPublishServiceTest {
             VaultShareNote.class.getDeclaredField("expiresAt").getAnnotation(
                 com.baomidou.mybatisplus.annotation.TableField.class).updateStrategy()
         );
+    }
+
+    @Test
+    void unlistedSiteGeneratesAccessKeyEnforcesKeyAndSupportsReset() {
+        mockConfig(true, true, true);
+        VaultPublishSiteUpsertBo bo = new VaultPublishSiteUpsertBo();
+        bo.setLocalVaultKey("v-unlisted");
+        bo.setSlug("secret-notes");
+        bo.setTitle("私密读书笔记");
+        bo.setVisibility("unlisted");
+        when(publishSiteMapper.selectOne(any())).thenReturn(null);
+        doAnswer(inv -> {
+            VaultPublishSite s = inv.getArgument(0);
+            s.setId(901L);
+            return 1;
+        }).when(publishSiteMapper).insert(any(VaultPublishSite.class));
+
+        VaultPublishSiteVo created = service.upsertSite(1L, bo);
+        assertNotNull(created.getAccessKey());
+        assertEquals(20, created.getAccessKey().length());
+        assertEquals("/p/secret-notes?key=" + created.getAccessKey(), created.getPublicUrl());
+
+        VaultPublishSite stored = new VaultPublishSite();
+        stored.setId(901L);
+        stored.setUserId(1L);
+        stored.setSlug("secret-notes");
+        stored.setTitle("私密读书笔记");
+        stored.setVisibility("unlisted");
+        stored.setAccessKey(created.getAccessKey());
+        when(publishSiteMapper.selectOne(any())).thenReturn(stored);
+        when(publishPageMapper.selectList(any())).thenReturn(List.of());
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of());
+
+        VaultBusinessException missingKey = assertThrows(
+            VaultBusinessException.class,
+            () -> service.getPublicSite("secret-notes", null, null, null)
+        );
+        assertEquals(404, missingKey.getHttpStatus());
+
+        VaultBusinessException wrongKey = assertThrows(
+            VaultBusinessException.class,
+            () -> service.getPublicSite("secret-notes", null, "wrongkey123456789012", null)
+        );
+        assertEquals(404, wrongKey.getHttpStatus());
+
+        VaultPublicSiteVo ok = service.getPublicSite("secret-notes", null, created.getAccessKey(), null);
+        assertEquals("secret-notes", ok.getSlug());
+
+        when(publishSiteMapper.selectById(901L)).thenReturn(stored);
+        String oldKey = created.getAccessKey();
+        VaultPublishSiteVo resetVo = service.resetSiteAccessKey(1L, 901L);
+        assertNotNull(resetVo.getAccessKey());
+        assertNotEquals(oldKey, resetVo.getAccessKey());
+        assertEquals("/p/secret-notes?key=" + resetVo.getAccessKey(), resetVo.getPublicUrl());
+
+        assertThrows(
+            VaultBusinessException.class,
+            () -> service.getPublicSite("secret-notes", null, oldKey, null)
+        );
+        VaultPublicSiteVo okAfterReset = service.getPublicSite("secret-notes", null, resetVo.getAccessKey(), null);
+        assertEquals("secret-notes", okAfterReset.getSlug());
+    }
+
+    @Test
+    void searchPublicSiteRanksMatchesExtractsSnippetsAndEnforcesPassword() {
+        mockConfig(true, true, true);
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(950L);
+        site.setUserId(1L);
+        site.setSlug("kb-site");
+        site.setTitle("知识库");
+        site.setVisibility("public");
+        site.setPasswordHash(BCrypt.hashpw("open123"));
+        when(publishSiteMapper.selectOne(any())).thenReturn(site);
+
+        VaultBusinessException lockedEx = assertThrows(
+            VaultBusinessException.class,
+            () -> service.searchPublicSite("kb-site", "docker", 20, null, null, null)
+        );
+        assertEquals(401, lockedEx.getHttpStatus());
+        assertEquals(VaultErrorCodes.UNLOCK_REQUIRED, lockedEx.getBusinessCode());
+
+        VaultPublicUnlockVo unlock = service.unlockPublicSite("kb-site", "open123", null, "127.0.0.1");
+
+        VaultPublishPage bodyMatchPage = new VaultPublishPage();
+        bodyMatchPage.setId(951L);
+        bodyMatchPage.setSiteId(950L);
+        bodyMatchPage.setRelPath("ops/deploy.md");
+        bodyMatchPage.setTitle("部署手册");
+        bodyMatchPage.setContent("---\ntags: [ops]\n---\n# 部署流程\n\n## 容器编排\n使用 **Docker** 与 Nginx 完成反向代理配置。");
+        bodyMatchPage.setSortOrder(1);
+
+        VaultPublishPage titleMatchPage = new VaultPublishPage();
+        titleMatchPage.setId(952L);
+        titleMatchPage.setSiteId(950L);
+        titleMatchPage.setRelPath("guides/docker-nginx.md");
+        titleMatchPage.setTitle("Docker 与 Nginx 最佳实践");
+        titleMatchPage.setContent("# 概览\n快速上手指南。");
+        titleMatchPage.setSortOrder(2);
+
+        VaultPublishPage partialPage = new VaultPublishPage();
+        partialPage.setId(953L);
+        partialPage.setSiteId(950L);
+        partialPage.setRelPath("misc/only-docker.md");
+        partialPage.setTitle("Docker 基础");
+        partialPage.setContent("只有容器介绍，不包含代理。");
+        partialPage.setSortOrder(3);
+
+        when(publishPageMapper.searchPagesBySiteId(eq(950L), anyString()))
+            .thenReturn(List.of(bodyMatchPage, titleMatchPage, partialPage));
+
+        List<VaultPublicSearchHitVo> hits = service.searchPublicSite("kb-site", "docker nginx", 20, unlock.getUnlockToken(), null, null);
+        assertEquals(2, hits.size());
+        assertEquals("guides/docker-nginx.md", hits.get(0).getRelPath());
+        assertEquals("title", hits.get(0).getMatchType());
+
+        assertEquals("ops/deploy.md", hits.get(1).getRelPath());
+        assertEquals("content", hits.get(1).getMatchType());
+        assertEquals("容器编排", hits.get(1).getHeading());
+        assertTrue(hits.get(1).getSnippet().contains("Docker"));
+        assertFalse(hits.get(1).getSnippet().contains("**"));
+
+        assertTrue(service.searchPublicSite("kb-site", "   ", 20, unlock.getUnlockToken(), null, null).isEmpty());
     }
 }

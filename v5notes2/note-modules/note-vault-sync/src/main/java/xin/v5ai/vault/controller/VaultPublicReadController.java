@@ -24,12 +24,14 @@ import xin.v5ai.vault.domain.VaultPublishAsset;
 import xin.v5ai.vault.domain.bo.VaultPublicUnlockBo;
 import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
 import xin.v5ai.vault.domain.vo.VaultPublicPageVo;
+import xin.v5ai.vault.domain.vo.VaultPublicSearchHitVo;
 import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
 import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
 import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.service.IVaultPublishService;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @SaIgnore
@@ -65,16 +67,30 @@ public class VaultPublicReadController {
     public R<VaultPublicSiteVo> getSite(
         @PathVariable String slug,
         @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
-        @RequestParam(value = "unlock", required = false) String unlockParam) {
-        return R.ok(publishService.getPublicSite(slug, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull()));
+        @RequestParam(value = "unlock", required = false) String unlockParam,
+        @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
+        @RequestParam(value = "key", required = false) String accessKeyParam) {
+        return R.ok(publishService.getPublicSite(
+            slug,
+            firstNonBlank(unlockHeader, unlockParam),
+            firstNonBlank(accessKeyHeader, accessKeyParam),
+            currentUserIdOrNull()
+        ));
     }
 
     @PostMapping("/p/{slug}/unlock")
     public R<VaultPublicUnlockVo> unlockSite(
         @PathVariable String slug,
         @Valid @RequestBody VaultPublicUnlockBo bo,
+        @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
+        @RequestParam(value = "key", required = false) String accessKeyParam,
         HttpServletRequest request) {
-        return R.ok(publishService.unlockPublicSite(slug, bo.getPassword(), ServletUtils.getClientIP(request)));
+        return R.ok(publishService.unlockPublicSite(
+            slug,
+            bo.getPassword(),
+            firstNonBlank(accessKeyHeader, accessKeyParam),
+            ServletUtils.getClientIP(request)
+        ));
     }
 
     @GetMapping("/p/{slug}/page")
@@ -82,8 +98,35 @@ public class VaultPublicReadController {
         @PathVariable String slug,
         @RequestParam("path") String path,
         @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
-        @RequestParam(value = "unlock", required = false) String unlockParam) {
-        return R.ok(publishService.getPublicSitePage(slug, path, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull()));
+        @RequestParam(value = "unlock", required = false) String unlockParam,
+        @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
+        @RequestParam(value = "key", required = false) String accessKeyParam) {
+        return R.ok(publishService.getPublicSitePage(
+            slug,
+            path,
+            firstNonBlank(unlockHeader, unlockParam),
+            firstNonBlank(accessKeyHeader, accessKeyParam),
+            currentUserIdOrNull()
+        ));
+    }
+
+    @GetMapping("/p/{slug}/search")
+    public R<List<VaultPublicSearchHitVo>> searchSite(
+        @PathVariable String slug,
+        @RequestParam("q") String q,
+        @RequestParam(value = "limit", required = false, defaultValue = "20") Integer limit,
+        @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
+        @RequestParam(value = "unlock", required = false) String unlockParam,
+        @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
+        @RequestParam(value = "key", required = false) String accessKeyParam) {
+        return R.ok(publishService.searchPublicSite(
+            slug,
+            q,
+            limit,
+            firstNonBlank(unlockHeader, unlockParam),
+            firstNonBlank(accessKeyHeader, accessKeyParam),
+            currentUserIdOrNull()
+        ));
     }
 
     @GetMapping("/assets/{ownerType}/{ownerId}/{contentHash}")
@@ -92,7 +135,9 @@ public class VaultPublicReadController {
         @PathVariable String ownerId,
         @PathVariable String contentHash,
         @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
-        @RequestParam(value = "unlock", required = false) String unlockParam) {
+        @RequestParam(value = "unlock", required = false) String unlockParam,
+        @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
+        @RequestParam(value = "key", required = false) String accessKeyParam) {
         Long id;
         try {
             id = Long.parseLong(ownerId);
@@ -100,7 +145,13 @@ public class VaultPublicReadController {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerId 无效");
         }
         VaultPublishAsset asset = publishService.getPublicAsset(
-            ownerType, id, contentHash, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull());
+            ownerType,
+            id,
+            contentHash,
+            firstNonBlank(unlockHeader, unlockParam),
+            firstNonBlank(accessKeyHeader, accessKeyParam),
+            currentUserIdOrNull()
+        );
         MediaType mediaType;
         try {
             mediaType = MediaType.parseMediaType(asset.getMimeType());

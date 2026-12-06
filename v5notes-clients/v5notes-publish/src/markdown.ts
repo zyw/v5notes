@@ -12,6 +12,7 @@ export interface RenderMarkdownOptions {
   publishedPages?: PublicPageMeta[] | null
   siteSlug?: string
   unlockToken?: string
+  accessKey?: string
 }
 
 export interface RenderedMarkdown {
@@ -74,9 +75,12 @@ function findAssetUrl(target: string, options: RenderMarkdownOptions): string | 
     || assets.find(a => a.relPath === target)
     || assets.find(a => a.relPath.endsWith(`/${fileName}`) || a.relPath === fileName)
   if (!hit) return null
-  if (!options.unlockToken) return hit.url
+  const params: string[] = []
+  if (options.unlockToken) params.push(`unlock=${encodeURIComponent(options.unlockToken)}`)
+  if (options.accessKey) params.push(`key=${encodeURIComponent(options.accessKey)}`)
+  if (params.length === 0) return hit.url
   const sep = hit.url.includes('?') ? '&' : '?'
-  return `${hit.url}${sep}unlock=${encodeURIComponent(options.unlockToken)}`
+  return `${hit.url}${sep}${params.join('&')}`
 }
 
 function findPublishedPage(target: string, options: RenderMarkdownOptions): PublicPageMeta | null {
@@ -178,13 +182,15 @@ function renderInline(raw: string, options: RenderMarkdownOptions): string {
     return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}"${sizeAttr} loading="lazy" />`)
   })
 
+  const keySuffix = options.accessKey ? `?key=${encodeURIComponent(options.accessKey)}` : ''
+
   // 4. Wikilinks [[Target|Label]]
   text = text.replace(/\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|([^\]]*))?\]\]/g, (_m, target: string, alias?: string) => {
     const label = escapeHtml((alias || target).trim())
     const page = findPublishedPage(target.trim(), options)
     if (page && options.siteSlug) {
       return stash(
-        `<a class="internal-link" data-site-path="${escapeHtml(page.relPath)}" href="/p/${encodeURIComponent(options.siteSlug)}/${page.relPath.split('/').map(encodeURIComponent).join('/')}">${label}</a>`,
+        `<a class="internal-link" data-site-path="${escapeHtml(page.relPath)}" href="/p/${encodeURIComponent(options.siteSlug)}/${page.relPath.split('/').map(encodeURIComponent).join('/')}${keySuffix}">${label}</a>`,
       )
     }
     return stash(`<span class="unpublished-link" title="未发布文档">${label}</span>`)
@@ -203,7 +209,7 @@ function renderInline(raw: string, options: RenderMarkdownOptions): string {
     const page = findPublishedPage(href, options)
     if (page && options.siteSlug) {
       return stash(
-        `<a class="internal-link" data-site-path="${escapeHtml(page.relPath)}" href="/p/${encodeURIComponent(options.siteSlug)}/${page.relPath.split('/').map(encodeURIComponent).join('/')}">${safeLabel}</a>`,
+        `<a class="internal-link" data-site-path="${escapeHtml(page.relPath)}" href="/p/${encodeURIComponent(options.siteSlug)}/${page.relPath.split('/').map(encodeURIComponent).join('/')}${keySuffix}">${safeLabel}</a>`,
       )
     }
     const assetUrl = findAssetUrl(href, options)
