@@ -28,6 +28,7 @@ import {
 import { buildPageTree, getAncestorDirPaths, type PageTreeNode } from './tree'
 
 type PublishStyle = 'paper' | 'docs' | 'bento' | 'swiss'
+type BrandLayout = 'sidebar-card' | 'stacked' | 'callout' | 'minimal'
 
 interface StyleOption {
   id: PublishStyle
@@ -37,6 +38,13 @@ interface StyleOption {
   swatch: string
 }
 
+interface BrandLayoutOption {
+  id: BrandLayout
+  name: string
+  desc: string
+  icon: string
+}
+
 const STYLE_OPTIONS: StyleOption[] = [
   { id: 'paper', name: '纸墨书卷', short: '纸墨', desc: '暖纸衬线 · 沉浸阅读', swatch: '#2e664b' },
   { id: 'docs', name: '极简文档', short: '文档', desc: '纯净高对比 · 技术手册', swatch: '#2563eb' },
@@ -44,8 +52,36 @@ const STYLE_OPTIONS: StyleOption[] = [
   { id: 'swiss', name: '瑞士极客', short: '极客', desc: '网格等宽 · 克制利落', swatch: '#c2410c' },
 ]
 
+const BRAND_LAYOUT_OPTIONS: BrandLayoutOption[] = [
+  {
+    id: 'sidebar-card',
+    name: '侧栏身份卡',
+    desc: '通顶侧栏 · 标题简介合一',
+    icon: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="15" height="14" rx="2.5"/><path d="M7.5 2v14M7.5 5.5h9"/><rect x="3.2" y="4" width="2.6" height="3" rx="0.8" fill="currentColor" stroke="none"/></svg>',
+  },
+  {
+    id: 'stacked',
+    name: '顶栏双行',
+    desc: '紧凑省空间 · 短简介首选',
+    icon: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="15" height="14" rx="2.5"/><path d="M1.5 7.5h15M7 7.5V16"/><path d="M4 4.3h5M4 6h7" stroke-linecap="round"/></svg>',
+  },
+  {
+    id: 'callout',
+    name: '柔和导语块',
+    desc: '全宽顶栏 · 侧栏卡片导语',
+    icon: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="15" height="14" rx="2.5"/><path d="M1.5 6h15M7.5 6v10"/><rect x="3" y="7.8" width="3" height="3.2" rx="0.8" fill="currentColor" stroke="none"/></svg>',
+  },
+  {
+    id: 'minimal',
+    name: '极简气泡',
+    desc: '顶部极简 · 悬浮查看简介',
+    icon: '<svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2" width="15" height="14" rx="2.5"/><path d="M1.5 6h15M7 6v10"/><circle cx="10.2" cy="4" r="1" fill="currentColor" stroke="none"/><path d="M3.2 13.8h2.6" stroke-linecap="round"/></svg>',
+  },
+]
+
 const THEME_STORAGE_KEY = 'v5notes.publish.theme'
 const STYLE_STORAGE_KEY = 'v5notes.publish.style'
+const BRAND_LAYOUT_STORAGE_KEY = 'v5notes.publish.brandLayout'
 const app = document.getElementById('app')!
 let lastLoadedPathname = window.location.pathname
 let scrollSpyLockUntil = 0
@@ -72,6 +108,7 @@ interface SearchResultItem {
 interface AppState {
   theme: 'light' | 'dark'
   style: PublishStyle
+  brandLayout: BrandLayout
   styleMenuOpen: boolean
   mobileNavOpen: boolean
   searchQuery: string
@@ -98,6 +135,7 @@ interface AppState {
 const state: AppState = {
   theme: loadInitialTheme(),
   style: loadInitialStyle(),
+  brandLayout: loadInitialBrandLayout(),
   styleMenuOpen: false,
   mobileNavOpen: false,
   searchQuery: '',
@@ -136,6 +174,7 @@ const ICONS = {
   clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
   lock: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+  infoSm: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
   arrowUp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
 }
 
@@ -159,9 +198,20 @@ function loadInitialStyle(): PublishStyle {
   return 'paper'
 }
 
+function loadInitialBrandLayout(): BrandLayout {
+  try {
+    const saved = localStorage.getItem(BRAND_LAYOUT_STORAGE_KEY)
+    if (saved === 'sidebar-card' || saved === 'stacked' || saved === 'callout' || saved === 'minimal') return saved
+  } catch {
+    /* ignore */
+  }
+  return 'sidebar-card'
+}
+
 function applyAppearance(): void {
   document.documentElement.dataset.theme = state.theme
   document.documentElement.dataset.style = state.style
+  document.documentElement.dataset.brandLayout = state.brandLayout
 }
 
 function getCurrentStyleOption(): StyleOption {
@@ -208,11 +258,33 @@ function selectStyle(nextStyle: PublishStyle): void {
   }
   const menu = document.getElementById('pub-style-menu')
   menu?.classList.remove('open')
-  menu?.querySelectorAll<HTMLButtonElement>('.pub-style-option').forEach(el => {
-    el.classList.toggle('active', el.dataset.styleId === nextStyle)
+  document.getElementById('pub-style-btn')?.setAttribute('aria-expanded', 'false')
+  menu?.querySelectorAll<HTMLButtonElement>('.pub-style-option[data-style-id]').forEach(el => {
+    const active = el.dataset.styleId === nextStyle
+    el.classList.toggle('active', active)
+    el.setAttribute('aria-checked', String(active))
   })
   const outlineTitle = document.querySelector<HTMLElement>('.pub-outline-title')
   if (outlineTitle) outlineTitle.textContent = nextStyle === 'swiss' ? 'OUTLINE / 大纲' : '大纲'
+}
+
+function selectBrandLayout(nextLayout: BrandLayout): void {
+  state.brandLayout = nextLayout
+  state.styleMenuOpen = false
+  try {
+    localStorage.setItem(BRAND_LAYOUT_STORAGE_KEY, state.brandLayout)
+  } catch {
+    /* ignore */
+  }
+  applyAppearance()
+  const menu = document.getElementById('pub-style-menu')
+  menu?.classList.remove('open')
+  document.getElementById('pub-style-btn')?.setAttribute('aria-expanded', 'false')
+  menu?.querySelectorAll<HTMLButtonElement>('.pub-layout-option[data-layout-id]').forEach(el => {
+    const active = el.dataset.layoutId === nextLayout
+    el.classList.toggle('active', active)
+    el.setAttribute('aria-checked', String(active))
+  })
 }
 
 function computeReadingStats(markdown: string): { words: number; minutes: number } {
@@ -368,11 +440,16 @@ async function switchSitePage(relPath: string, pushHistory = true): Promise<void
   }
 }
 
-function renderHeader(title: string, opts: { showSiteMenu: boolean; showSearch: boolean }): string {
+function renderHeader(
+  title: string,
+  opts: { showSiteMenu: boolean; showSearch: boolean; description?: string | null; showBrandLayout?: boolean },
+): string {
   const curStyle = getCurrentStyleOption()
   const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
   const kbdHint = isMac ? '⌘K' : 'Ctrl K'
   const searchPlaceholder = opts.showSiteMenu ? '搜索全站…' : '搜索本文内容…'
+  const desc = (opts.description || '').trim()
+  const hasDesc = Boolean(desc)
 
   return `
     <div class="pub-progress" id="pub-progress" aria-hidden="true"></div>
@@ -382,9 +459,19 @@ function renderHeader(title: string, opts: { showSiteMenu: boolean; showSearch: 
           ? `<button type="button" class="pub-icon-btn pub-mobile-menu-btn" id="pub-menu-btn" aria-label="展开目录">${ICONS.menu}<span class="pub-btn-label">目录</span></button>`
           : ''
       }
-      <div class="pub-brand">
+      <div class="pub-brand ${hasDesc ? 'has-desc' : ''}">
         <span class="pub-brand-badge" aria-hidden="true">${ICONS.book}</span>
-        <span class="pub-brand-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+        <span class="pub-brand-text">
+          <span class="pub-brand-title-row">
+            <span class="pub-brand-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
+            ${
+              hasDesc
+                ? `<span class="pub-brand-info" tabindex="0" aria-label="查看站点简介">${ICONS.infoSm}<span class="pub-brand-popover" role="tooltip"><span class="pub-brand-popover-title">${escapeHtml(title)}</span><span class="pub-brand-popover-desc">${escapeHtml(desc)}</span></span></span>`
+                : ''
+            }
+          </span>
+          ${hasDesc ? `<span class="pub-brand-subtitle" title="${escapeHtml(desc)}">${escapeHtml(desc)}</span>` : ''}
+        </span>
       </div>
       <div class="pub-header-spacer"></div>
       ${
@@ -409,12 +496,13 @@ function renderHeader(title: string, opts: { showSiteMenu: boolean; showSearch: 
           : ''
       }
       <div class="pub-style-switcher" id="pub-style-switcher">
-        <button type="button" class="pub-icon-btn" id="pub-style-btn" aria-haspopup="menu" aria-expanded="${state.styleMenuOpen}" title="切换主题风格">
+        <button type="button" class="pub-icon-btn" id="pub-style-btn" aria-haspopup="menu" aria-expanded="${state.styleMenuOpen}" title="切换主题风格与布局">
           <span class="pub-style-swatch" style="background:${curStyle.swatch}"></span>
           <span class="pub-btn-label">${escapeHtml(curStyle.short)}</span>
           ${ICONS.chevron}
         </button>
         <div class="pub-style-menu ${state.styleMenuOpen ? 'open' : ''}" id="pub-style-menu" role="menu">
+          ${opts.showBrandLayout ? '<div class="pub-menu-section-title">主题风格</div>' : ''}
           ${STYLE_OPTIONS.map(
             opt => `
               <button type="button" class="pub-style-option ${opt.id === state.style ? 'active' : ''}" data-style-id="${opt.id}" role="menuitemradio" aria-checked="${opt.id === state.style}">
@@ -427,6 +515,26 @@ function renderHeader(title: string, opts: { showSiteMenu: boolean; showSearch: 
               </button>
             `,
           ).join('')}
+          ${
+            opts.showBrandLayout
+              ? `
+                <div class="pub-menu-divider" role="separator"></div>
+                <div class="pub-menu-section-title">标题与简介布局</div>
+                ${BRAND_LAYOUT_OPTIONS.map(
+                  opt => `
+                    <button type="button" class="pub-style-option pub-layout-option ${opt.id === state.brandLayout ? 'active' : ''}" data-layout-id="${opt.id}" role="menuitemradio" aria-checked="${opt.id === state.brandLayout}">
+                      <span class="pub-layout-option-icon" aria-hidden="true">${opt.icon}</span>
+                      <span class="pub-style-option-meta">
+                        <span class="pub-style-option-name">${escapeHtml(opt.name)}</span>
+                        <span class="pub-style-option-desc">${escapeHtml(opt.desc)}</span>
+                      </span>
+                      <span class="pub-style-check" aria-hidden="true">✓</span>
+                    </button>
+                  `,
+                ).join('')}
+              `
+              : ''
+          }
         </div>
       </div>
       <button type="button" class="pub-icon-btn" id="pub-theme-btn" title="切换浅色/深色模式">
@@ -1151,6 +1259,7 @@ function render(): void {
   cancelActiveJump()
   lastActiveOutlineId = ''
   applyAppearance()
+  app.classList.remove('pub-is-site')
 
   if (state.loading && !state.share && !state.site) {
     app.innerHTML = `${renderHeader('V5Notes Publish', { showSiteMenu: false, showSearch: false })}<main class="pub-center-state"><div class="pub-card"><div class="pub-state-icon" aria-hidden="true">${ICONS.book}</div><h1>正在加载…</h1><p>正在拉取已发布快照。</p></div></main>`
@@ -1207,8 +1316,10 @@ function render(): void {
       return
     }
 
+    app.classList.add('pub-is-site')
     const pages = state.site.pages || []
     const page = state.activePage
+    const siteDesc = (state.site.description || '').trim()
     const unlockToken = getStoredUnlockToken('site', state.siteSlug)
     const content = page?.content || ''
     const rendered = page
@@ -1224,12 +1335,21 @@ function render(): void {
 
     const publishedText = page?.publishedAt ? `发布于 ${new Date(page.publishedAt).toLocaleString()}` : null
     app.innerHTML = `
-      ${renderHeader(state.site.title, { showSiteMenu: true, showSearch: true })}
+      ${renderHeader(state.site.title, { showSiteMenu: true, showSearch: true, description: siteDesc, showBrandLayout: true })}
       <div class="pub-sidebar-backdrop ${state.mobileNavOpen ? 'open' : ''}" id="pub-sidebar-backdrop"></div>
       <div class="pub-layout-site">
         <aside class="pub-sidebar ${state.mobileNavOpen ? 'open' : ''}" id="pub-sidebar" aria-label="已发布目录">
-          ${state.site.description ? `<p class="pub-sidebar-desc">${escapeHtml(state.site.description)}</p>` : ''}
-          <nav id="pub-site-nav">${buildTreeHtml(pages, state.site.slug, page?.relPath || null)}</nav>
+          <div class="pub-sidebar-identity">
+            <div class="pub-sidebar-brand-row">
+              <span class="pub-brand-badge" aria-hidden="true">${ICONS.book}</span>
+              <span class="pub-sidebar-brand-title" title="${escapeHtml(state.site.title)}">${escapeHtml(state.site.title)}</span>
+            </div>
+            ${siteDesc ? `<p class="pub-sidebar-identity-desc">${escapeHtml(siteDesc)}</p>` : ''}
+            <div class="pub-sidebar-meta">共 ${pages.length} 篇文档</div>
+          </div>
+          ${siteDesc ? `<div class="pub-sidebar-callout">${escapeHtml(siteDesc)}</div>` : ''}
+          <nav id="pub-site-nav" class="pub-sidebar-nav">${buildTreeHtml(pages, state.site.slug, page?.relPath || null)}</nav>
+          ${siteDesc ? `<footer class="pub-sidebar-footer"><div class="pub-sidebar-footer-label">关于本站</div><p class="pub-sidebar-footer-desc">${escapeHtml(siteDesc)}</p></footer>` : ''}
         </aside>
         <main class="pub-article-wrap">
           <article class="pub-article-inner">
@@ -1268,10 +1388,16 @@ function bindCommonEvents(): void {
     styleMenu?.classList.toggle('open', state.styleMenuOpen)
     styleBtn.setAttribute('aria-expanded', String(state.styleMenuOpen))
   })
-  styleMenu?.querySelectorAll<HTMLButtonElement>('.pub-style-option').forEach(btn => {
+  styleMenu?.querySelectorAll<HTMLButtonElement>('.pub-style-option[data-style-id]').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.styleId as PublishStyle | undefined
       if (id) selectStyle(id)
+    })
+  })
+  styleMenu?.querySelectorAll<HTMLButtonElement>('.pub-layout-option[data-layout-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.layoutId as BrandLayout | undefined
+      if (id) selectBrandLayout(id)
     })
   })
 
