@@ -58,6 +58,7 @@ export {
   groupSharesByVault,
   filterSharesForVault,
   countActiveSharesByRootPath,
+  type ShareVaultEntry,
   type ShareFilterStatus,
   type ShareStatusCounts,
   type ShareVaultGroup,

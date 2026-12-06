@@ -1,8 +1,12 @@
 import { resolveCloudVaultColor, resolveVaultColor } from '../appearance/vaultColors'
 import type { VaultSpaceSummary } from '../sync'
-import type { VaultRegistryEntry } from '../vault/types'
 import type { VaultShareItem } from './api'
 import { computeLocalVaultKey, isShareExpired } from './usePublish'
+
+export interface ShareVaultEntry {
+  rootPath: string
+  name: string
+}
 
 export type ShareFilterStatus = 'all' | 'active' | 'protected' | 'expired'
 
@@ -25,7 +29,7 @@ export interface ShareVaultGroup {
 }
 
 export interface GroupSharesOptions {
-  registryEntries: readonly VaultRegistryEntry[]
+  registryEntries: readonly ShareVaultEntry[]
   cloudVaults?: readonly VaultSpaceSummary[]
   localCloudMap?: ReadonlyMap<string, string>
   missingPaths?: ReadonlySet<string>
@@ -79,8 +83,8 @@ export function groupSharesByVault(
   shares: readonly VaultShareItem[],
   options: GroupSharesOptions,
 ): ShareVaultGroup[] {
-  const entryByRoot = new Map<string, VaultRegistryEntry>()
-  const entryByKey = new Map<string, VaultRegistryEntry>()
+  const entryByRoot = new Map<string, ShareVaultEntry>()
+  const entryByKey = new Map<string, ShareVaultEntry>()
   for (const entry of options.registryEntries) {
     entryByRoot.set(entry.rootPath, entry)
     const key = computeLocalVaultKey(entry.rootPath)
@@ -187,7 +191,7 @@ export function filterSharesForVault(
 
 export function countActiveSharesByRootPath(
   shares: readonly VaultShareItem[],
-  registryEntries: readonly VaultRegistryEntry[],
+  registryEntries: readonly ShareVaultEntry[],
   localCloudMap?: ReadonlyMap<string, string>,
 ): Map<string, number> {
   const rootByKey = new Map<string, string>()

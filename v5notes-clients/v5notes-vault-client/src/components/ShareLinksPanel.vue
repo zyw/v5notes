@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import type { AccountState } from '../account'
 import { openExternalUrl } from '../account/openExternal'
 import type { VaultSpaceSummary } from '../sync'
-import type { VaultRegistryEntry } from '../vault/types'
 import { vaultFs } from '../vault/vaultFs'
 import {
   computeLocalVaultKey,
@@ -15,6 +14,7 @@ import {
   type PublishHandle,
   type ShareExpiresIn,
   type ShareFilterStatus,
+  type ShareVaultEntry,
   type ShareVaultGroup,
   type VaultShareItem,
 } from '../publish'
@@ -24,7 +24,7 @@ const props = defineProps<{
   mode: 'global' | 'vault'
   account: AccountState
   publish: PublishHandle
-  registryEntries: readonly VaultRegistryEntry[]
+  registryEntries: readonly ShareVaultEntry[]
   cloudVaults?: readonly VaultSpaceSummary[]
   localCloudMap?: ReadonlyMap<string, string>
   missingPaths?: ReadonlySet<string>

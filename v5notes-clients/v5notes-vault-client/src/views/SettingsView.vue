@@ -87,6 +87,7 @@ import {
   type OfficialPublishDraft,
   type OfficialPublishVisibility,
   type PublishHandle,
+  type ShareVaultEntry,
   type VaultPublishReleaseItem,
   type VaultPublishStats,
 } from '../publish'
@@ -200,12 +201,11 @@ const showGlobalShares = computed(() =>
 const showVaultShares = computed(() =>
   Boolean(props.publish && props.vault) && props.account.loggedIn.value && (shareEnabled.value || currentVaultSharesCount.value > 0),
 )
-const shareRegistryEntries = computed<readonly VaultRegistryEntry[]>(() => {
+const shareRegistryEntries = computed<readonly ShareVaultEntry[]>(() => {
   if (props.registryEntries?.length) return props.registryEntries
   return registryRows.value.map(r => ({
     rootPath: r.rootPath,
     name: r.name,
-    openedAt: r.registeredAt || '',
   }))
 })
 const activePublishSite = computed(() => props.publish?.site.value || null)

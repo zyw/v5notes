@@ -72,8 +72,8 @@ describe('shareGroups', () => {
 
     const groups = groupSharesByVault(shares, {
       registryEntries: [
-        { rootPath: workRoot, name: '工作库', openedAt: '2026-12-06T00:00:00Z' },
-        { rootPath: readRoot, name: '读书笔记', openedAt: '2026-12-06T00:00:00Z' },
+        { rootPath: workRoot, name: '工作库' },
+        { rootPath: readRoot, name: '读书笔记' },
       ],
       localCloudMap: new Map([['9001', workRoot]]),
       activeRootPath: workRoot,
@@ -119,7 +119,7 @@ describe('shareGroups', () => {
 
     const counts = countActiveSharesByRootPath(
       shares,
-      [{ rootPath: rootA, name: 'A', openedAt: '2026-12-06T00:00:00Z' }],
+      [{ rootPath: rootA, name: 'A' }],
       new Map([['777', rootA]]),
     )
     expect(counts.get(rootA)).toBe(2)
