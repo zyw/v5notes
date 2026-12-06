@@ -37,8 +37,16 @@ export function stripFrontmatter(markdown: string): string {
   return normalized
 }
 
+function safeDecodePath(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
 function resolveRelativePath(baseRelPath: string | undefined, target: string): string {
-  const cleanTarget = target.split('#')[0].split('?')[0].trim().replace(/\\/g, '/')
+  const cleanTarget = safeDecodePath(target.split('#')[0].split('?')[0].trim()).replace(/\\/g, '/')
   if (!cleanTarget) return ''
   if (cleanTarget.startsWith('/')) return cleanTarget.replace(/^\/+/, '')
   const dirParts = (baseRelPath || '').replace(/\\/g, '/').split('/').slice(0, -1)
@@ -57,10 +65,12 @@ function resolveRelativePath(baseRelPath: string | undefined, target: string): s
 function findAssetUrl(target: string, options: RenderMarkdownOptions): string | null {
   const assets = options.assets || []
   if (assets.length === 0) return null
-  const resolved = resolveRelativePath(options.currentRelPath, target)
-  const fileName = resolved.split('/').pop() || target
+  const decodedTarget = safeDecodePath(target.split('#')[0].split('?')[0].trim()).replace(/\\/g, '/')
+  const resolved = resolveRelativePath(options.currentRelPath, decodedTarget)
+  const fileName = resolved.split('/').pop() || decodedTarget
   const hit =
     assets.find(a => a.relPath === resolved)
+    || assets.find(a => a.relPath === decodedTarget)
     || assets.find(a => a.relPath === target)
     || assets.find(a => a.relPath.endsWith(`/${fileName}`) || a.relPath === fileName)
   if (!hit) return null
@@ -94,6 +104,43 @@ function isSafeHttpUrl(url: string): boolean {
   return lower.startsWith('http://') || lower.startsWith('https://') || lower.startsWith('#')
 }
 
+interface ParsedImageTarget {
+  href: string
+  width?: string
+  height?: string
+}
+
+function parseImageTarget(rawHref: string): ParsedImageTarget {
+  const trimmed = rawHref.trim()
+  let href = ''
+  let rest = ''
+  if (trimmed.startsWith('<') && trimmed.includes('>')) {
+    const closeIdx = trimmed.indexOf('>')
+    href = trimmed.slice(1, closeIdx).trim()
+    rest = trimmed.slice(closeIdx + 1).trim()
+  } else {
+    const suffixIdx = trimmed.search(/\s+(?:["']|=(?:\d+%?x\d*%?|\d*%?x\d+%?)(?:\s|$))/i)
+    if (suffixIdx > 0) {
+      href = trimmed.slice(0, suffixIdx).trim()
+      rest = trimmed.slice(suffixIdx).trim()
+    } else {
+      href = trimmed
+    }
+  }
+  const sizeMatch = /(?:^|\s)=(\d+%?)?x(\d+%?)?(?:\s|$)/i.exec(rest)
+  const width = sizeMatch?.[1] || undefined
+  const height = sizeMatch?.[2] || undefined
+  return { href, width, height }
+}
+
+function buildImageSizeStyle(width?: string, height?: string): string {
+  const decls: string[] = []
+  if (width) decls.push(`width:${width.endsWith('%') ? width : `${width}px`}`)
+  if (height) decls.push(`height:${height.endsWith('%') ? height : `${height}px`}`)
+  else if (width) decls.push('height:auto')
+  return decls.length ? ` style="${decls.join(';')}"` : ''
+}
+
 function renderInline(raw: string, options: RenderMarkdownOptions): string {
   const placeholders: string[] = []
   const stash = (html: string): string => {
@@ -118,16 +165,17 @@ function renderInline(raw: string, options: RenderMarkdownOptions): string {
 
   // 3. Markdown images ![alt](url)
   text = text.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (_m, alt: string, rawHref: string) => {
-    const href = rawHref.trim().split(/\s+["']/)[0].replace(/^<|>$/g, '')
+    const { href, width, height } = parseImageTarget(rawHref)
+    const sizeAttr = buildImageSizeStyle(width, height)
     const label = escapeHtml(alt.trim())
     if (isSafeHttpUrl(href)) {
-      return stash(`<img src="${escapeHtml(href)}" alt="${label}" loading="lazy" />`)
+      return stash(`<img src="${escapeHtml(href)}" alt="${label}"${sizeAttr} loading="lazy" referrerpolicy="no-referrer" />`)
     }
     const assetUrl = findAssetUrl(href, options)
     if (!assetUrl) {
       return stash(`<span class="missing-asset">[图片未包含: ${label || escapeHtml(href)}]</span>`)
     }
-    return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}" loading="lazy" />`)
+    return stash(`<img src="${escapeHtml(assetUrl)}" alt="${label}"${sizeAttr} loading="lazy" />`)
   })
 
   // 4. Wikilinks [[Target|Label]]

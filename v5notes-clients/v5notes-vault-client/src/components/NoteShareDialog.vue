@@ -583,7 +583,7 @@ onUnmounted(() => {
               :disabled="busy"
               @click="applySettingsPatch"
             >
-              {{ busy ? '保存中…' : '应用权限设置' }}
+              {{ busy ? '保存中…' : '保存设置' }}
             </button>
             <button type="button" class="share-btn share-btn--ghost" :disabled="busy" @click="emit('close')">
               完成

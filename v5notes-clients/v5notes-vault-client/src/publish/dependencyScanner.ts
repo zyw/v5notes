@@ -21,24 +21,38 @@ function isExternalUrl(target: string): boolean {
   )
 }
 
-function stripOptionalTitle(raw: string): string {
+function stripOptionalTitleAndSize(raw: string): string {
   const trimmed = raw.trim()
   if (trimmed.startsWith('<') && trimmed.includes('>')) {
     return trimmed.slice(1, trimmed.indexOf('>')).trim()
   }
-  const spaceIdx = trimmed.search(/\s+["']/)
-  return spaceIdx > 0 ? trimmed.slice(0, spaceIdx).trim() : trimmed
+  // Strip optional Markdown title ("..." / '...') and/or image size suffix (=WxH, =Wx, =xH)
+  const suffixIdx = trimmed.search(/\s+(?:["']|=(?:\d+%?x\d*%?|\d*%?x\d+%?)(?:\s|$))/i)
+  return suffixIdx > 0 ? trimmed.slice(0, suffixIdx).trim() : trimmed
+}
+
+function safeDecodePath(raw: string): string {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
 }
 
 export function resolveVaultRelativePath(sourceNotePath: string, rawTarget: string): string | null {
-  const cleaned = stripOptionalTitle(rawTarget).split('#')[0].split('?')[0].trim()
+  const cleaned = stripOptionalTitleAndSize(rawTarget).split('#')[0].split('?')[0].trim()
   if (!cleaned || isExternalUrl(cleaned)) return null
 
   const normalizedSource = sourceNotePath.replace(/\\/g, '/').replace(/^\/+/, '')
   const sourceDirParts = normalizedSource.split('/').slice(0, -1)
-  const target = cleaned.replace(/\\/g, '/')
+  const target = safeDecodePath(cleaned).replace(/\\/g, '/')
+  const isVaultRootAttachment =
+    target === 'attachments'
+    || target.startsWith('attachments/')
+    || target === '附件'
+    || target.startsWith('附件/')
 
-  const baseParts = target.startsWith('/') ? [] : [...sourceDirParts]
+  const baseParts = (target.startsWith('/') || isVaultRootAttachment) ? [] : [...sourceDirParts]
   for (const seg of target.split('/')) {
     if (!seg || seg === '.') continue
     if (seg === '..') {

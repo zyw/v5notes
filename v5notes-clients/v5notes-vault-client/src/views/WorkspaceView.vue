@@ -2695,7 +2695,8 @@ defineExpose({
               @click="shareDialogOpen = true"
             >
               <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M10 12.5V3.5M6.8 6.5 10 3.3l3.2 3.2M3.8 12.8v2.7a1 1 0 0 0 1 1h10.4a1 1 0 0 0 1-1v-2.7" />
+                <path d="M16.8 3.2 3.2 8.7l6.1 2 2 6.1 5.5-13.6Z" />
+                <path d="M16.8 3.2 9.3 10.7" />
               </svg>
               <span v-if="currentNotePublished" class="sync-btn-dot share-live" aria-hidden="true" />
             </button>

@@ -53,4 +53,36 @@ describe('renderMarkdown', () => {
     expect(res.html).toContain('<a class="internal-link"')
     expect(res.html).toContain('<span class="unpublished-link" title="未发布文档">Secret Draft</span>')
   })
+
+  it('resolves local and external images with size suffixes and URL-encoded filenames', () => {
+    const md = [
+      '![逻辑节点->列表](attachments/d3fdb793-172a-436e-bb86-5c8b19b7e452.webp =1020x)',
+      '![中文图](attachments/%E7%85%A7%E7%89%87%201.png =800x600)',
+      '![外链图](https://example.com/demo.png =640x)',
+    ].join('\n\n')
+    const res = renderMarkdown(md, {
+      currentRelPath: 'notes/sub/jpom.md',
+      assets: [
+        {
+          relPath: 'attachments/d3fdb793-172a-436e-bb86-5c8b19b7e452.webp',
+          contentHash: 'sha256:aa',
+          mimeType: 'image/webp',
+          sizeBytes: 2048,
+          url: '/public/v1/assets/share/1/sha256:aa',
+        },
+        {
+          relPath: 'attachments/照片 1.png',
+          contentHash: 'sha256:bb',
+          mimeType: 'image/png',
+          sizeBytes: 1024,
+          url: '/public/v1/assets/share/1/sha256:bb',
+        },
+      ],
+    })
+
+    expect(res.html).not.toContain('图片未包含')
+    expect(res.html).toContain('src="/public/v1/assets/share/1/sha256:aa" alt="逻辑节点-&gt;列表" style="width:1020px;height:auto"')
+    expect(res.html).toContain('src="/public/v1/assets/share/1/sha256:bb" alt="中文图" style="width:800px;height:600px"')
+    expect(res.html).toContain('src="https://example.com/demo.png" alt="外链图" style="width:640px;height:auto"')
+  })
 })

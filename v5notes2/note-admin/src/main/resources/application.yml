@@ -204,9 +204,11 @@ xss:
   # 排除链接
   excludeUrls:
     - /system/notice
-    # Vault 文件同步会校验原文 SHA-256，不能被 XSS 过滤器改写 Markdown/代码块中的尖括号与标签
+    # Vault 文件同步与分享/发布接口需保留 Markdown 原文并校验 SHA-256，不能被 XSS 过滤器改写尖括号与标签（阅读端输出时已统一做 HTML 转义）
     - /vault/v1/vaults/*/files
     - /vault/v1/vaults/*/files/batch
+    - /vault/v1/shares
+    - /vault/v1/sites/*/publish
 
 --- # 分布式锁 lock4j 全局配置
 lock4j:
