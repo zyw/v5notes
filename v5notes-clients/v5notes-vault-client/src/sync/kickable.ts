@@ -40,10 +40,6 @@ export function kickBlockedReason(input: {
   if (!input.bound) return 'unbound'
   if (!input.inLocalVault) return 'other-vault'
   if (input.localReplicaId && input.replicaId === input.localReplicaId) return 'local'
-  const now = input.now ?? Date.now()
-  const windowMs = input.idleWindowMs ?? REPLICA_IDLE_WINDOW_MS
-  const seen = input.lastSeenAt ? Date.parse(input.lastSeenAt) : Number.NaN
-  if (Number.isNaN(seen) || seen > now - windowMs) return 'idle'
   return null
 }
 

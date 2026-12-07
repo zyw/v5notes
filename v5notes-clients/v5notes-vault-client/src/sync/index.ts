@@ -30,6 +30,7 @@ export {
   buildVaultDeviceLabel,
   describeDeviceLabel,
   detectPlatform,
+  formatReplicaDisplayName,
   LABEL_SEPARATOR,
   type DeviceLabelParts,
   type DevicePlatform,

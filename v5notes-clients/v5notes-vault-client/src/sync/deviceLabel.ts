@@ -107,3 +107,33 @@ export function describeDeviceLabel(clientInfo: string | null | undefined): Devi
     recognised: Boolean(device || (platform && KNOWN_PLATFORMS.has(platform))),
   }
 }
+
+/**
+ * Formats a replica's display title using its platform/device identity rather
+ * than repeating the current vault name.
+ */
+export function formatReplicaDisplayName(
+  replica: { clientInfo?: string | null; deviceId?: string | null; replicaId?: string | null } | null | undefined,
+): string {
+  if (!replica) return '未知设备'
+  const parts = describeDeviceLabel(replica.clientInfo)
+  const shortId = parts.deviceShort
+    || (replica.deviceId?.trim() ? deviceShort(replica.deviceId) : null)
+
+  if (parts.platform && shortId) {
+    return `${parts.platform}${LABEL_SEPARATOR}${shortId}`
+  }
+  if (parts.platform) {
+    return parts.platform
+  }
+  if (shortId) {
+    return `设备${LABEL_SEPARATOR}${shortId}`
+  }
+  if (!parts.legacy && parts.name) {
+    return parts.name
+  }
+  if (replica.replicaId?.trim()) {
+    return `副本${LABEL_SEPARATOR}${deviceShort(replica.replicaId)}`
+  }
+  return '未知设备'
+}

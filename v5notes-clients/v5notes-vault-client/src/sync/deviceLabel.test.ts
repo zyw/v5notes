@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildDeviceLabel, buildVaultDeviceLabel, describeDeviceLabel, detectPlatform } from './deviceLabel'
+import {
+  buildDeviceLabel,
+  buildVaultDeviceLabel,
+  describeDeviceLabel,
+  detectPlatform,
+  formatReplicaDisplayName,
+} from './deviceLabel'
 
 const UA = {
   mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
@@ -106,5 +112,55 @@ describe('rendering a stored label', () => {
       deviceShort: null,
       recognised: false,
     })
+  })
+})
+
+describe('formatting replica title for display', () => {
+  it('shows platform and device short id instead of repeating the vault name', () => {
+    expect(formatReplicaDisplayName({
+      clientInfo: 'New测试4 · macOS · 3fa2c1',
+      deviceId: DEVICE,
+      replicaId: 'rep-111111',
+    })).toBe('macOS · 3fa2c1')
+  })
+
+  it('falls back to replica.deviceId when clientInfo omits device short id', () => {
+    expect(formatReplicaDisplayName({
+      clientInfo: 'V5Notes Vault · Windows',
+      deviceId: DEVICE,
+      replicaId: 'rep-111111',
+    })).toBe('Windows · 3fa2c1')
+  })
+
+  it('shows platform only when no deviceId is available', () => {
+    expect(formatReplicaDisplayName({
+      clientInfo: 'V5Notes Vault · Linux',
+      deviceId: null,
+      replicaId: 'rep-111111',
+    })).toBe('Linux')
+  })
+
+  it('falls back to device short id on legacy clientInfo', () => {
+    expect(formatReplicaDisplayName({
+      clientInfo: 'v5notes-vault-client/phase5',
+      deviceId: DEVICE,
+      replicaId: 'rep-111111',
+    })).toBe('设备 · 3fa2c1')
+  })
+
+  it('keeps custom free-form label when no platform or device id exists', () => {
+    expect(formatReplicaDisplayName({
+      clientInfo: '我的 MacBook',
+      deviceId: null,
+      replicaId: 'rep-111111',
+    })).toBe('我的 MacBook')
+  })
+
+  it('falls back to replica id when clientInfo is legacy and deviceId is missing', () => {
+    expect(formatReplicaDisplayName({
+      clientInfo: 'v5notes-vault-client/phase5',
+      deviceId: null,
+      replicaId: 'ab12cd34-xxxx',
+    })).toBe('副本 · ab12cd')
   })
 })

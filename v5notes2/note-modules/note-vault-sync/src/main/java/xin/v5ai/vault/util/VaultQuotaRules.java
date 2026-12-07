@@ -27,7 +27,7 @@ public final class VaultQuotaRules {
     }
 
     public static boolean wouldExceedReplicas(int replicaUsed, boolean alreadyBound, int replicaLimit) {
-        if (alreadyBound) {
+        if (alreadyBound || replicaLimit <= 0) {
             return false;
         }
         return replicaUsed >= replicaLimit;

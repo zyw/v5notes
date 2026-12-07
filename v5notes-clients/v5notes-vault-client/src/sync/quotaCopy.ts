@@ -25,7 +25,9 @@ export function formatVaultQuotaLine(quota: {
   maxFileBytes?: NumericByteSize
 }): string {
   const capacity = `${formatBytes(toNumericBytes(quota.usedBytes))} / ${formatBytes(toNumericBytes(quota.quotaBytes))}`
-  const replicas = `副本 ${quota.replicaUsed}/${quota.replicaLimit}`
+  const replicas = quota.replicaLimit > 0
+    ? `副本 ${quota.replicaUsed}/${quota.replicaLimit}`
+    : `已同步副本 ${quota.replicaUsed}`
   const maxFile = formatBytes(toNumericBytes(quota.maxFileBytes) || VaultQuotaRules.DEFAULT_MAX_FILE_BYTES)
   const over = quota.overQuota ? ' · 已超额（push 拒绝，pull 只读，本地可继续编辑）' : ''
   return `${capacity} · ${replicas} · 单文件上限 ${maxFile}${over}`

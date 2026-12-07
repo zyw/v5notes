@@ -17,6 +17,7 @@ class VaultQuotaRulesTest {
     void replicaLimitAllowsRebind() {
         assertFalse(VaultQuotaRules.wouldExceedReplicas(3, true, 3));
         assertTrue(VaultQuotaRules.wouldExceedReplicas(3, false, 3));
+        assertFalse(VaultQuotaRules.wouldExceedReplicas(10, false, 0));
     }
 
     @Test

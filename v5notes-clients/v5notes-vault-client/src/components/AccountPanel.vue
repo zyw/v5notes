@@ -14,12 +14,12 @@ import {
   bootstrapModeLabel,
   createSyncEngine,
   describeDeviceLabel,
+  formatReplicaDisplayName,
   listCloudVaults,
   replicaLimitMessage,
   kickBlockedLabel,
   kickBlockedReason,
   formatHashReport,
-  localDeviceNames,
   type SyncCoordinatorHandles,
   type SyncEngine,
   type SyncEngineStatus,
@@ -358,36 +358,25 @@ async function refreshReplicas() {
   }
 }
 
-/** Labels this machine has sent for the open library; the row carries the last one. */
-const myLabels = computed(() => localDeviceNames(
-  props.account.server.value,
-  cloudVaultId.value,
-  typeof navigator === 'undefined' ? null : navigator.userAgent,
-))
-
-/**
- * The replica id in vault.json only identifies this directory. When the same
- * machine bound the same library from another directory it shows up as a
- * second row carrying this machine's device id and a label it already sent.
- */
+/** Only the currently opened vault directory counts as the local replica. */
 function isLocalRow(replica: VaultReplicaInfo): boolean {
-  if (replica.replicaId === localReplicaId.value) return true
-  const label = replica.clientInfo?.trim()
-  return Boolean(label) && myLabels.value.includes(label as string)
+  return Boolean(localReplicaId.value) && replica.replicaId === localReplicaId.value
 }
 
-/** One name for a replica everywhere it is shown: the row and its confirmation. */
+/** Display device/platform identity instead of repeating the vault name. */
 function replicaTitle(replica: VaultReplicaInfo | null): string {
-  const parts = describeDeviceLabel(replica?.clientInfo)
-  // A legacy label is a build tag, not a name; the row's context carries identity.
-  return parts.legacy || !parts.name ? '未命名的副本' : parts.name
+  return formatReplicaDisplayName(replica)
 }
 
-/** The button only stays clickable where removing the row actually frees a slot. */
+function replicaPlatform(replica: VaultReplicaInfo): string {
+  return describeDeviceLabel(replica.clientInfo).platform?.toLowerCase() ?? ''
+}
+
+/** Non-local replicas in this bound vault can be disconnected at any time. */
 function blockReason(replica: VaultReplicaInfo) {
   return kickBlockedReason({
     replicaId: replica.replicaId,
-    localReplicaId: isLocalRow(replica) ? replica.replicaId : localReplicaId.value,
+    localReplicaId: localReplicaId.value,
     bound: bound.value,
     // listReplicas() only resolves for this vault's cloud library; other vaults'
     // rows come from a listing that cannot be kicked from here.
@@ -703,7 +692,7 @@ onBeforeUnmount(() => {
             <div class="quota-chips">
               <template v-if="vaultSync?.available">
                 <span class="quota-chip" :class="{ warn: vaultReplicaOver }">
-                  副本 {{ vaultSync.replicaUsed }} / {{ vaultSync.replicaLimit }}
+                  {{ vaultSync.replicaLimit > 0 ? `副本 ${vaultSync.replicaUsed} / ${vaultSync.replicaLimit}` : `已同步副本 ${vaultSync.replicaUsed}` }}
                 </span>
                 <span v-if="vaultSync.maxFileBytes" class="quota-chip">
                   单文件 ≤ {{ account.formatBytes(vaultSync.maxFileBytes) }}
@@ -826,9 +815,9 @@ onBeforeUnmount(() => {
             :class="{ 'is-local': isLocalRow(device) }"
           >
             <span class="device-glyph" aria-hidden="true">
-              <svg v-if="describeDeviceLabel(device.clientInfo).platform === 'windows'" viewBox="0 0 16 16"><path d="M2.6 3.8 7.4 3v4.2H2.6zM8.6 2.8 13.4 2v5.2H8.6zM2.6 8.6h4.8V13l-4.8-.8zM8.6 8.6h4.8V14l-4.8-.8z"/></svg>
-              <svg v-else-if="describeDeviceLabel(device.clientInfo).platform === 'linux'" viewBox="0 0 16 16"><path d="M8 2.2c1.5 0 2.3 1.3 2.3 2.9 0 1 .6 1.6 1.2 2.5.7 1 1 2 .7 3.2-.4 1.5-2 2.4-4.2 2.4s-3.8-.9-4.2-2.4c-.3-1.2 0-2.2.7-3.2.6-.9 1.2-1.5 1.2-2.5C5.7 3.5 6.5 2.2 8 2.2z"/><path d="M6.8 6.2h.01M9.2 6.2h.01"/></svg>
-              <svg v-else-if="describeDeviceLabel(device.clientInfo).platform === 'android' || describeDeviceLabel(device.clientInfo).platform === 'ios'" viewBox="0 0 16 16"><rect x="4.4" y="2.6" width="7.2" height="10.8" rx="1.6"/><path d="M7 11.4h2"/></svg>
+              <svg v-if="replicaPlatform(device) === 'windows'" viewBox="0 0 16 16"><path d="M2.6 3.8 7.4 3v4.2H2.6zM8.6 2.8 13.4 2v5.2H8.6zM2.6 8.6h4.8V13l-4.8-.8zM8.6 8.6h4.8V14l-4.8-.8z"/></svg>
+              <svg v-else-if="replicaPlatform(device) === 'linux'" viewBox="0 0 16 16"><path d="M8 2.2c1.5 0 2.3 1.3 2.3 2.9 0 1 .6 1.6 1.2 2.5.7 1 1 2 .7 3.2-.4 1.5-2 2.4-4.2 2.4s-3.8-.9-4.2-2.4c-.3-1.2 0-2.2.7-3.2.6-.9 1.2-1.5 1.2-2.5C5.7 3.5 6.5 2.2 8 2.2z"/><path d="M6.8 6.2h.01M9.2 6.2h.01"/></svg>
+              <svg v-else-if="replicaPlatform(device) === 'android' || replicaPlatform(device) === 'ios'" viewBox="0 0 16 16"><rect x="4.4" y="2.6" width="7.2" height="10.8" rx="1.6"/><path d="M7 11.4h2"/></svg>
               <svg v-else viewBox="0 0 16 16"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1.2"/><path d="M5.4 13h5.2M8 10.4V13"/></svg>
             </span>
             <div class="device-copy">

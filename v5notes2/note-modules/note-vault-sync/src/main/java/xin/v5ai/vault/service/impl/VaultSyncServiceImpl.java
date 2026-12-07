@@ -127,14 +127,6 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         VaultReplica existing = replicaMapper.selectOne(new LambdaQueryWrapper<VaultReplica>()
             .eq(VaultReplica::getVaultId, vaultId)
             .eq(VaultReplica::getReplicaId, replicaId));
-        int replicaUsed = Math.toIntExact(replicaMapper.selectCount(new LambdaQueryWrapper<VaultReplica>()
-            .eq(VaultReplica::getVaultId, vaultId)));
-        boolean alreadyBound = existing != null;
-        ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
-        if (VaultQuotaRules.wouldExceedReplicas(replicaUsed, alreadyBound, resolvedQuota.replicaLimit())) {
-            throw new VaultBusinessException(HttpStatus.FORBIDDEN, VaultErrorCodes.QUOTA_DEVICES_EXCEEDED,
-                "同步副本数已达上限，请停止旧副本的同步或升级套餐");
-        }
         Date now = new Date();
         if (existing == null) {
             VaultReplica replica = new VaultReplica();
@@ -550,7 +542,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         vo.setAvailable(true);
         vo.setUsedBytes(used);
         vo.setQuotaBytes(resolvedQuota.quotaBytes());
-        vo.setReplicaLimit(resolvedQuota.replicaLimit());
+        vo.setReplicaLimit(0);
         vo.setReplicaUsed(replicas);
         vo.setDeviceUsed(devices);
         vo.setPlanName(resolvedQuota.planName());

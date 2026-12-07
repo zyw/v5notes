@@ -29,12 +29,11 @@ describe('whether 踢除 can free a slot', () => {
     })).toBe('local')
   })
 
-  it('blocks a device that bound within the idle window', () => {
-    expect(kickBlockedReason({ ...base, lastSeenAt: ago(60_000) })).toBe('idle')
-  })
-
-  it('allows a device that has been idle past the window', () => {
+  it('allows stopping a non-local replica regardless of lastSeenAt', () => {
+    expect(kickBlockedReason({ ...base, lastSeenAt: ago(60_000) })).toBeNull()
     expect(kickBlockedReason({ ...base, lastSeenAt: ago(REPLICA_IDLE_WINDOW_MS + 1) })).toBeNull()
+    expect(kickBlockedReason({ ...base, lastSeenAt: null })).toBeNull()
+    expect(kickBlockedReason({ ...base, lastSeenAt: 'not a date' })).toBeNull()
   })
 
   it('blocks every row while this library is unbound', () => {
@@ -43,11 +42,6 @@ describe('whether 踢除 can free a slot', () => {
       bound: false,
       lastSeenAt: ago(REPLICA_IDLE_WINDOW_MS * 5),
     })).toBe('unbound')
-  })
-
-  it('treats a missing or unparseable timestamp as recent', () => {
-    expect(kickBlockedReason({ ...base, lastSeenAt: null })).toBe('idle')
-    expect(kickBlockedReason({ ...base, lastSeenAt: 'not a date' })).toBe('idle')
   })
 
   it('labels each blocked state', () => {
