@@ -1,54 +1,79 @@
 <template>
-  <div class="editor-container">
+  <div ref="containerRef" class="editor-container">
     <div class="note-title">
       <el-card shadow="hover">
         <div class="note-title-bar">
-          <el-text size="large">
-            <el-tooltip class="box-item" effect="dark" :content="$t('notes.list.edit')" placement="top">
-              <el-link :icon="Edit" @click="handleEditNotes">&nbsp;{{ notesName }}</el-link>
-            </el-tooltip>
-          </el-text>
-          <el-button v-hasPermi="['notes:notes:query']" :disabled="notesId == null" icon="Clock" @click="historyVisible = true">{{ $t('notes.history.title') }}</el-button>
+          <el-text size="large" class="note-title-name" truncated>{{ notesName }}</el-text>
+          <div class="note-title-actions">
+            <el-button
+              v-hasPermi="['notes:notes:edit']"
+              type="primary"
+              :icon="Edit"
+              :disabled="notesId == null"
+              @click="handleEditNotes"
+            >
+              {{ $t('notes.list.edit') }}
+            </el-button>
+            <el-button
+              v-hasPermi="['notes:notes:query']"
+              :disabled="notesId == null"
+              icon="Clock"
+              @click="historyVisible = true"
+            >
+              {{ $t('notes.history.title') }}
+            </el-button>
+          </div>
         </div>
       </el-card>
     </div>
-    <note-history-drawer v-if="historyVisible" v-model="historyVisible" :note-id="notesId" :note-name="notesName" @restored="onHistoryRestored" />
-    <div class="editor-wrapper">
-      <div id="previewVditor" class="vditor preview-content"></div>
+    <note-history-drawer
+      v-if="historyVisible"
+      v-model="historyVisible"
+      :note-id="notesId"
+      :note-name="notesName"
+      @restored="onHistoryRestored"
+    />
+    <div class="editor-wrapper" aria-readonly="true">
+      <V5Editor
+        :key="previewKey"
+        :model-value="notesContent"
+        :locale="v5mdLocale"
+        :theme="v5mdTheme"
+        :editable="false"
+        :plugins="v5mdPlugins"
+        placeholder=""
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts" name="PreviewMd">
-import { onMounted, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Edit } from '@element-plus/icons-vue';
 import { ElLoading } from 'element-plus';
-import Vditor from 'vditor';
-import 'vditor/dist/index.css';
+import { V5Editor } from '@v5md/vue';
 import { getNotes } from '@/api/notes/notes';
+import { useV5md } from '@/composables/useV5md';
 import NoteHistoryDrawer from '@/views/notes/notes/history-drawer.vue';
 
-const { t, locale } = useI18n();
+const { t } = useI18n();
+const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
 
-const vditorLang = () => {
-  if (locale.value === 'zh_TW' || locale.value === 'en_US') {
-    return locale.value;
-  }
-  return 'zh_CN' as const;
-};
-
+const containerRef = ref<HTMLDivElement>();
 const notesId = ref<string | number>();
 const notesName = ref('');
 const notesContent = ref('');
 const historyVisible = ref(false);
+
+const previewKey = computed(() => (notesId.value != null ? String(notesId.value) : 'empty'));
 
 const emit = defineEmits(['editNotes']);
 
 /** 预览笔记内容 */
 const previewNotes = async (id: string | number) => {
   const loading = ElLoading.service({
-    target: '.editor-container',
+    target: containerRef.value ?? '.editor-container',
     lock: true,
     text: t('notes.editor.loading')
   });
@@ -58,14 +83,6 @@ const previewNotes = async (id: string | number) => {
       notesName.value = res.data.name;
       notesId.value = res.data.id;
       notesContent.value = res.data.content ?? '';
-    }
-    const previewEl = document.getElementById('previewVditor') as HTMLDivElement;
-    if (previewEl) {
-      await Vditor.preview(previewEl, notesContent.value, {
-        mode: 'light',
-        anchor: 1,
-        lang: vditorLang()
-      });
     }
   } finally {
     loading.close();
@@ -78,33 +95,19 @@ const handleEditNotes = () => {
 
 const onHistoryRestored = () => {
   if (notesId.value != null) {
-    previewNotes(notesId.value);
+    void previewNotes(notesId.value);
   }
 };
 
 defineExpose({ previewNotes });
-
-watch(locale, () => {
-  const previewEl = document.getElementById('previewVditor') as HTMLDivElement | null;
-  if (previewEl && notesContent.value) {
-    Vditor.preview(previewEl, notesContent.value, {
-      mode: 'light',
-      anchor: 1,
-      lang: vditorLang()
-    });
-  }
-});
-
-onMounted(() => {});
 </script>
 
 <style scoped lang="scss">
 .editor-container {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 100px);
-  background: #fff;
-  border-radius: 4px;
+  height: 100%;
+  min-height: 0;
 
   .note-title {
     flex: none;
@@ -118,14 +121,45 @@ onMounted(() => {});
     gap: 12px;
   }
 
-  .editor-wrapper {
-    flex: 1;
-    overflow: hidden;
+  .note-title-name {
+    min-width: 0;
+    font-weight: 600;
   }
 
-  .vditor {
-    height: 100%;
-    border: 1px solid #e4e7ed;
+  .note-title-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+  }
+
+  .editor-wrapper {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 8px;
+    background: var(--el-bg-color);
+
+    :deep(.v5md-host) {
+      width: 100%;
+      min-height: 100%;
+    }
+
+    :deep(.v5md) {
+      display: block;
+      min-height: 100%;
+    }
+
+    :deep(.v5md .v5-toolbar),
+    :deep(.v5md .v5-outline) {
+      display: none !important;
+    }
+
+    :deep(.v5md .v5-doc) {
+      min-height: 0;
+      padding: 20px 28px 48px;
+    }
   }
 }
 </style>

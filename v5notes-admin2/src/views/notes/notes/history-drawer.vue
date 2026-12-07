@@ -51,7 +51,19 @@
       </aside>
       <section class="history-pane history-preview-pane">
         <h4>{{ $t('notes.history.preview') }}</h4>
-        <div ref="previewEl" class="history-preview"></div>
+        <div class="history-preview" aria-readonly="true">
+          <V5Editor
+            v-if="selected"
+            :key="String(selected.id)"
+            :model-value="selected.content ?? ''"
+            :locale="v5mdLocale"
+            :theme="v5mdTheme"
+            :editable="false"
+            :plugins="v5mdPlugins"
+            placeholder=""
+          />
+          <el-empty v-else :description="$t('notes.history.hintPick')" />
+        </div>
       </section>
     </div>
 
@@ -71,18 +83,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import Vditor from 'vditor';
-import 'vditor/dist/index.css';
+import { V5Editor } from '@v5md/vue';
 import { getNoteRevision, listNoteRevisions, restoreNoteRevision } from '@/api/notes/notes';
 import type { NoteRevisionDetailVO, NoteRevisionVO } from '@/api/notes/notes/types';
 import FormDrawer from '@/components/FormDrawer/index.vue';
+import { useV5md } from '@/composables/useV5md';
 import logoUrl from '@/assets/logo/logo.png';
 import { isHandledRequestError } from '@/utils/request';
 
 const { t } = useI18n();
+const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
 
 const props = defineProps<{
   modelValue: boolean;
@@ -108,7 +121,6 @@ const selected = ref<NoteRevisionDetailVO | null>(null);
 const loading = ref(false);
 const restoring = ref(false);
 const error = ref('');
-const previewEl = ref<HTMLDivElement>();
 const pageSize = 20;
 let loadSeq = 0;
 
@@ -183,25 +195,11 @@ async function select(row: NoteRevisionVO, seq = loadSeq) {
     }
     selected.value = { ...res.data, head: row.head };
     error.value = '';
-    await renderPreview(selected.value.content ?? '');
   } catch (cause) {
     if (!isHandledRequestError(cause)) {
       error.value = cause instanceof Error ? cause.message : t('notes.history.readFailed');
     }
   }
-}
-
-async function renderPreview(content: string) {
-  await nextTick();
-  const el = previewEl.value;
-  if (!el) {
-    return;
-  }
-  el.innerHTML = '';
-  await Vditor.preview(el, content, {
-    mode: 'light',
-    anchor: 1
-  });
 }
 
 async function loadMore() {
@@ -462,9 +460,28 @@ function formatSize(size?: number) {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px 16px;
-  border: 1px solid #e8ecea;
+  border: 1px solid var(--el-border-color-light);
   border-radius: 12px;
-  background: #fff;
+  background: var(--el-bg-color);
+
+  :deep(.v5md-host) {
+    width: 100%;
+    min-height: 100%;
+  }
+
+  :deep(.v5md) {
+    display: block;
+    min-height: 100%;
+  }
+
+  :deep(.v5md .v5-toolbar),
+  :deep(.v5md .v5-outline) {
+    display: none !important;
+  }
+
+  :deep(.v5md .v5-doc) {
+    min-height: 0;
+    padding: 16px 20px 32px;
+  }
 }
 </style>

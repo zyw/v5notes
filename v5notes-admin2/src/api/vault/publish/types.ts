@@ -1,7 +1,15 @@
+export type VaultReviewStatus = 'approved' | 'pending' | 'rejected' | string;
+
 export interface VaultAdminPublishConfig {
   shareEnabled: boolean;
   sitePublishEnabled: boolean;
   blockPublicReadWhenDisabled: boolean;
+  reviewEnabled: boolean;
+  reviewNotifyAdminEmail: string;
+  adminBaseUrl: string;
+  allowedAssetMimes: string;
+  sensitiveWordEnabled: boolean;
+  pendingReviewCount: number;
   activeShareCount: number;
   revokedShareCount: number;
   siteCount: number;
@@ -16,6 +24,11 @@ export interface VaultAdminPublishConfigForm {
   shareEnabled: boolean;
   sitePublishEnabled: boolean;
   blockPublicReadWhenDisabled: boolean;
+  reviewEnabled: boolean;
+  reviewNotifyAdminEmail: string;
+  adminBaseUrl: string;
+  allowedAssetMimes: string;
+  sensitiveWordEnabled: boolean;
 }
 
 export interface VaultAdminPublishAsset {
@@ -46,6 +59,10 @@ export interface VaultAdminShare {
   expiresAt?: string;
   expired: boolean;
   status: string;
+  reviewStatus?: VaultReviewStatus;
+  reviewRemark?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
   viewCount: number;
   assetCount: number;
   lastSyncedAt?: string;
@@ -69,6 +86,10 @@ export interface VaultAdminShareContent {
   contentHash: string;
   sizeBytes: number;
   content: string;
+  reviewStatus?: VaultReviewStatus;
+  reviewRemark?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
   assets: VaultAdminPublishAsset[];
 }
 
@@ -85,6 +106,10 @@ export interface VaultAdminSite {
   title: string;
   description?: string;
   visibility: 'private' | 'unlisted' | 'public' | string;
+  reviewStatus?: VaultReviewStatus;
+  reviewRemark?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
   hasPassword: boolean;
   homePath?: string;
   publishedCount: number;
@@ -162,4 +187,31 @@ export interface VaultAdminSiteStats {
   todayViews: number;
   last7DaysViews: number;
   daily: VaultAdminSiteStatsPoint[];
+}
+
+export interface VaultAdminReviewItem {
+  ownerType: 'share' | 'site';
+  ownerId: string;
+  userId: string;
+  userName?: string;
+  nickName?: string;
+  title: string;
+  targetRef: string;
+  visibility?: string;
+  publicUrl: string;
+  reviewStatus: VaultReviewStatus;
+  reviewRemark?: string;
+  submittedAt?: string;
+  reviewedAt?: string;
+  publishedCount: number;
+  sizeBytes: number;
+  assetCount: number;
+}
+
+export interface VaultAdminReviewQuery {
+  pageNum: number;
+  pageSize: number;
+  ownerType?: string;
+  reviewStatus?: string;
+  keyword?: string;
 }

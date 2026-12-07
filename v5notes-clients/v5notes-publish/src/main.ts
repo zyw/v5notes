@@ -415,6 +415,12 @@ function computeReadingStats(markdown: string): { words: number; minutes: number
 
 function formatError(err: unknown): { title: string; body: string } {
   if (err instanceof PublicApiError) {
+    if (err.code === 'VAULT_PUBLISH_PENDING_REVIEW') {
+      return { title: '内容审核中', body: '该内容正在等待管理员审批，审批通过后即可公开访问。' }
+    }
+    if (err.code === 'VAULT_PUBLISH_REJECTED') {
+      return { title: '内容暂不可访问', body: '该内容审核未通过，暂不对外公开。' }
+    }
     if (err.status === 410) return { title: '分享链接已过期', body: '该内容已超过作者设定的有效期，无法继续查看。' }
     if (err.status === 403) return { title: '服务暂未开放', body: err.message || '管理员已关闭当前公开访问能力。' }
     if (err.status === 404) return { title: '内容不存在或已下线', body: '链接可能已被作者撤销，或该站点设为私有。' }

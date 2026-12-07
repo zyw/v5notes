@@ -6,6 +6,8 @@ import type {
   VaultAdminPublishAssetQuery,
   VaultAdminPublishConfig,
   VaultAdminPublishConfigForm,
+  VaultAdminReviewItem,
+  VaultAdminReviewQuery,
   VaultAdminShare,
   VaultAdminShareContent,
   VaultAdminShareQuery,
@@ -152,5 +154,28 @@ export const downloadVaultPublishAssetBlob = (assetId: string) => {
     url: `/vault/admin/publish/assets/${assetId}/content`,
     method: 'get',
     responseType: 'blob'
+  });
+};
+
+export const listVaultReviews = (query?: VaultAdminReviewQuery): AxiosPromise<PageResult<VaultAdminReviewItem>> => {
+  return request({
+    url: '/vault/admin/publish/reviews',
+    method: 'get',
+    params: query
+  });
+};
+
+export const approveVaultReview = (ownerType: 'share' | 'site', ownerId: string) => {
+  return request({
+    url: `/vault/admin/publish/reviews/${ownerType}/${ownerId}/approve`,
+    method: 'post'
+  });
+};
+
+export const rejectVaultReview = (ownerType: 'share' | 'site', ownerId: string, reason: string) => {
+  return request({
+    url: `/vault/admin/publish/reviews/${ownerType}/${ownerId}/reject`,
+    method: 'post',
+    data: { reason }
   });
 };

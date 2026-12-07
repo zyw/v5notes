@@ -62,6 +62,7 @@ export function usePublish(account: AccountHandle) {
   const features = ref<PublishFeatures>({
     shareEnabled: false,
     sitePublishEnabled: false,
+    reviewRequired: false,
   })
   const featuresProbed = ref(false)
   const loading = ref(false)
@@ -97,7 +98,7 @@ export function usePublish(account: AccountHandle) {
 
   async function probeFeatures(): Promise<PublishFeatures> {
     if (!account.loggedIn.value || !account.server.value.trim()) {
-      features.value = { shareEnabled: false, sitePublishEnabled: false }
+      features.value = { shareEnabled: false, sitePublishEnabled: false, reviewRequired: false }
       featuresProbed.value = false
       return features.value
     }
@@ -106,10 +107,11 @@ export function usePublish(account: AccountHandle) {
       features.value = {
         shareEnabled: Boolean(next?.shareEnabled),
         sitePublishEnabled: Boolean(next?.sitePublishEnabled),
+        reviewRequired: Boolean(next?.reviewRequired),
       }
       featuresProbed.value = true
     } catch {
-      features.value = { shareEnabled: false, sitePublishEnabled: false }
+      features.value = { shareEnabled: false, sitePublishEnabled: false, reviewRequired: false }
       featuresProbed.value = false
     }
     return features.value
@@ -288,6 +290,8 @@ export function usePublish(account: AccountHandle) {
           totalBytes: result.totalBytes,
           publicUrl: result.publicUrl,
           lastPublishAt: result.lastPublishAt,
+          reviewStatus: result.reviewStatus ?? site.value.reviewStatus,
+          reviewRemark: result.reviewRemark ?? null,
           pages: result.pages,
         }
       }
@@ -352,6 +356,8 @@ export function usePublish(account: AccountHandle) {
           totalBytes: result.totalBytes,
           publicUrl: result.publicUrl,
           lastPublishAt: result.lastPublishAt,
+          reviewStatus: result.reviewStatus ?? site.value.reviewStatus,
+          reviewRemark: result.reviewRemark ?? null,
           pages: result.pages,
         }
       }

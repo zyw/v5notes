@@ -210,6 +210,38 @@ public class VaultAdminPublishController extends BaseController {
         }
     }
 
+    @SaCheckPermission("vault:publish:list")
+    @GetMapping("/reviews")
+    public R<PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo>> reviews(
+        @RequestParam(required = false) String ownerType,
+        @RequestParam(required = false) String reviewStatus,
+        @RequestParam(required = false) String keyword,
+        PageQuery pageQuery) {
+        return R.ok(adminPublishService.listReviews(ownerType, reviewStatus, keyword, pageQuery));
+    }
+
+    @SaCheckPermission("vault:publish:review")
+    @Log(title = "Vault发布审批通过", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PostMapping("/reviews/{ownerType}/{ownerId}/approve")
+    public R<Void> approveReview(@PathVariable String ownerType, @PathVariable String ownerId) {
+        adminPublishService.approveReview(ownerType, parseId(ownerId, "ownerId"),
+            xin.v5ai.common.satoken.utils.LoginHelper.getUserId());
+        return R.ok();
+    }
+
+    @SaCheckPermission("vault:publish:review")
+    @Log(title = "Vault发布审批驳回", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PostMapping("/reviews/{ownerType}/{ownerId}/reject")
+    public R<Void> rejectReview(@PathVariable String ownerType,
+                                @PathVariable String ownerId,
+                                @Valid @RequestBody xin.v5ai.vault.domain.bo.admin.VaultAdminReviewRejectBo bo) {
+        adminPublishService.rejectReview(ownerType, parseId(ownerId, "ownerId"), bo.getReason(),
+            xin.v5ai.common.satoken.utils.LoginHelper.getUserId());
+        return R.ok();
+    }
+
     private static Long parseId(String raw, String label) {
         try {
             return Long.parseLong(raw.trim());

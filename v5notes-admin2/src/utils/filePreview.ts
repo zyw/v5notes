@@ -1,6 +1,6 @@
 /** 文件预览分类与扩展名判定 */
 
-export type FilePreviewKind = 'image' | 'video' | 'viewer' | 'text' | 'unsupported';
+export type FilePreviewKind = 'image' | 'video' | 'markdown' | 'viewer' | 'text' | 'unsupported';
 
 const IMAGE_EXTS = new Set([
   'png',
@@ -21,10 +21,10 @@ const VIDEO_EXTS = new Set(['mp4', 'm4v', 'webm', 'ogv', 'mov']);
 /** File Viewer 按需装配覆盖的格式 */
 const VIEWER_EXTS = new Set(['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'zip']);
 
+const MARKDOWN_EXTS = new Set(['md', 'markdown']);
+
 const TEXT_EXTS = new Set([
   'txt',
-  'md',
-  'markdown',
   'json',
   'jsonc',
   'json5',
@@ -158,6 +158,7 @@ export function resolvePreviewKind(suffix?: string | null, fileName?: string | n
   if (ext) {
     if (IMAGE_EXTS.has(ext)) return 'image';
     if (VIDEO_EXTS.has(ext) || (ext === 'ogg' && normalizedMime.startsWith('video/'))) return 'video';
+    if (MARKDOWN_EXTS.has(ext)) return 'markdown';
     if (VIEWER_EXTS.has(ext)) return 'viewer';
     if (TEXT_EXTS.has(ext)) return 'text';
     return 'unsupported';

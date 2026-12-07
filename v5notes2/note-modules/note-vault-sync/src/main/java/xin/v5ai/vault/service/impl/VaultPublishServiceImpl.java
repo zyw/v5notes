@@ -77,6 +77,16 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     public static final String KEY_SHARE_ENABLE = "vault.share.enable";
     public static final String KEY_SITE_PUBLISH_ENABLE = "vault.publish.site.enable";
     public static final String KEY_BLOCK_PUBLIC_WHEN_DISABLED = "vault.publish.blockPublicReadWhenDisabled";
+    public static final String KEY_REVIEW_ENABLE = "vault.publish.review.enable";
+    public static final String KEY_REVIEW_NOTIFY_ADMIN_EMAIL = "vault.publish.review.notifyAdminEmail";
+    public static final String KEY_ADMIN_BASE_URL = "vault.publish.adminBaseUrl";
+    public static final String KEY_ALLOWED_ASSET_MIMES = "vault.publish.allowedAssetMimes";
+    public static final String KEY_SENSITIVE_WORD_ENABLE = "vault.publish.sensitiveWord.enable";
+    public static final String DEFAULT_ALLOWED_ASSET_MIMES =
+        "image/png,image/jpeg,image/webp,image/gif,image/avif,application/pdf,audio/mpeg,audio/mp4,audio/ogg,audio/wav,video/mp4,video/webm";
+    public static final String REVIEW_APPROVED = "approved";
+    public static final String REVIEW_PENDING = "pending";
+    public static final String REVIEW_REJECTED = "rejected";
     private static final String CONFIG_PREFIX = "vault.";
 
     private static final String OWNER_SHARE = "share";
@@ -91,6 +101,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         "admin", "api", "auth", "assets", "public", "vault", "settings", "login", "register", "s", "p"
     );
     private static final Set<String> ALLOWED_VISIBILITIES = Set.of("private", "unlisted", "public");
+    private static final Set<String> BLOCKED_ASSET_EXTENSIONS = Set.of(
+        "html", "htm", "xhtml", "svg", "svgz", "js", "mjs", "cjs", "jsx", "ts", "tsx",
+        "exe", "dll", "bat", "cmd", "sh", "bash", "zsh", "ps1", "php", "jsp", "asp", "aspx", "xml"
+    );
 
     private static final int MAX_RELEASES_PER_SITE = 20;
     private static final Pattern DOMAIN_PATTERN = Pattern.compile(
@@ -111,6 +125,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private final VaultDomainDnsVerifier dnsVerifier;
     private final VaultUnlockRateLimiter unlockRateLimiter;
     private final byte[] unlockHmacSecret;
+    private final VaultPublishReviewNotifier reviewNotifier;
+    private final xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper;
 
     @Autowired
     public VaultPublishServiceImpl(
@@ -123,6 +139,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultAdminMapper adminMapper,
         ObjectProvider<JsonMapper> jsonMapperProvider,
         ObjectProvider<RedissonClient> redissonClientProvider,
+        ObjectProvider<VaultPublishReviewNotifier> reviewNotifierProvider,
+        ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReviewLogMapper> reviewLogMapperProvider,
         @Value("${v5notes.vault.publish.unlock-secret:${sa-token.jwt-secret-key:}}") String configuredUnlockSecret
     ) {
         this(
@@ -138,7 +156,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 : JsonMapper.builder().build(),
             VaultDomainDnsVerifier.jndiDefault(),
             redissonClientProvider != null ? redissonClientProvider.getIfAvailable() : null,
-            configuredUnlockSecret
+            configuredUnlockSecret,
+            reviewNotifierProvider != null ? reviewNotifierProvider.getIfAvailable() : null,
+            reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null
         );
     }
 
@@ -164,6 +184,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             jsonMapper,
             dnsVerifier,
             null,
+            null,
+            null,
             null
         );
     }
@@ -181,6 +203,38 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         RedissonClient redissonClient,
         String configuredUnlockSecret
     ) {
+        this(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            jsonMapper,
+            dnsVerifier,
+            redissonClient,
+            configuredUnlockSecret,
+            null,
+            null
+        );
+    }
+
+    public VaultPublishServiceImpl(
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        VaultAdminMapper adminMapper,
+        JsonMapper jsonMapper,
+        VaultDomainDnsVerifier dnsVerifier,
+        RedissonClient redissonClient,
+        String configuredUnlockSecret,
+        VaultPublishReviewNotifier reviewNotifier,
+        xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper
+    ) {
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
         this.publishPageMapper = publishPageMapper;
@@ -192,6 +246,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         this.dnsVerifier = dnsVerifier != null ? dnsVerifier : VaultDomainDnsVerifier.jndiDefault();
         this.unlockRateLimiter = new VaultUnlockRateLimiter(redissonClient);
         this.unlockHmacSecret = resolveUnlockSecret(configuredUnlockSecret);
+        this.reviewNotifier = reviewNotifier;
+        this.reviewLogMapper = reviewLogMapper;
     }
 
     private static byte[] resolveUnlockSecret(String configuredSecret) {
@@ -214,6 +270,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultPublishFeaturesVo vo = new VaultPublishFeaturesVo();
         vo.setShareEnabled(parseBool(cfg.get(KEY_SHARE_ENABLE), false));
         vo.setSitePublishEnabled(parseBool(cfg.get(KEY_SITE_PUBLISH_ENABLE), false));
+        vo.setReviewRequired(parseBool(cfg.get(KEY_REVIEW_ENABLE), false));
         return vo;
     }
 
@@ -250,6 +307,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             .eq(VaultShareNote::getStatus, STATUS_ACTIVE)
             .last("LIMIT 1"));
 
+        boolean reviewEnabled = isReviewEnabled();
         if (existing == null) {
             VaultShareNote entity = new VaultShareNote();
             entity.setUserId(userId);
@@ -265,20 +323,35 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             entity.setPasswordHash(resolvePasswordHash(null, bo.getPasswordAction(), bo.getPassword()));
             entity.setExpiresAt(resolveExpiresAt(bo.getExpiresIn(), now));
             entity.setStatus(STATUS_ACTIVE);
+            entity.setReviewStatus(reviewEnabled ? REVIEW_PENDING : REVIEW_APPROVED);
+            entity.setReviewRemark(null);
+            entity.setSubmittedAt(reviewEnabled ? now : null);
             entity.setViewCount(0L);
             entity.setLastSyncedAt(now);
             entity.setCreateTime(now);
             entity.setUpdateTime(now);
             shareNoteMapper.insert(entity);
             replaceOwnerAssets(OWNER_SHARE, entity.getId(), bo.getAssets());
+            if (reviewEnabled) {
+                int assetCount = bo.getAssets() == null ? 0 : bo.getAssets().size();
+                String summary = assetCount > 0 ? "新建单篇分享（含 " + assetCount + " 个附件）" : "新建单篇分享";
+                onReviewSubmitted(OWNER_SHARE, entity.getId(), userId, entity.getTitle(), entity.getSourcePath(),
+                    null, summary, content, now);
+            }
             return toShareVo(entity);
         }
+
+        String newTitle = bo.getTitle().trim();
+        boolean titleOrBodyChanged = !Objects.equals(existing.getTitle(), newTitle)
+            || !Objects.equals(existing.getContentHash(), contentHash);
+        boolean assetsChanged = replaceOwnerAssets(OWNER_SHARE, existing.getId(), bo.getAssets());
+        boolean contentChanged = titleOrBodyChanged || assetsChanged;
 
         existing.setVaultId(vaultId);
         if (vaultName != null) {
             existing.setVaultName(vaultName);
         }
-        existing.setTitle(bo.getTitle().trim());
+        existing.setTitle(newTitle);
         existing.setContentHash(contentHash);
         existing.setContent(content);
         existing.setSizeBytes((long) bytes.length);
@@ -286,10 +359,29 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (bo.getExpiresIn() != null && !bo.getExpiresIn().isBlank()) {
             existing.setExpiresAt(resolveExpiresAt(bo.getExpiresIn(), now));
         }
+        boolean submittedForReview = false;
+        if (reviewEnabled) {
+            if (contentChanged || REVIEW_REJECTED.equals(existing.getReviewStatus())) {
+                existing.setReviewStatus(REVIEW_PENDING);
+                existing.setReviewRemark(null);
+                existing.setSubmittedAt(now);
+                submittedForReview = true;
+            } else if (existing.getReviewStatus() == null || existing.getReviewStatus().isBlank()) {
+                existing.setReviewStatus(REVIEW_APPROVED);
+            }
+        } else {
+            existing.setReviewStatus(REVIEW_APPROVED);
+            existing.setReviewRemark(null);
+        }
         existing.setLastSyncedAt(now);
         existing.setUpdateTime(now);
         shareNoteMapper.updateById(existing);
-        replaceOwnerAssets(OWNER_SHARE, existing.getId(), bo.getAssets());
+        if (submittedForReview) {
+            int assetCount = bo.getAssets() == null ? 0 : bo.getAssets().size();
+            String summary = assetCount > 0 ? "更新单篇分享快照（含 " + assetCount + " 个附件）" : "更新单篇分享快照";
+            onReviewSubmitted(OWNER_SHARE, existing.getId(), userId, existing.getTitle(), existing.getSourcePath(),
+                null, summary, content, now);
+        }
         return toShareVo(existing);
     }
 
@@ -383,7 +475,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
 
         Date now = new Date();
+        boolean reviewEnabled = isReviewEnabled();
+        boolean publicFacing = !"private".equals(visibility);
         if (existing == null) {
+            boolean needReview = reviewEnabled && publicFacing;
             VaultPublishSite site = new VaultPublishSite();
             site.setUserId(userId);
             site.setVaultId(vaultId);
@@ -392,6 +487,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             site.setTitle(bo.getTitle().trim());
             site.setDescription(trimToNull(bo.getDescription()));
             site.setVisibility(visibility);
+            site.setReviewStatus(needReview ? REVIEW_PENDING : REVIEW_APPROVED);
+            site.setReviewRemark(null);
+            site.setSubmittedAt(needReview ? now : null);
             if ("unlisted".equals(visibility)) {
                 site.setAccessKey(randomBase62(20));
             }
@@ -403,21 +501,49 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             site.setCreateTime(now);
             site.setUpdateTime(now);
             publishSiteMapper.insert(site);
+            if (needReview) {
+                onReviewSubmitted(OWNER_SITE, site.getId(), userId, site.getTitle(), site.getSlug(),
+                    site.getVisibility(), "创建发布站点（" + visibility + "）", site.getDescription(), now);
+            }
             return toSiteVo(site, List.of());
         }
 
+        String newTitle = bo.getTitle().trim();
+        String newDesc = trimToNull(bo.getDescription());
+        boolean switchedFromPrivate = "private".equals(existing.getVisibility()) && publicFacing;
+        boolean metaChanged = !Objects.equals(existing.getTitle(), newTitle)
+            || !Objects.equals(existing.getDescription(), newDesc)
+            || !Objects.equals(existing.getSlug(), slug);
+        boolean submittedForReview = false;
+
         existing.setVaultId(vaultId);
         existing.setSlug(slug);
-        existing.setTitle(bo.getTitle().trim());
-        existing.setDescription(trimToNull(bo.getDescription()));
+        existing.setTitle(newTitle);
+        existing.setDescription(newDesc);
         existing.setVisibility(visibility);
         if ("unlisted".equals(visibility) && (existing.getAccessKey() == null || existing.getAccessKey().isBlank())) {
             existing.setAccessKey(randomBase62(20));
         }
         existing.setPasswordHash(resolvePasswordHash(existing.getPasswordHash(), bo.getPasswordAction(), bo.getPassword()));
         existing.setHomePath(homePath);
+        if (!publicFacing || !reviewEnabled) {
+            existing.setReviewStatus(REVIEW_APPROVED);
+            existing.setReviewRemark(null);
+        } else if (switchedFromPrivate || metaChanged || REVIEW_REJECTED.equals(existing.getReviewStatus())) {
+            existing.setReviewStatus(REVIEW_PENDING);
+            existing.setReviewRemark(null);
+            existing.setSubmittedAt(now);
+            submittedForReview = true;
+        } else if (existing.getReviewStatus() == null || existing.getReviewStatus().isBlank()) {
+            existing.setReviewStatus(REVIEW_APPROVED);
+        }
         existing.setUpdateTime(now);
         publishSiteMapper.updateById(existing);
+        if (submittedForReview) {
+            String summary = switchedFromPrivate ? "站点可见性切换为 " + visibility : "更新站点基础信息（标题/简介/路径）";
+            onReviewSubmitted(OWNER_SITE, existing.getId(), userId, existing.getTitle(), existing.getSlug(),
+                existing.getVisibility(), summary, existing.getDescription(), now);
+        }
         return toSiteVo(existing, listSitePageMetas(existing.getId()));
     }
 
@@ -439,10 +565,16 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
         }
 
-        if (bo.getUpsertPages() != null) {
+        boolean hasPageUpserts = false;
+        String firstPageExcerpt = null;
+        if (bo.getUpsertPages() != null && !bo.getUpsertPages().isEmpty()) {
+            hasPageUpserts = true;
             for (VaultSitePublishBatchBo.PageItem item : bo.getUpsertPages()) {
                 String relPath = normalizeRelPath(item.getRelPath());
                 String content = item.getContent() == null ? "" : item.getContent();
+                if (firstPageExcerpt == null && !content.isBlank()) {
+                    firstPageExcerpt = content;
+                }
                 byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
                 String hash = sha256Prefixed(bytes);
                 String permalink = trimToNull(item.getPermalink());
@@ -479,8 +611,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
         }
 
+        boolean hasAssetUpserts = false;
         if (bo.getAssets() != null) {
-            replaceOwnerAssets(OWNER_SITE, site.getId(), bo.getAssets());
+            hasAssetUpserts = replaceOwnerAssets(OWNER_SITE, site.getId(), bo.getAssets());
         }
 
         List<VaultPublishPageMetaVo> currentPages = listSitePageMetas(site.getId());
@@ -490,6 +623,19 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             .eq(VaultPublishAsset::getOwnerId, site.getId()));
         long assetBytes = siteAssets.stream().mapToLong(a -> a.getSizeBytes() == null ? 0L : a.getSizeBytes()).sum();
 
+        boolean reviewEnabled = isReviewEnabled();
+        boolean publicFacing = !"private".equals(site.getVisibility());
+        boolean submittedForReview = false;
+        if (reviewEnabled && publicFacing && (hasPageUpserts || hasAssetUpserts || REVIEW_REJECTED.equals(site.getReviewStatus()))) {
+            site.setReviewStatus(REVIEW_PENDING);
+            site.setReviewRemark(null);
+            site.setSubmittedAt(now);
+            submittedForReview = true;
+        } else if (!reviewEnabled) {
+            site.setReviewStatus(REVIEW_APPROVED);
+            site.setReviewRemark(null);
+        }
+
         site.setPublishedCount(currentPages.size());
         site.setTotalBytes(pageBytes + assetBytes);
         site.setLastPublishAt(now);
@@ -498,6 +644,12 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
         String summary = buildPublishSummary(bo, removedCount, currentPages.size());
         recordReleaseSnapshot(site, summary, now);
+        if (submittedForReview) {
+            int assetCount = bo.getAssets() == null ? 0 : bo.getAssets().size();
+            String fullSummary = assetCount > 0 ? summary + " · 附件 " + assetCount + " 个" : summary;
+            onReviewSubmitted(OWNER_SITE, site.getId(), userId, site.getTitle(), site.getSlug(),
+                site.getVisibility(), fullSummary, firstPageExcerpt != null ? firstPageExcerpt : site.getDescription(), now);
+        }
 
         VaultSitePublishResultVo result = new VaultSitePublishResultVo();
         result.setSiteId(String.valueOf(site.getId()));
@@ -506,6 +658,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         result.setTotalBytes(site.getTotalBytes());
         result.setPublicUrl(buildPublicSiteUrl(site));
         result.setLastPublishAt(now);
+        result.setReviewStatus(effectiveReviewStatus(site.getReviewStatus()));
+        result.setReviewRemark(site.getReviewRemark());
         result.setPages(currentPages);
         return result;
     }
@@ -655,13 +809,31 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             .eq(VaultPublishAsset::getOwnerId, site.getId()));
         long assetBytes = siteAssets.stream().mapToLong(a -> a.getSizeBytes() == null ? 0L : a.getSizeBytes()).sum();
 
+        boolean reviewEnabled = isReviewEnabled();
+        boolean publicFacing = !"private".equals(site.getVisibility());
+        boolean submittedForReview = false;
+        if (reviewEnabled && publicFacing) {
+            site.setReviewStatus(REVIEW_PENDING);
+            site.setReviewRemark(null);
+            site.setSubmittedAt(now);
+            submittedForReview = true;
+        } else if (!reviewEnabled) {
+            site.setReviewStatus(REVIEW_APPROVED);
+            site.setReviewRemark(null);
+        }
         site.setPublishedCount(currentPages.size());
         site.setTotalBytes(pageBytes + assetBytes);
         site.setLastPublishAt(now);
         site.setUpdateTime(now);
         publishSiteMapper.updateById(site);
 
-        recordReleaseSnapshot(site, "回滚至 v" + release.getVersionNo(), now);
+        String rollbackSummary = "回滚至 v" + release.getVersionNo();
+        recordReleaseSnapshot(site, rollbackSummary, now);
+        if (submittedForReview) {
+            String excerpt = snapshotPages.isEmpty() ? site.getDescription() : snapshotPages.get(0).content();
+            onReviewSubmitted(OWNER_SITE, site.getId(), userId, site.getTitle(), site.getSlug(),
+                site.getVisibility(), rollbackSummary, excerpt, now);
+        }
 
         VaultSitePublishResultVo result = new VaultSitePublishResultVo();
         result.setSiteId(String.valueOf(site.getId()));
@@ -670,6 +842,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         result.setTotalBytes(site.getTotalBytes());
         result.setPublicUrl(buildPublicSiteUrl(site));
         result.setLastPublishAt(now);
+        result.setReviewStatus(effectiveReviewStatus(site.getReviewStatus()));
+        result.setReviewRemark(site.getReviewRemark());
         result.setPages(currentPages);
         return result;
     }
@@ -702,14 +876,23 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (site == null) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "未找到已验证的自定义域名站点");
         }
+        enforceReviewApprovedForPublic(site.getReviewStatus(), false);
         return new VaultDomainResolveVo(site.getSlug());
     }
 
     @Override
     public VaultPublicShareVo getPublicShare(String token, String unlockToken) {
+        return getPublicShare(token, unlockToken, null);
+    }
+
+    @Override
+    public VaultPublicShareVo getPublicShare(String token, String unlockToken, Long viewerUserId) {
         enforcePublicReadSwitch(KEY_SHARE_ENABLE, VaultErrorCodes.SHARE_DISABLED, "单篇分享服务暂未开放");
         VaultShareNote share = requireActivePublicShare(token);
-        boolean locked = share.getPasswordHash() != null
+        boolean isOwner = viewerUserId != null && Objects.equals(share.getUserId(), viewerUserId);
+        enforceReviewApprovedForPublic(share.getReviewStatus(), isOwner);
+        boolean locked = !isOwner
+            && share.getPasswordHash() != null
             && !verifyUnlockToken(unlockToken, OWNER_SHARE, share.getId(), share.getPasswordHash());
 
         VaultPublicShareVo vo = new VaultPublicShareVo();
@@ -720,10 +903,12 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (locked) {
             return vo;
         }
-        shareNoteMapper.update(null, new LambdaUpdateWrapper<VaultShareNote>()
-            .eq(VaultShareNote::getId, share.getId())
-            .setSql("view_count = COALESCE(view_count, 0) + 1"));
-        recordDailyView(OWNER_SHARE, share.getId());
+        if (!isOwner) {
+            shareNoteMapper.update(null, new LambdaUpdateWrapper<VaultShareNote>()
+                .eq(VaultShareNote::getId, share.getId())
+                .setSql("view_count = COALESCE(view_count, 0) + 1"));
+            recordDailyView(OWNER_SHARE, share.getId());
+        }
         vo.setContent(share.getContent());
         vo.setAssets(listPublicAssets(OWNER_SHARE, share.getId()));
         return vo;
@@ -738,6 +923,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, "密码尝试次数过多，请 1 分钟后再试");
         }
         VaultShareNote share = requireActivePublicShare(token);
+        enforceReviewApprovedForPublic(share.getReviewStatus(), false);
         if (share.getPasswordHash() == null) {
             return new VaultPublicUnlockVo("");
         }
@@ -1075,6 +1261,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 throw new VaultBusinessException(410, VaultErrorCodes.SHARE_EXPIRED, "分享已过期");
             }
             boolean isOwner = viewerUserId != null && Objects.equals(share.getUserId(), viewerUserId);
+            enforceReviewApprovedForPublic(share.getReviewStatus(), isOwner);
             if (!isOwner && share.getPasswordHash() != null
                 && !verifyUnlockToken(unlockToken, OWNER_SHARE, share.getId(), share.getPasswordHash())) {
                 throw new VaultBusinessException(HttpStatus.UNAUTHORIZED, VaultErrorCodes.UNLOCK_REQUIRED, "请先解锁后访问附件");
@@ -1092,6 +1279,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             if (!isOwner && "unlisted".equals(site.getVisibility()) && !matchesAccessKey(site.getAccessKey(), accessKey)) {
                 throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在或访问链接无效");
             }
+            enforceReviewApprovedForPublic(site.getReviewStatus(), isOwner);
             if (!isOwner && site.getPasswordHash() != null
                 && !verifyUnlockToken(unlockToken, OWNER_SITE, site.getId(), site.getPasswordHash())) {
                 throw new VaultBusinessException(HttpStatus.UNAUTHORIZED, VaultErrorCodes.UNLOCK_REQUIRED, "请先解锁后访问附件");
@@ -1217,6 +1405,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (!isOwner && "unlisted".equals(site.getVisibility()) && !matchesAccessKey(site.getAccessKey(), accessKey)) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "站点不存在或访问链接无效");
         }
+        enforceReviewApprovedForPublic(site.getReviewStatus(), isOwner);
         return site;
     }
 
@@ -1277,12 +1466,12 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         return vo;
     }
 
-    private void replaceOwnerAssets(String ownerType, Long ownerId, List<VaultPublishAssetUploadBo> assets) {
+    private boolean replaceOwnerAssets(String ownerType, Long ownerId, List<VaultPublishAssetUploadBo> assets) {
         if (assets == null || assets.isEmpty()) {
-            publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+            int deleted = publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
                 .eq(VaultPublishAsset::getOwnerType, ownerType)
                 .eq(VaultPublishAsset::getOwnerId, ownerId));
-            return;
+            return deleted > 0;
         }
 
         List<VaultPublishAsset> existingRows = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
@@ -1298,7 +1487,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
         }
 
+        List<String> allowedMimes = resolveAllowedAssetMimes();
         Set<String> retainedPaths = new HashSet<>();
+        boolean changed = false;
         Date now = new Date();
         for (VaultPublishAssetUploadBo item : assets) {
             byte[] decoded;
@@ -1317,6 +1508,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
             String relPath = normalizeRelPath(item.getRelPath());
             String mimeType = trimToNull(item.getMimeType()) == null ? "application/octet-stream" : item.getMimeType().trim();
+            validatePublishAssetSecurity(relPath, mimeType, decoded, allowedMimes);
             retainedPaths.add(relPath);
 
             VaultPublishAsset existing = existingByPath.get(relPath);
@@ -1338,13 +1530,143 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             asset.setContent(decoded);
             asset.setCreateTime(now);
             publishAssetMapper.insert(asset);
+            changed = true;
         }
 
         for (Map.Entry<String, VaultPublishAsset> entry : existingByPath.entrySet()) {
             if (!retainedPaths.contains(entry.getKey()) && entry.getValue().getId() != null) {
                 publishAssetMapper.deleteById(entry.getValue().getId());
+                changed = true;
             }
         }
+        return changed;
+    }
+
+    private boolean isReviewEnabled() {
+        Map<String, String> cfg = readPublishConfigMap();
+        return parseBool(cfg.get(KEY_REVIEW_ENABLE), false);
+    }
+
+    private static String effectiveReviewStatus(String raw) {
+        return (raw == null || raw.isBlank()) ? REVIEW_APPROVED : raw;
+    }
+
+    private static void enforceReviewApprovedForPublic(String reviewStatus, boolean isOwner) {
+        if (isOwner) {
+            return;
+        }
+        String effective = effectiveReviewStatus(reviewStatus);
+        if (REVIEW_PENDING.equals(effective)) {
+            throw new VaultBusinessException(HttpStatus.FORBIDDEN, VaultErrorCodes.PUBLISH_PENDING_REVIEW,
+                "内容审核中，暂不可公开访问");
+        }
+        if (REVIEW_REJECTED.equals(effective)) {
+            throw new VaultBusinessException(HttpStatus.FORBIDDEN, VaultErrorCodes.PUBLISH_REJECTED,
+                "内容审核未通过，暂不可公开访问");
+        }
+    }
+
+    private void onReviewSubmitted(String ownerType, Long ownerId, Long userId, String title, String targetRef,
+                                   String visibility, String summary, String contentExcerpt, Date now) {
+        if (reviewLogMapper != null) {
+            xin.v5ai.vault.domain.VaultPublishReviewLog log = new xin.v5ai.vault.domain.VaultPublishReviewLog();
+            log.setOwnerType(ownerType);
+            log.setOwnerId(ownerId);
+            log.setAction("submit");
+            log.setOperatorId(userId);
+            log.setRemark(summary);
+            log.setCreateTime(now);
+            reviewLogMapper.insert(log);
+        }
+        if (reviewNotifier != null) {
+            reviewNotifier.notifyPending(new VaultPublishReviewNotifier.ReviewNotifyPayload(
+                ownerType, ownerId, userId, title, targetRef, visibility, summary, contentExcerpt, now
+            ));
+        }
+    }
+
+    private List<String> resolveAllowedAssetMimes() {
+        Map<String, String> cfg = readPublishConfigMap();
+        String raw = cfg.get(KEY_ALLOWED_ASSET_MIMES);
+        if (raw == null || raw.isBlank()) {
+            raw = DEFAULT_ALLOWED_ASSET_MIMES;
+        }
+        List<String> list = new ArrayList<>();
+        for (String part : raw.split("[,;\\s]+")) {
+            String trimmed = part.trim().toLowerCase(Locale.ROOT);
+            if (!trimmed.isEmpty()) {
+                list.add(trimmed);
+            }
+        }
+        return list;
+    }
+
+    private static void validatePublishAssetSecurity(String relPath, String rawMime, byte[] bytes, List<String> allowedMimes) {
+        int slash = relPath.lastIndexOf('/');
+        String fileName = slash >= 0 ? relPath.substring(slash + 1) : relPath;
+        int dot = fileName.lastIndexOf('.');
+        if (dot >= 0 && dot < fileName.length() - 1) {
+            String ext = fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+            if (BLOCKED_ASSET_EXTENSIONS.contains(ext)) {
+                throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.ASSET_MIME_NOT_ALLOWED,
+                    "不允许公开发布该类型附件：." + ext);
+            }
+        }
+
+        String mime = rawMime.trim().toLowerCase(Locale.ROOT);
+        int semi = mime.indexOf(';');
+        if (semi >= 0) {
+            mime = mime.substring(0, semi).trim();
+        }
+        if (mime.contains("html") || mime.contains("svg") || mime.contains("xml")
+            || mime.contains("javascript") || mime.contains("ecmascript")) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.ASSET_MIME_NOT_ALLOWED,
+                "不允许公开发布高危脚本或标记类型附件：" + mime);
+        }
+
+        boolean matched = false;
+        for (String rule : allowedMimes) {
+            if (rule.equals(mime)) {
+                matched = true;
+                break;
+            }
+            if (rule.endsWith("/*")) {
+                String prefix = rule.substring(0, rule.length() - 1);
+                if (mime.startsWith(prefix)) {
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if (!matched) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.ASSET_MIME_NOT_ALLOWED,
+                "附件类型不在允许公开的白名单内：" + mime);
+        }
+
+        if (looksLikeActiveMarkupOrScript(bytes)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.ASSET_MIME_NOT_ALLOWED,
+                "检测到高危 HTML/SVG/脚本内容，已拒绝上传");
+        }
+    }
+
+    private static boolean looksLikeActiveMarkupOrScript(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            return false;
+        }
+        int offset = 0;
+        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xEF && (bytes[1] & 0xFF) == 0xBB && (bytes[2] & 0xFF) == 0xBF) {
+            offset = 3;
+        }
+        int len = Math.min(bytes.length - offset, 256);
+        if (len <= 0) {
+            return false;
+        }
+        String head = new String(bytes, offset, len, StandardCharsets.UTF_8).trim().toLowerCase(Locale.ROOT);
+        return head.startsWith("<!doctype html")
+            || head.startsWith("<html")
+            || head.startsWith("<svg")
+            || head.startsWith("<script")
+            || head.startsWith("<?xml");
     }
 
     private List<VaultPublicAssetVo> listPublicAssets(String ownerType, Long ownerId) {
@@ -1380,6 +1702,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         vo.setViewCount(share.getViewCount());
         vo.setLastSyncedAt(share.getLastSyncedAt());
         vo.setCreateTime(share.getCreateTime());
+        vo.setReviewStatus(effectiveReviewStatus(share.getReviewStatus()));
+        vo.setReviewRemark(share.getReviewRemark());
+        vo.setReviewedAt(share.getReviewedAt());
         return vo;
     }
 
@@ -1403,6 +1728,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         vo.setDomainVerifyToken(site.getDomainVerifyToken());
         vo.setDomainVerified(Boolean.TRUE.equals(site.getDomainVerified()));
         vo.setDomainVerifiedAt(site.getDomainVerifiedAt());
+        vo.setReviewStatus(effectiveReviewStatus(site.getReviewStatus()));
+        vo.setReviewRemark(site.getReviewRemark());
+        vo.setReviewedAt(site.getReviewedAt());
         vo.setPages(pages);
         return vo;
     }

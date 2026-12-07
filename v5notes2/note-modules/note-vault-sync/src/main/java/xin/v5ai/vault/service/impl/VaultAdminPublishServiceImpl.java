@@ -64,6 +64,12 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private static final String STATUS_REVOKED = "0";
     private static final Set<String> ALLOWED_SHARE_STATUS = Set.of("active", "expired", "revoked");
     private static final Set<String> ALLOWED_VISIBILITIES = Set.of("private", "unlisted", "public");
+    private static final Set<String> ALLOWED_OWNER_TYPES = Set.of(OWNER_SHARE, OWNER_SITE);
+    private static final Set<String> ALLOWED_REVIEW_STATUS = Set.of(
+        VaultPublishServiceImpl.REVIEW_PENDING,
+        VaultPublishServiceImpl.REVIEW_APPROVED,
+        VaultPublishServiceImpl.REVIEW_REJECTED
+    );
 
     private final VaultAdminMapper adminMapper;
     private final VaultShareNoteMapper shareNoteMapper;
@@ -73,6 +79,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private final VaultPublishReleaseMapper publishReleaseMapper;
     private final VaultPublishDailyStatMapper publishDailyStatMapper;
     private final JsonMapper jsonMapper;
+    private final xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper;
 
     @Autowired
     public VaultAdminPublishServiceImpl(
@@ -83,7 +90,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultPublishAssetMapper publishAssetMapper,
         VaultPublishReleaseMapper publishReleaseMapper,
         VaultPublishDailyStatMapper publishDailyStatMapper,
-        ObjectProvider<JsonMapper> jsonMapperProvider
+        ObjectProvider<JsonMapper> jsonMapperProvider,
+        ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReviewLogMapper> reviewLogMapperProvider
     ) {
         this(
             adminMapper,
@@ -95,7 +103,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishDailyStatMapper,
             jsonMapperProvider != null && jsonMapperProvider.getIfAvailable() != null
                 ? jsonMapperProvider.getIfAvailable()
-                : JsonMapper.builder().build()
+                : JsonMapper.builder().build(),
+            reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null
         );
     }
 
@@ -116,7 +125,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishAssetMapper,
             publishReleaseMapper,
             publishDailyStatMapper,
-            JsonMapper.builder().build()
+            JsonMapper.builder().build(),
+            null
         );
     }
 
@@ -130,6 +140,30 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultPublishDailyStatMapper publishDailyStatMapper,
         JsonMapper jsonMapper
     ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            jsonMapper,
+            null
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        JsonMapper jsonMapper,
+        xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper
+    ) {
         this.adminMapper = adminMapper;
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
@@ -138,6 +172,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         this.publishReleaseMapper = publishReleaseMapper;
         this.publishDailyStatMapper = publishDailyStatMapper;
         this.jsonMapper = jsonMapper != null ? jsonMapper : JsonMapper.builder().build();
+        this.reviewLogMapper = reviewLogMapper;
     }
 
     @Override
@@ -149,6 +184,13 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         vo.setShareEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SHARE_ENABLE), false));
         vo.setSitePublishEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE), false));
         vo.setBlockPublicReadWhenDisabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED), true));
+        vo.setReviewEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_REVIEW_ENABLE), false));
+        vo.setReviewNotifyAdminEmail(cfg.getOrDefault(VaultPublishServiceImpl.KEY_REVIEW_NOTIFY_ADMIN_EMAIL, ""));
+        vo.setAdminBaseUrl(cfg.getOrDefault(VaultPublishServiceImpl.KEY_ADMIN_BASE_URL, ""));
+        vo.setAllowedAssetMimes(cfg.getOrDefault(VaultPublishServiceImpl.KEY_ALLOWED_ASSET_MIMES,
+            VaultPublishServiceImpl.DEFAULT_ALLOWED_ASSET_MIMES));
+        vo.setSensitiveWordEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE), false));
+        vo.setPendingReviewCount(toLong(counts, "pendingReviewCount"));
         vo.setActiveShareCount(toLong(counts, "activeShareCount"));
         vo.setRevokedShareCount(toLong(counts, "revokedShareCount"));
         vo.setSiteCount(toLong(counts, "siteCount"));
@@ -172,6 +214,31 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         evictSysConfigCache(VaultPublishServiceImpl.KEY_SHARE_ENABLE);
         evictSysConfigCache(VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE);
         evictSysConfigCache(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED);
+        if (bo.getReviewEnabled() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_REVIEW_ENABLE,
+                String.valueOf(Boolean.TRUE.equals(bo.getReviewEnabled())));
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_REVIEW_ENABLE);
+        }
+        if (bo.getReviewNotifyAdminEmail() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_REVIEW_NOTIFY_ADMIN_EMAIL,
+                bo.getReviewNotifyAdminEmail().trim());
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_REVIEW_NOTIFY_ADMIN_EMAIL);
+        }
+        if (bo.getAdminBaseUrl() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_ADMIN_BASE_URL,
+                bo.getAdminBaseUrl().trim());
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_ADMIN_BASE_URL);
+        }
+        if (bo.getAllowedAssetMimes() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_ALLOWED_ASSET_MIMES,
+                bo.getAllowedAssetMimes().trim());
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_ALLOWED_ASSET_MIMES);
+        }
+        if (bo.getSensitiveWordEnabled() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE,
+                String.valueOf(Boolean.TRUE.equals(bo.getSensitiveWordEnabled())));
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE);
+        }
         return getConfig();
     }
 
@@ -211,6 +278,10 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         vo.setContentHash(share.getContentHash());
         vo.setSizeBytes(share.getSizeBytes() == null ? 0L : share.getSizeBytes());
         vo.setContent(share.getContent() == null ? "" : share.getContent());
+        vo.setReviewStatus(share.getReviewStatus() == null ? VaultPublishServiceImpl.REVIEW_APPROVED : share.getReviewStatus());
+        vo.setReviewRemark(share.getReviewRemark());
+        vo.setSubmittedAt(share.getSubmittedAt());
+        vo.setReviewedAt(share.getReviewedAt());
         vo.setAssets(assets.stream().map(VaultAdminPublishServiceImpl::toAssetVo).toList());
         return vo;
     }
@@ -542,6 +613,100 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "附件内容为空");
         }
         return asset;
+    }
+
+    @Override
+    public PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo> listReviews(
+        String ownerType, String reviewStatus, String keyword, PageQuery pageQuery) {
+        String normalizedType = normalizeFilter(ownerType, ALLOWED_OWNER_TYPES, "ownerType 无效");
+        String normalizedStatus = normalizeFilter(reviewStatus, ALLOWED_REVIEW_STATUS, "reviewStatus 无效");
+        Page<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo> page = adminMapper.selectReviewPage(
+            pageQuery.build(),
+            normalizedType,
+            normalizedStatus,
+            blankToNull(keyword)
+        );
+        return PageResult.build(page.getRecords(), page.getTotal());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void approveReview(String ownerType, Long ownerId, Long reviewerId) {
+        String normalizedType = normalizeRequiredOwnerType(ownerType);
+        Date now = new Date();
+        if (OWNER_SHARE.equals(normalizedType)) {
+            VaultShareNote share = requireShare(ownerId);
+            share.setReviewStatus(VaultPublishServiceImpl.REVIEW_APPROVED);
+            share.setReviewRemark(null);
+            share.setReviewedBy(reviewerId);
+            share.setReviewedAt(now);
+            share.setUpdateTime(now);
+            shareNoteMapper.updateById(share);
+        } else {
+            VaultPublishSite site = requireSite(ownerId);
+            site.setReviewStatus(VaultPublishServiceImpl.REVIEW_APPROVED);
+            site.setReviewRemark(null);
+            site.setReviewedBy(reviewerId);
+            site.setReviewedAt(now);
+            site.setUpdateTime(now);
+            publishSiteMapper.updateById(site);
+        }
+        recordReviewLog(normalizedType, ownerId, "approve", reviewerId, null, now);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void rejectReview(String ownerType, Long ownerId, String reason, Long reviewerId) {
+        String normalizedType = normalizeRequiredOwnerType(ownerType);
+        String cleanReason = blankToNull(reason);
+        if (cleanReason == null) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "驳回原因不能为空");
+        }
+        Date now = new Date();
+        if (OWNER_SHARE.equals(normalizedType)) {
+            VaultShareNote share = requireShare(ownerId);
+            share.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
+            share.setReviewRemark(cleanReason);
+            share.setReviewedBy(reviewerId);
+            share.setReviewedAt(now);
+            share.setUpdateTime(now);
+            shareNoteMapper.updateById(share);
+        } else {
+            VaultPublishSite site = requireSite(ownerId);
+            site.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
+            site.setReviewRemark(cleanReason);
+            site.setReviewedBy(reviewerId);
+            site.setReviewedAt(now);
+            site.setUpdateTime(now);
+            publishSiteMapper.updateById(site);
+        }
+        recordReviewLog(normalizedType, ownerId, "reject", reviewerId, cleanReason, now);
+    }
+
+    private void recordReviewLog(String ownerType, Long ownerId, String action, Long operatorId, String remark, Date now) {
+        if (reviewLogMapper == null) {
+            return;
+        }
+        xin.v5ai.vault.domain.VaultPublishReviewLog log = new xin.v5ai.vault.domain.VaultPublishReviewLog();
+        log.setOwnerType(ownerType);
+        log.setOwnerId(ownerId);
+        log.setAction(action);
+        log.setOperatorId(operatorId);
+        log.setRemark(remark);
+        log.setCreateTime(now);
+        reviewLogMapper.insert(log);
+    }
+
+    private static String normalizeRequiredOwnerType(String raw) {
+        String clean = blankToNull(raw);
+        if (clean == null) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerType 不能为空");
+        }
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (!ALLOWED_OWNER_TYPES.contains(lower)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerType 无效");
+        }
+        return lower;
     }
 
     private VaultShareNote requireShare(Long shareId) {

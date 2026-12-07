@@ -8,11 +8,13 @@ export interface PublishAssetUploadPayload {
 export interface PublishFeatures {
   shareEnabled: boolean
   sitePublishEnabled: boolean
+  reviewRequired?: boolean
 }
 
 export type ShareExpiresIn = '7d' | '30d' | 'never'
 export type PasswordAction = 'keep' | 'set' | 'clear'
 export type SiteVisibility = 'private' | 'unlisted' | 'public'
+export type PublishReviewStatus = 'approved' | 'pending' | 'rejected'
 
 export interface VaultShareItem {
   shareId: string
@@ -31,6 +33,9 @@ export interface VaultShareItem {
   viewCount: number
   lastSyncedAt: string
   createTime?: string | null
+  reviewStatus?: PublishReviewStatus
+  reviewRemark?: string | null
+  reviewedAt?: string | null
 }
 
 export interface VaultShareUpsertPayload {
@@ -82,6 +87,9 @@ export interface VaultPublishSiteItem {
   domainVerifyToken: string | null
   domainVerified: boolean
   domainVerifiedAt: string | null
+  reviewStatus?: PublishReviewStatus
+  reviewRemark?: string | null
+  reviewedAt?: string | null
   pages: VaultPublishPageMeta[]
 }
 
@@ -139,6 +147,8 @@ export interface VaultSitePublishResult {
   totalBytes: number
   publicUrl: string
   lastPublishAt: string
+  reviewStatus?: PublishReviewStatus
+  reviewRemark?: string | null
   pages: VaultPublishPageMeta[]
 }
 

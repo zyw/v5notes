@@ -31,6 +31,18 @@
             {{ $t('vault.files.downloadAsset') }}
           </el-button>
         </div>
+        <div v-else-if="isMarkdownContent && content.body" class="markdown-box" aria-readonly="true">
+          <V5Editor
+            :key="`${content.vaultId}:${content.fileId}:${content.rev}`"
+            :model-value="content.body"
+            :locale="v5mdLocale"
+            :theme="v5mdTheme"
+            :editable="false"
+            :plugins="v5mdPlugins"
+            placeholder=""
+          />
+        </div>
+        <div v-else-if="isMarkdownContent" class="empty-state">{{ $t('vault.files.emptyBody') }}</div>
         <pre v-else class="code-box">{{ content.body || $t('vault.files.emptyBody') }}</pre>
       </template>
     </div>
@@ -38,8 +50,13 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
+import { V5Editor } from '@v5md/vue';
 import { downloadVaultAssetBlob, getVaultFileContent } from '@/api/vault/spaces';
 import type { VaultAdminFileContent } from '@/api/vault/spaces/types';
+import { useV5md } from '@/composables/useV5md';
+
+const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
 
 const props = defineProps<{
   modelValue: boolean;
@@ -53,6 +70,10 @@ const emit = defineEmits<{
 
 const loading = ref(false);
 const content = ref<VaultAdminFileContent | null>(null);
+const isMarkdownContent = computed(() => {
+  if (!content.value) return false;
+  return content.value.fileType === 'note' || /\.(md|markdown)$/i.test(content.value.path || '');
+});
 
 const formatBytes = (value?: number) => {
   const bytes = Number(value) || 0;
@@ -106,6 +127,32 @@ watch(
 
 .meta-desc {
   margin-bottom: 12px;
+}
+
+.markdown-box {
+  max-height: 460px;
+  overflow: auto;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  background: var(--el-bg-color);
+
+  :deep(.v5md-host) {
+    width: 100%;
+  }
+
+  :deep(.v5md) {
+    display: block;
+  }
+
+  :deep(.v5md .v5-toolbar),
+  :deep(.v5md .v5-outline) {
+    display: none !important;
+  }
+
+  :deep(.v5md .v5-doc) {
+    min-height: 0;
+    padding: 16px 20px 28px;
+  }
 }
 
 .code-box {

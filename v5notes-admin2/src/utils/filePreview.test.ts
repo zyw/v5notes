@@ -15,6 +15,9 @@ describe('filePreview MIME fallback', () => {
     expect(resolvePreviewKind('', shaName, 'video/ogg')).toBe('video');
     expect(resolvePreviewKind('', shaName, 'application/pdf')).toBe('viewer');
     expect(resolvePreviewKind('', shaName, 'text/plain; charset=utf-8')).toBe('text');
+    expect(resolvePreviewKind('', shaName, 'text/markdown; charset=utf-8')).toBe('markdown');
+    expect(resolvePreviewKind('md', 'README.md')).toBe('markdown');
+    expect(resolvePreviewKind('markdown', 'guide.markdown')).toBe('markdown');
     expect(isPreviewable('', shaName, 'image/png')).toBe(true);
     expect(isPreviewable('', shaName, 'video/mp4')).toBe(true);
   });

@@ -5,6 +5,7 @@ import VxeUIPlugin, { VxeUI } from 'vxe-pc-ui';
 import VxeTablePlugin from 'vxe-table';
 import 'virtual:uno.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
+import '@v5md/view/theme.css';
 import '@/assets/styles/index.scss';
 import 'highlight.js/styles/atom-one-dark.css';
 import 'highlight.js/lib/common';

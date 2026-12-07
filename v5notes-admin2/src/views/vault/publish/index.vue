@@ -52,6 +52,9 @@
             <el-tag size="small" :type="config?.sitePublishEnabled ? 'success' : 'info'" disable-transitions>
               {{ $t('vault.publish.tabSites') }}
             </el-tag>
+            <el-tag size="small" :type="config?.reviewEnabled ? 'warning' : 'info'" disable-transitions>
+              {{ $t('vault.publish.tabReviews') }}
+            </el-tag>
           </div>
         </div>
       </template>
@@ -146,6 +149,14 @@
             <el-table-column :label="$t('vault.publish.shareStatus')" width="96" align="center">
               <template #default="{ row }">
                 <el-tag size="small" :type="shareStatusTag(row)">{{ shareStatusLabel(row) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.reviewStatus')" width="96" align="center">
+              <template #default="{ row }">
+                <el-tooltip v-if="row.reviewRemark" :content="row.reviewRemark" placement="top">
+                  <el-tag size="small" :type="reviewTagType(row.reviewStatus)">{{ reviewLabel(row.reviewStatus) }}</el-tag>
+                </el-tooltip>
+                <el-tag v-else size="small" :type="reviewTagType(row.reviewStatus)">{{ reviewLabel(row.reviewStatus) }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column :label="$t('vault.publish.views')" width="130" align="center">
@@ -287,6 +298,14 @@
                 <el-tag size="small" :type="visibilityTagType(row.visibility)">{{ visibilityLabel(row.visibility) }}</el-tag>
               </template>
             </el-table-column>
+            <el-table-column :label="$t('vault.publish.reviewStatus')" width="96" align="center">
+              <template #default="{ row }">
+                <el-tooltip v-if="row.reviewRemark" :content="row.reviewRemark" placement="top">
+                  <el-tag size="small" :type="reviewTagType(row.reviewStatus)">{{ reviewLabel(row.reviewStatus) }}</el-tag>
+                </el-tooltip>
+                <el-tag v-else size="small" :type="reviewTagType(row.reviewStatus)">{{ reviewLabel(row.reviewStatus) }}</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column :label="$t('vault.publish.customDomain')" min-width="175" :show-overflow-tooltip="true">
               <template #default="{ row }">
                 <div v-if="row.customDomain" class="domain-cell">
@@ -357,7 +376,150 @@
           />
         </el-tab-pane>
 
-        <!-- 3. 功能开关 -->
+        <!-- 3. 待审批 -->
+        <el-tab-pane name="reviews">
+          <template #label>
+            <span class="tab-badge-label">
+              {{ $t('vault.publish.tabReviews') }}
+              <el-badge v-if="(config?.pendingReviewCount || 0) > 0" :value="config?.pendingReviewCount" :max="99" class="tab-badge" />
+            </span>
+          </template>
+
+          <el-form ref="reviewQueryFormRef" :model="reviewQuery" :inline="true" class="query-form">
+            <el-form-item :label="$t('vault.publish.shareKeyword')" prop="keyword">
+              <el-input
+                v-model="reviewQuery.keyword"
+                :placeholder="$t('vault.publish.reviewKeywordPh')"
+                clearable
+                style="width: 240px"
+                @keyup.enter="searchReviews"
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.reviewType')" prop="ownerType">
+              <el-select
+                v-model="reviewQuery.ownerType"
+                :placeholder="$t('vault.publish.reviewTypeAll')"
+                clearable
+                style="width: 130px"
+                @change="searchReviews"
+              >
+                <el-option :label="$t('vault.publish.reviewTypeShare')" value="share" />
+                <el-option :label="$t('vault.publish.reviewTypeSite')" value="site" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.reviewStatus')" prop="reviewStatus">
+              <el-select
+                v-model="reviewQuery.reviewStatus"
+                :placeholder="$t('vault.publish.reviewAll')"
+                clearable
+                style="width: 130px"
+                @change="searchReviews"
+              >
+                <el-option :label="$t('vault.publish.reviewPending')" value="pending" />
+                <el-option :label="$t('vault.publish.reviewRejected')" value="rejected" />
+                <el-option :label="$t('vault.publish.reviewApproved')" value="approved" />
+              </el-select>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" icon="Search" @click="searchReviews">{{ $t('common.search') }}</el-button>
+              <el-button icon="Refresh" @click="resetReviews">{{ $t('common.reset') }}</el-button>
+            </el-form-item>
+          </el-form>
+
+          <error-state
+            v-if="reviewErrorInfo"
+            :kind="reviewErrorInfo.kind"
+            :title="reviewErrorInfo.title"
+            :message="reviewErrorInfo.message"
+            @retry="loadReviews"
+          />
+          <el-table v-else v-loading="reviewLoading && reviews.length > 0" :data="reviews" class="data-table">
+            <el-table-column :label="$t('vault.publish.reviewType')" width="110" align="center">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.ownerType === 'site' ? 'primary' : 'info'">
+                  {{ row.ownerType === 'site' ? $t('vault.publish.reviewTypeSite') : $t('vault.publish.reviewTypeShare') }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.noteTitle')" min-width="220" :show-overflow-tooltip="true">
+              <template #default="{ row }">
+                <div class="stack-cell">
+                  <span class="primary-line">{{ row.title }}</span>
+                  <span class="sub-line">{{ row.targetRef }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.owner')" min-width="145" :show-overflow-tooltip="true">
+              <template #default="{ row }">{{ row.nickName || row.userName || row.userId }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.reviewStatus')" width="100" align="center">
+              <template #default="{ row }">
+                <el-tooltip v-if="row.reviewRemark" :content="row.reviewRemark" placement="top">
+                  <el-tag size="small" :type="reviewTagType(row.reviewStatus)">{{ reviewLabel(row.reviewStatus) }}</el-tag>
+                </el-tooltip>
+                <el-tag v-else size="small" :type="reviewTagType(row.reviewStatus)">{{ reviewLabel(row.reviewStatus) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.pagesAndBytes')" width="145" align="center">
+              <template #default="{ row }">
+                <div class="stack-cell is-center">
+                  <span class="primary-line">{{ row.publishedCount }} · {{ formatBytes(row.sizeBytes) }}</span>
+                  <span v-if="row.assetCount > 0" class="sub-line">{{ $t('vault.publish.assetsCount', { count: row.assetCount }) }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.submittedAt')" width="165" align="center">
+              <template #default="{ row }">{{ parseTime(row.submittedAt) || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('common.operate')" width="136" align="center" class-name="small-padding fixed-width">
+              <template #default="{ row }">
+                <el-tooltip :content="$t('vault.publish.preview')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:content']"
+                    link
+                    type="primary"
+                    icon="View"
+                    :aria-label="$t('vault.publish.preview')"
+                    @click="openReviewTarget(row)"
+                  />
+                </el-tooltip>
+                <el-tooltip v-if="row.reviewStatus !== 'approved'" :content="$t('vault.publish.approve')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:review']"
+                    link
+                    type="success"
+                    icon="Select"
+                    :aria-label="$t('vault.publish.approve')"
+                    @click="handleApproveReview(row)"
+                  />
+                </el-tooltip>
+                <el-tooltip v-if="row.reviewStatus !== 'rejected'" :content="$t('vault.publish.reject')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:review']"
+                    link
+                    type="danger"
+                    icon="CloseBold"
+                    :aria-label="$t('vault.publish.reject')"
+                    @click="handleRejectReview(row)"
+                  />
+                </el-tooltip>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <table-skeleton v-if="reviewLoading" :rows="6" />
+              <div v-else class="empty-hint">{{ $t('common.noData') }}</div>
+            </template>
+          </el-table>
+          <pagination
+            v-show="reviewTotal > 0 && !reviewErrorInfo"
+            :total="reviewTotal"
+            v-model:page="reviewQuery.pageNum"
+            v-model:limit="reviewQuery.pageSize"
+            @pagination="loadReviews"
+          />
+        </el-tab-pane>
+
+        <!-- 4. 功能开关 -->
         <el-tab-pane :label="$t('vault.publish.tabConfig')" name="config">
           <el-form v-loading="configLoading" :model="configForm" label-width="220px" class="config-form">
             <el-form-item :label="$t('vault.publish.shareEnableLabel')">
@@ -368,6 +530,34 @@
             </el-form-item>
             <el-form-item :label="$t('vault.publish.blockReadLabel')">
               <el-switch v-model="configForm.blockPublicReadWhenDisabled" />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.reviewEnableLabel')">
+              <el-switch v-model="configForm.reviewEnabled" />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.reviewNotifyEmailLabel')">
+              <el-input
+                v-model="configForm.reviewNotifyAdminEmail"
+                :placeholder="$t('vault.publish.reviewNotifyEmailPh')"
+                clearable
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.adminBaseUrlLabel')">
+              <el-input
+                v-model="configForm.adminBaseUrl"
+                :placeholder="$t('vault.publish.adminBaseUrlPh')"
+                clearable
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.allowedAssetMimesLabel')">
+              <el-input
+                v-model="configForm.allowedAssetMimes"
+                type="textarea"
+                :rows="2"
+                :placeholder="$t('vault.publish.allowedAssetMimesPh')"
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.sensitiveWordEnableLabel')">
+              <el-switch v-model="configForm.sensitiveWordEnabled" />
             </el-form-item>
             <el-form-item>
               <el-button
@@ -397,6 +587,7 @@
       :share-id="previewShareId"
       :site-id="previewSiteId"
       :page-id="previewPageId"
+      @reviewed="onReviewed"
     />
   </div>
 </template>
@@ -407,11 +598,15 @@ import { useI18n } from 'vue-i18n';
 import ErrorState from '@/components/ErrorState/ErrorState.vue';
 import TableSkeleton from '@/components/Skeleton/TableSkeleton.vue';
 import {
+  approveVaultReview,
   deleteVaultShare,
   deleteVaultSite,
   getVaultPublishConfig,
+  getVaultSite,
+  listVaultReviews,
   listVaultShares,
   listVaultSites,
+  rejectVaultReview,
   revokeVaultShare,
   updateVaultPublishConfig,
   updateVaultSiteVisibility
@@ -419,6 +614,8 @@ import {
 import type {
   VaultAdminPublishConfig,
   VaultAdminPublishConfigForm,
+  VaultAdminReviewItem,
+  VaultAdminReviewQuery,
   VaultAdminShare,
   VaultAdminShareQuery,
   VaultAdminSite,
@@ -431,9 +628,10 @@ import PublishPreviewDialog from './publish-preview-dialog.vue';
 import SiteDetailDrawer from './site-detail-drawer.vue';
 
 const { t } = useI18n();
+const route = useRoute();
 const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 
-const activeTab = ref<'shares' | 'sites' | 'config'>('shares');
+const activeTab = ref<'shares' | 'sites' | 'reviews' | 'config'>('shares');
 
 const configLoading = ref(false);
 const configSaving = ref(false);
@@ -441,7 +639,25 @@ const config = ref<VaultAdminPublishConfig | null>(null);
 const configForm = ref<VaultAdminPublishConfigForm>({
   shareEnabled: false,
   sitePublishEnabled: false,
-  blockPublicReadWhenDisabled: true
+  blockPublicReadWhenDisabled: true,
+  reviewEnabled: false,
+  reviewNotifyAdminEmail: '',
+  adminBaseUrl: '',
+  allowedAssetMimes: '',
+  sensitiveWordEnabled: false
+});
+
+const reviewLoading = ref(false);
+const reviewErrorInfo = ref<ErrorInfo | null>(null);
+const reviews = ref<VaultAdminReviewItem[]>([]);
+const reviewTotal = ref(0);
+const reviewQueryFormRef = ref<ElFormInstance>();
+const reviewQuery = ref<VaultAdminReviewQuery>({
+  pageNum: 1,
+  pageSize: 20,
+  ownerType: undefined,
+  reviewStatus: 'pending',
+  keyword: undefined
 });
 
 const shareLoading = ref(false);
@@ -526,6 +742,18 @@ const visibilityTagType = (v: string) => {
   return 'info';
 };
 
+const reviewTagType = (status?: string) => {
+  if (status === 'pending') return 'warning';
+  if (status === 'rejected') return 'danger';
+  return 'success';
+};
+
+const reviewLabel = (status?: string) => {
+  if (status === 'pending') return t('vault.publish.reviewPending');
+  if (status === 'rejected') return t('vault.publish.reviewRejected');
+  return t('vault.publish.reviewApproved');
+};
+
 const loadConfig = async () => {
   configLoading.value = true;
   try {
@@ -534,7 +762,12 @@ const loadConfig = async () => {
     configForm.value = {
       shareEnabled: res.data.shareEnabled,
       sitePublishEnabled: res.data.sitePublishEnabled,
-      blockPublicReadWhenDisabled: res.data.blockPublicReadWhenDisabled
+      blockPublicReadWhenDisabled: res.data.blockPublicReadWhenDisabled,
+      reviewEnabled: Boolean(res.data.reviewEnabled),
+      reviewNotifyAdminEmail: res.data.reviewNotifyAdminEmail || '',
+      adminBaseUrl: res.data.adminBaseUrl || '',
+      allowedAssetMimes: res.data.allowedAssetMimes || '',
+      sensitiveWordEnabled: Boolean(res.data.sensitiveWordEnabled)
     };
   } finally {
     configLoading.value = false;
@@ -605,7 +838,90 @@ const resetSites = () => {
   searchSites();
 };
 
-const switchTab = (name: 'shares' | 'sites' | 'config') => {
+const loadReviews = async () => {
+  reviewLoading.value = true;
+  try {
+    const res = await listVaultReviews(reviewQuery.value);
+    reviews.value = res.data.rows || [];
+    reviewTotal.value = res.data.total || 0;
+    reviewErrorInfo.value = null;
+  } catch (err) {
+    reviewErrorInfo.value = classifyRequestError(err);
+  } finally {
+    reviewLoading.value = false;
+  }
+};
+
+const searchReviews = () => {
+  reviewQuery.value.pageNum = 1;
+  loadReviews();
+};
+
+const resetReviews = () => {
+  reviewQueryFormRef.value?.resetFields();
+  reviewQuery.value.keyword = undefined;
+  reviewQuery.value.ownerType = undefined;
+  reviewQuery.value.reviewStatus = 'pending';
+  searchReviews();
+};
+
+const openReviewTarget = async (raw: any) => {
+  const row = raw as VaultAdminReviewItem;
+  if (row.ownerType === 'share') {
+    previewMode.value = 'share';
+    previewShareId.value = row.ownerId;
+    previewSiteId.value = undefined;
+    previewPageId.value = undefined;
+    previewOpen.value = true;
+  } else {
+    const res = await getVaultSite(row.ownerId);
+    activeSite.value = res.data;
+    drawerOpen.value = true;
+  }
+};
+
+const handleApproveReview = async (raw: any) => {
+  const row = raw as VaultAdminReviewItem;
+  try {
+    await ElMessageBox.confirm(t('vault.publish.approveConfirm', { title: row.title }), t('common.warning'), {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      type: 'info'
+    });
+  } catch {
+    return;
+  }
+  await approveVaultReview(row.ownerType, row.ownerId);
+  proxy?.$modal.msgSuccess(t('vault.publish.approveSuccess'));
+  await Promise.all([loadReviews(), loadConfig()]);
+};
+
+const handleRejectReview = async (raw: any) => {
+  const row = raw as VaultAdminReviewItem;
+  let reason = '';
+  try {
+    const res = await ElMessageBox.prompt(
+      t('vault.publish.rejectPrompt', { title: row.title }),
+      t('vault.publish.rejectTitle'),
+      {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        confirmButtonClass: 'el-button--danger',
+        type: 'warning',
+        inputPlaceholder: t('vault.publish.rejectReasonPh'),
+        inputValidator: (input) => (input?.trim() ? true : t('vault.publish.rejectReasonRequired'))
+      }
+    );
+    reason = res.value.trim();
+  } catch {
+    return;
+  }
+  await rejectVaultReview(row.ownerType, row.ownerId, reason);
+  proxy?.$modal.msgSuccess(t('vault.publish.rejectSuccess'));
+  await Promise.all([loadReviews(), loadConfig()]);
+};
+
+const switchTab = (name: 'shares' | 'sites' | 'reviews' | 'config') => {
   if (activeTab.value === name) return;
   activeTab.value = name;
   onTabChange(name);
@@ -614,6 +930,7 @@ const switchTab = (name: 'shares' | 'sites' | 'config') => {
 const onTabChange = (name: string | number) => {
   if (name === 'shares') loadShares();
   else if (name === 'sites') loadSites();
+  else if (name === 'reviews') loadReviews();
   else if (name === 'config') loadConfig();
 };
 
@@ -726,12 +1043,27 @@ const handleDeleteSite = async (raw: any) => {
 };
 
 const onDrawerChanged = async () => {
-  await Promise.all([loadSites(), loadConfig()]);
+  await Promise.all([loadSites(), loadConfig(), activeTab.value === 'reviews' ? loadReviews() : Promise.resolve()]);
+};
+
+const onReviewed = async () => {
+  await Promise.all([loadConfig(), loadShares(), activeTab.value === 'reviews' ? loadReviews() : Promise.resolve()]);
 };
 
 onMounted(() => {
   loadConfig();
-  loadShares();
+  const tabParam = String(route.query?.tab || '').toLowerCase();
+  if (tabParam === 'review' || tabParam === 'reviews') {
+    activeTab.value = 'reviews';
+    loadReviews();
+  } else if (tabParam === 'sites') {
+    activeTab.value = 'sites';
+    loadSites();
+  } else if (tabParam === 'config') {
+    activeTab.value = 'config';
+  } else {
+    loadShares();
+  }
 });
 </script>
 

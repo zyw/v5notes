@@ -31,6 +31,21 @@
         </div>
       </template>
 
+      <template v-else-if="!loading && kind === 'markdown'">
+        <div v-if="textContent.length" class="preview-markdown" aria-readonly="true">
+          <V5Editor
+            :key="markdownPreviewKey"
+            :model-value="textContent"
+            :locale="v5mdLocale"
+            :theme="v5mdTheme"
+            :editable="false"
+            :plugins="v5mdPlugins"
+            placeholder=""
+          />
+        </div>
+        <el-empty v-else :description="$t('file.preview.emptyText')" />
+      </template>
+
       <template v-else-if="!loading && kind === 'text'">
         <div v-if="textContent.length" class="preview-text">
           <pre class="preview-text__gutter" aria-hidden="true">{{ textGutter }}</pre>
@@ -65,11 +80,14 @@ import { FileViewer } from '@file-viewer/vue3';
 import officePreset from '@file-viewer/preset-office';
 import { archiveRenderer } from '@file-viewer/renderer-archive';
 import '@file-viewer/vue3/dist/file-viewer3.css';
+import { V5Editor } from '@v5md/vue';
 import FormDrawer from '@/components/FormDrawer/index.vue';
+import { useV5md } from '@/composables/useV5md';
 import { globalHeaders } from '@/utils/request';
 import { normalizeSuffix, resolvePreviewKind, videoMimeFromSuffix, type FilePreviewKind } from '@/utils/filePreview';
 
 const { t } = useI18n();
+const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
 
 defineOptions({
   components: { FileViewer }
@@ -115,6 +133,7 @@ const viewerOptions = {
 };
 
 const fileName = computed(() => props.fileName || t('file.preview.unnamed'));
+const markdownPreviewKey = computed(() => `${props.fileId ?? ''}:${props.fetchUrl ?? ''}:${fileName.value}`);
 const title = computed(() => fileName.value);
 const subtitle = computed(() => {
   const ext = normalizeSuffix(props.suffix, props.fileName, props.mimeType);
@@ -237,6 +256,13 @@ const loadPreview = async () => {
       return;
     }
 
+    if (kind.value === 'markdown') {
+      const text = (await blob.text()).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      if (seq !== loadSeq) return;
+      textContent.value = text;
+      return;
+    }
+
     if (kind.value === 'text') {
       const text = (await blob.text()).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       if (seq !== loadSeq) return;
@@ -344,6 +370,35 @@ watch(
   border-radius: 8px;
   background: #000;
   outline: none;
+}
+
+.preview-markdown {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 12px;
+  background: var(--el-bg-color);
+
+  :deep(.v5md-host) {
+    width: 100%;
+    min-height: 100%;
+  }
+
+  :deep(.v5md) {
+    display: block;
+    min-height: 100%;
+  }
+
+  :deep(.v5md .v5-toolbar),
+  :deep(.v5md .v5-outline) {
+    display: none !important;
+  }
+
+  :deep(.v5md .v5-doc) {
+    min-height: 0;
+    padding: 18px 24px 36px;
+  }
 }
 
 .preview-text {

@@ -157,7 +157,7 @@ async function createOrUpdateShare(forceSnapshotUpdate = false) {
       ? (passwordInput.value.trim() ? 'set' : 'keep')
       : (existingShare.value?.hasPassword ? 'clear' : 'keep')
 
-    await props.publish.upsertShare(
+    const saved = await props.publish.upsertShare(
       {
         vaultId: props.cloudVaultId || null,
         vaultName: props.vaultName || null,
@@ -173,7 +173,11 @@ async function createOrUpdateShare(forceSnapshotUpdate = false) {
     )
     passwordInput.value = ''
     showPassword.value = false
-    flashNotice(wasExisting ? '分享快照已更新' : '已生成单篇公开链接')
+    if (saved.reviewStatus === 'pending') {
+      flashNotice('已提交，等待管理员审批通过后即可公开访问')
+    } else {
+      flashNotice(wasExisting ? '分享快照已更新' : '已生成单篇公开链接')
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -332,9 +336,24 @@ onUnmounted(() => {
               <div class="share-hero-main">
                 <div class="share-hero-title-row">
                   <strong>单篇公开链接</strong>
-                  <span class="share-status-pill" :class="{ 'is-live': Boolean(existingShare) }">
+                  <span
+                    class="share-status-pill"
+                    :class="{
+                      'is-live': Boolean(existingShare) && existingShare?.reviewStatus !== 'pending' && existingShare?.reviewStatus !== 'rejected',
+                      'is-pending': existingShare?.reviewStatus === 'pending',
+                      'is-rejected': existingShare?.reviewStatus === 'rejected',
+                    }"
+                  >
                     <i aria-hidden="true" />
-                    {{ existingShare ? '已公开' : '未开启' }}
+                    {{
+                      !existingShare
+                        ? '未开启'
+                        : existingShare.reviewStatus === 'pending'
+                          ? '待审批'
+                          : existingShare.reviewStatus === 'rejected'
+                            ? '已驳回'
+                            : '已公开'
+                    }}
                   </span>
                 </div>
                 <div v-if="existingShare" class="share-hero-meta">
@@ -419,6 +438,16 @@ onUnmounted(() => {
                   </button>
                 </div>
               </section>
+
+              <!-- 审批状态提示条 -->
+              <div v-if="existingShare.reviewStatus === 'pending'" class="share-dirty-banner">
+                <div class="share-dirty-copy">
+                  <span>等待管理员审批通过后即可公开访问</span>
+                </div>
+              </div>
+              <div v-else-if="existingShare.reviewStatus === 'rejected'" class="share-feedback share-feedback--err" role="alert">
+                <span>审批未通过{{ existingShare.reviewRemark ? `：${existingShare.reviewRemark}` : '' }}</span>
+              </div>
 
               <!-- 内容变更提示条 -->
               <div v-if="snapshotDirty" class="share-dirty-banner">
@@ -857,7 +886,19 @@ onUnmounted(() => {
   color: var(--accent);
 }
 
-.share-status-pill.is-live i {
+.share-status-pill.is-pending {
+  background: color-mix(in srgb, #b8732a 14%, var(--panel));
+  color: #b8732a;
+}
+
+.share-status-pill.is-rejected {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.share-status-pill.is-live i,
+.share-status-pill.is-pending i,
+.share-status-pill.is-rejected i {
   opacity: 1;
 }
 

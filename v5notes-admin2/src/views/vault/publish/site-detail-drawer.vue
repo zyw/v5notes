@@ -25,6 +25,14 @@
         <el-tag v-else size="small" :type="visibilityTagType(currentSite.visibility)">
           {{ visibilityLabel(currentSite.visibility) }}
         </el-tag>
+        <el-tooltip v-if="currentSite.reviewRemark" :content="currentSite.reviewRemark" placement="top">
+          <el-tag size="small" :type="reviewTagType(currentSite.reviewStatus)">
+            {{ reviewLabel(currentSite.reviewStatus) }}
+          </el-tag>
+        </el-tooltip>
+        <el-tag v-else-if="currentSite.reviewStatus" size="small" :type="reviewTagType(currentSite.reviewStatus)">
+          {{ reviewLabel(currentSite.reviewStatus) }}
+        </el-tag>
 
         <template v-if="currentSite.customDomain">
           <el-tag size="small" :type="currentSite.domainVerified ? 'success' : 'warning'">
@@ -210,6 +218,14 @@
         </div>
       </el-tab-pane>
     </el-tabs>
+    <template v-if="currentSite && currentSite.visibility !== 'private' && currentSite.reviewStatus !== 'approved'" #footer>
+      <el-button v-hasPermi="['vault:publish:review']" type="danger" plain :loading="reviewBusy" @click="handleRejectSite">
+        {{ $t('vault.publish.reject') }}
+      </el-button>
+      <el-button v-hasPermi="['vault:publish:review']" type="primary" :loading="reviewBusy" @click="handleApproveSite">
+        {{ $t('vault.publish.approve') }}
+      </el-button>
+    </template>
   </el-drawer>
 </template>
 
@@ -218,7 +234,9 @@ import * as echarts from 'echarts';
 import type { EChartsOption } from 'echarts';
 import { useI18n } from 'vue-i18n';
 import {
+  approveVaultReview,
   clearVaultSiteDomain,
+  rejectVaultReview,
   downloadVaultPublishAssetBlob,
   getVaultSite,
   getVaultSiteStats,
@@ -259,6 +277,63 @@ const canManage = computed(() => checkPermi(['vault:publish:manage']));
 const currentSite = ref<VaultAdminSite | null>(null);
 const activeTab = ref('pages');
 const visibilitySaving = ref(false);
+const reviewBusy = ref(false);
+
+const reviewTagType = (status?: string) => {
+  if (status === 'pending') return 'warning';
+  if (status === 'rejected') return 'danger';
+  return 'success';
+};
+
+const reviewLabel = (status?: string) => {
+  if (status === 'pending') return t('vault.publish.reviewPending');
+  if (status === 'rejected') return t('vault.publish.reviewRejected');
+  return t('vault.publish.reviewApproved');
+};
+
+const handleApproveSite = async () => {
+  if (!currentSite.value) return;
+  reviewBusy.value = true;
+  try {
+    await approveVaultReview('site', currentSite.value.siteId);
+    proxy?.$modal.msgSuccess(t('vault.publish.approveSuccess'));
+    await refreshSiteHeader();
+    emit('changed');
+  } finally {
+    reviewBusy.value = false;
+  }
+};
+
+const handleRejectSite = async () => {
+  if (!currentSite.value) return;
+  let reason = '';
+  try {
+    const res = await ElMessageBox.prompt(
+      t('vault.publish.rejectPrompt', { title: currentSite.value.title }),
+      t('vault.publish.rejectTitle'),
+      {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        confirmButtonClass: 'el-button--danger',
+        type: 'warning',
+        inputPlaceholder: t('vault.publish.rejectReasonPh'),
+        inputValidator: (input) => (input?.trim() ? true : t('vault.publish.rejectReasonRequired'))
+      }
+    );
+    reason = res.value.trim();
+  } catch {
+    return;
+  }
+  reviewBusy.value = true;
+  try {
+    await rejectVaultReview('site', currentSite.value.siteId, reason);
+    proxy?.$modal.msgSuccess(t('vault.publish.rejectSuccess'));
+    await refreshSiteHeader();
+    emit('changed');
+  } finally {
+    reviewBusy.value = false;
+  }
+};
 
 const pageLoading = ref(false);
 const pages = ref<VaultAdminSitePage[]>([]);

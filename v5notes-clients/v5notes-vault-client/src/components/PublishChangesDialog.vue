@@ -272,7 +272,12 @@ async function commitPublish() {
       deletePaths,
       assets,
     })
-    emit('published', `已发布 ${result.publishedCount} 篇笔记至「${props.site.title}」`)
+    emit(
+      'published',
+      result.reviewStatus === 'pending'
+        ? '已提交，等待管理员审批通过后即可公开访问'
+        : `已发布 ${result.publishedCount} 篇笔记至「${props.site.title}」`,
+    )
     emit('close')
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)

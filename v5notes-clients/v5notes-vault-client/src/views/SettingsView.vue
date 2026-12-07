@@ -1098,7 +1098,9 @@ async function confirmRollbackRelease() {
     const res = await props.publish.rollbackSiteRelease(activePublishSite.value.siteId, target.releaseId)
     rollbackTarget.value = null
     await refreshSitePhaseCData(activePublishSite.value.siteId)
-    publishStatusMsg.value = `已回滚至 v${target.versionNo}（当前上线 ${res.publishedCount} 篇）`
+    publishStatusMsg.value = res.reviewStatus === 'pending'
+      ? `已回滚至 v${target.versionNo}，等待管理员审批通过后即可公开访问`
+      : `已回滚至 v${target.versionNo}（当前上线 ${res.publishedCount} 篇）`
   } catch (error) {
     publishError.value = error instanceof Error ? error.message : String(error)
     rollbackTarget.value = null
@@ -1177,7 +1179,7 @@ async function savePublishDraft() {
     const passwordAction = publishPwdEnabled.value
       ? (publishPwdInput.value.trim() ? 'set' : 'keep')
       : (activePublishSite.value?.hasPassword ? 'clear' : 'keep')
-    await props.publish.upsertSite(
+    const saved = await props.publish.upsertSite(
       {
         vaultId: props.sync?.syncStatus.value?.cloudVaultId || null,
         slug,
@@ -1192,7 +1194,9 @@ async function savePublishDraft() {
     )
     publishPwdInput.value = ''
     publishSaved.value = true
-    publishStatusMsg.value = '已保存站点设置'
+    publishStatusMsg.value = saved.reviewStatus === 'pending'
+      ? '已提交，等待管理员审批通过后即可公开访问'
+      : '已保存站点设置'
   } catch (error) {
     publishError.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -1858,7 +1862,11 @@ watch(publishDraft, () => {
               <span class="state">
                 {{
                   activePublishSite
-                    ? `已发布 ${activePublishSite.publishedCount} 篇`
+                    ? activePublishSite.reviewStatus === 'pending'
+                      ? `待审批 · 已发布 ${activePublishSite.publishedCount} 篇`
+                      : activePublishSite.reviewStatus === 'rejected'
+                        ? `已驳回 · 已发布 ${activePublishSite.publishedCount} 篇`
+                        : `已发布 ${activePublishSite.publishedCount} 篇`
                     : '默认全私有 · 按需勾选上线'
                 }}
               </span>
@@ -1868,6 +1876,12 @@ watch(publishDraft, () => {
                 <p>请先登录 V5Notes 账号以启用站点发布。</p>
               </div>
               <template v-else>
+                <div v-if="activePublishSite?.reviewStatus === 'pending'" class="book-note" style="margin-bottom:10px;">
+                  <p>站点变更已提交，等待管理员审批通过后即可公开访问。</p>
+                </div>
+                <p v-else-if="activePublishSite?.reviewStatus === 'rejected'" class="book-small book-danger-text" role="alert" style="margin:0 0 10px;">
+                  审批未通过{{ activePublishSite.reviewRemark ? `：${activePublishSite.reviewRemark}` : '' }}
+                </p>
                 <div class="pub-grid-two">
                   <label class="book-field">
                     <span>站点标题</span>

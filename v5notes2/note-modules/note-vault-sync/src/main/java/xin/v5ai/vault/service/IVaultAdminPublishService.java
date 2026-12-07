@@ -56,4 +56,10 @@ public interface IVaultAdminPublishService {
     VaultPublishStatsVo getSiteStats(Long siteId, int days);
 
     VaultPublishAsset requirePublishAssetForAdminRead(Long assetId);
+
+    PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo> listReviews(String ownerType, String reviewStatus, String keyword, PageQuery pageQuery);
+
+    void approveReview(String ownerType, Long ownerId, Long reviewerId);
+
+    void rejectReview(String ownerType, Long ownerId, String reason, Long reviewerId);
 }
