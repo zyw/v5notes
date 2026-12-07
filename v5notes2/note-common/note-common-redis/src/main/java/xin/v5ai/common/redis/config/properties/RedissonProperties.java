@@ -31,6 +31,11 @@ public class RedissonProperties {
     private int nettyThreads = Runtime.getRuntime().availableProcessors() * 2;
 
     /**
+     * 是否开启 TCP KeepAlive 保活探测，避免空闲连接变成半开死连接
+     */
+    private boolean tcpKeepAlive = true;
+
+    /**
      * 单机服务配置
      */
     private SingleServerConfig singleServerConfig;
@@ -68,9 +73,24 @@ public class RedissonProperties {
         private int idleConnectionTimeout;
 
         /**
+         * 建立连接超时，单位：毫秒
+         */
+        private int connectTimeout = 10000;
+
+        /**
          * 命令等待超时，单位：毫秒
          */
         private int timeout;
+
+        /**
+         * 连接心跳检测间隔，单位：毫秒（0 表示禁用）
+         */
+        private int pingConnectionInterval = 15000;
+
+        /**
+         * 命令重试次数
+         */
+        private int retryAttempts = 4;
 
         /**
          * 发布和订阅连接池大小
@@ -117,9 +137,24 @@ public class RedissonProperties {
         private int idleConnectionTimeout;
 
         /**
+         * 建立连接超时，单位：毫秒
+         */
+        private int connectTimeout = 10000;
+
+        /**
          * 命令等待超时，单位：毫秒
          */
         private int timeout;
+
+        /**
+         * 连接心跳检测间隔，单位：毫秒（0 表示禁用）
+         */
+        private int pingConnectionInterval = 15000;
+
+        /**
+         * 命令重试次数
+         */
+        private int retryAttempts = 4;
 
         /**
          * 发布和订阅连接池大小

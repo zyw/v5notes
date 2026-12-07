@@ -70,6 +70,8 @@ public class RedisConfig {
             CompositeCodec codec = new CompositeCodec(StringCodec.INSTANCE, jsonCodec, jsonCodec);
             config.setThreads(redissonProperties.getThreads())
                 .setNettyThreads(redissonProperties.getNettyThreads())
+                // 开启 TCP KeepAlive，避免跨网段/空闲连接变为半开死连接
+                .setTcpKeepAlive(redissonProperties.isTcpKeepAlive())
                 // 缓存 Lua 脚本 减少网络传输(redisson 大部分的功能都是基于 Lua 脚本实现)
                 .setUseScriptCache(true)
                 //设置redis key前缀
@@ -84,6 +86,9 @@ public class RedisConfig {
                 // 使用单机模式
                 config.useSingleServer()
                     .setTimeout(singleServerConfig.getTimeout())
+                    .setConnectTimeout(singleServerConfig.getConnectTimeout())
+                    .setPingConnectionInterval(singleServerConfig.getPingConnectionInterval())
+                    .setRetryAttempts(singleServerConfig.getRetryAttempts())
                     .setClientName(singleServerConfig.getClientName())
                     .setIdleConnectionTimeout(singleServerConfig.getIdleConnectionTimeout())
                     .setSubscriptionConnectionPoolSize(singleServerConfig.getSubscriptionConnectionPoolSize())
@@ -95,6 +100,9 @@ public class RedisConfig {
             if (ObjectUtil.isNotNull(clusterServersConfig)) {
                 config.useClusterServers()
                     .setTimeout(clusterServersConfig.getTimeout())
+                    .setConnectTimeout(clusterServersConfig.getConnectTimeout())
+                    .setPingConnectionInterval(clusterServersConfig.getPingConnectionInterval())
+                    .setRetryAttempts(clusterServersConfig.getRetryAttempts())
                     .setClientName(clusterServersConfig.getClientName())
                     .setIdleConnectionTimeout(clusterServersConfig.getIdleConnectionTimeout())
                     .setSubscriptionConnectionPoolSize(clusterServersConfig.getSubscriptionConnectionPoolSize())

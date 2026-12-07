@@ -118,6 +118,8 @@ redisson:
   threads: 16
   # Netty线程池数量
   nettyThreads: 32
+  # 开启 TCP KeepAlive，避免空闲连接变为半开死连接
+  tcpKeepAlive: true
   # 单节点配置
   singleServerConfig:
     # 客户端名称 不能用中文
@@ -127,9 +129,15 @@ redisson:
     # 连接池大小
     connectionPoolSize: 64
     # 连接空闲超时，单位：毫秒
-    idleConnectionTimeout: 10000
+    idleConnectionTimeout: 30000
+    # 建立连接超时，单位：毫秒
+    connectTimeout: 10000
     # 命令等待超时，单位：毫秒
-    timeout: 3000
+    timeout: 5000
+    # 连接心跳检测间隔，单位：毫秒（及时发现并剔除失效连接）
+    pingConnectionInterval: 15000
+    # 命令重试次数
+    retryAttempts: 4
     # 发布和订阅连接池大小
     subscriptionConnectionPoolSize: 50
 
