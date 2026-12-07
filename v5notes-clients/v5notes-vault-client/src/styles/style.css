@@ -7075,6 +7075,7 @@ button.dock-save:hover:not(:disabled) {
 .vault-appearance-card {
   width: min(468px, 100%);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   font-family: var(--font-ui);
 }
@@ -7083,6 +7084,7 @@ button.dock-save:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
 }
 
 .va-head h2 {
@@ -7117,6 +7119,7 @@ button.dock-save:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--bg);
@@ -7148,6 +7151,7 @@ button.dock-save:hover:not(:disabled) {
 }
 
 .va-preview-copy {
+  flex: 1;
   min-width: 0;
 }
 
@@ -7155,6 +7159,9 @@ button.dock-save:hover:not(:disabled) {
   display: block;
   font-size: 13.5px;
   font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .va-preview-copy span {
@@ -7169,6 +7176,8 @@ button.dock-save:hover:not(:disabled) {
 
 .va-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
 }
 
@@ -7186,6 +7195,7 @@ button.dock-save:hover:not(:disabled) {
   padding: 3px;
   gap: 2px;
   width: fit-content;
+  max-width: 100%;
 }
 
 .va-seg button {
@@ -7216,7 +7226,7 @@ button.dock-save:hover:not(:disabled) {
 
 .va-icon-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -7252,7 +7262,7 @@ button.dock-save:hover:not(:disabled) {
 
 .va-swatch-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 

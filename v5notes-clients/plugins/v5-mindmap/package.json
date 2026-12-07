@@ -1,0 +1,25 @@
+{
+  "name": "vault-plugin-v5-mindmap",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "基于 SimpleMindMap 的思维导图编辑器（.mind）",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "install:app": "node scripts/install.mjs",
+    "pack:zip": "node scripts/pack-zip.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev": "node scripts/build.mjs && node scripts/install.mjs"
+  },
+  "dependencies": {
+    "simple-mind-map": "^0.14.0"
+  },
+  "devDependencies": {
+    "@v5notes/vault-plugin-api": "file:../../packages/vault-plugin-api",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

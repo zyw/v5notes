@@ -31,6 +31,7 @@ const emit = defineEmits<{
 const badgeType = ref<VaultBadgeType>('auto')
 const badgeText = ref('')
 const badgeIcon = ref<VaultBadgeIconId>('book')
+const isComposingBadge = ref(false)
 const colorId = ref(VAULT_COLOR_PALETTE[0]!.id)
 const busy = ref(false)
 const error = ref<string | null>(null)
@@ -46,9 +47,14 @@ watch(
     badgeType.value = current.badgeType
     badgeText.value = current.badgeText ?? ''
     badgeIcon.value = current.badgeIcon ?? 'book'
+    isComposingBadge.value = false
   },
   { immediate: true },
 )
+
+watch(badgeType, () => {
+  isComposingBadge.value = false
+})
 
 const selectedColor = computed(
   () => VAULT_COLOR_PALETTE.find(s => s.id === colorId.value)?.color ?? VAULT_COLOR_PALETTE[0]!.color,
@@ -60,11 +66,25 @@ const previewBadge = computed<VaultBadgeConfig>(() => ({
   badgeIcon: badgeIcon.value,
 }))
 
-function onBadgeTextInput(event: Event) {
-  const input = event.target as HTMLInputElement
+function applyBadgeTextInput(input: HTMLInputElement) {
   const clamped = clampBadgeText(input.value)
   badgeText.value = clamped
   if (input.value !== clamped) input.value = clamped
+}
+
+function onBadgeCompositionStart() {
+  isComposingBadge.value = true
+}
+
+function onBadgeCompositionEnd(event: CompositionEvent) {
+  isComposingBadge.value = false
+  applyBadgeTextInput(event.target as HTMLInputElement)
+}
+
+function onBadgeTextInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (isComposingBadge.value || (event as InputEvent).isComposing) return
+  applyBadgeTextInput(input)
 }
 
 async function submit() {
@@ -95,7 +115,7 @@ async function submit() {
 
 function onKeydown(event: KeyboardEvent) {
   if (!props.open) return
-  if (event.key === 'Escape' && !busy.value) {
+  if (event.key === 'Escape' && !busy.value && !event.isComposing && !isComposingBadge.value) {
     event.preventDefault()
     emit('cancel')
   }
@@ -146,9 +166,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             :value="badgeText"
             type="text"
             class="va-text-input"
-            maxlength="4"
             placeholder="输入 1–2 个字符（如：研、AI）"
             autocomplete="off"
+            @compositionstart="onBadgeCompositionStart"
+            @compositionend="onBadgeCompositionEnd"
             @input="onBadgeTextInput"
           />
 

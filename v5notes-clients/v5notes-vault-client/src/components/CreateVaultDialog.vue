@@ -27,6 +27,7 @@ const colorId = ref(getPendingWelcomeColor().id)
 const badgeType = ref<VaultBadgeType>('auto')
 const badgeText = ref('')
 const badgeIcon = ref<VaultBadgeIconId>('book')
+const isComposingBadge = ref(false)
 const welcomeNote = ref(loadCreateWelcomeNotePref())
 const inputRef = ref<HTMLInputElement | null>(null)
 
@@ -39,6 +40,7 @@ watch(
       badgeType.value = 'auto'
       badgeText.value = ''
       badgeIcon.value = 'book'
+      isComposingBadge.value = false
       welcomeNote.value = loadCreateWelcomeNotePref()
       await nextTick()
       inputRef.value?.focus()
@@ -46,6 +48,10 @@ watch(
     }
   },
 )
+
+watch(badgeType, () => {
+  isComposingBadge.value = false
+})
 
 const selectedColor = computed(
   () => VAULT_COLOR_PALETTE.find(s => s.id === colorId.value)?.color ?? VAULT_COLOR_PALETTE[0]!.color,
@@ -57,16 +63,30 @@ const previewBadge = computed<VaultBadgeConfig>(() => ({
   badgeIcon: badgeIcon.value,
 }))
 
-function onBadgeTextInput(event: Event) {
-  const input = event.target as HTMLInputElement
+function applyBadgeTextInput(input: HTMLInputElement) {
   const clamped = clampBadgeText(input.value)
   badgeText.value = clamped
   if (input.value !== clamped) input.value = clamped
 }
 
+function onBadgeCompositionStart() {
+  isComposingBadge.value = true
+}
+
+function onBadgeCompositionEnd(event: CompositionEvent) {
+  isComposingBadge.value = false
+  applyBadgeTextInput(event.target as HTMLInputElement)
+}
+
+function onBadgeTextInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (isComposingBadge.value || (event as InputEvent).isComposing) return
+  applyBadgeTextInput(input)
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (!props.open) return
-  if (event.key === 'Escape' && !props.busy) {
+  if (event.key === 'Escape' && !props.busy && !event.isComposing && !isComposingBadge.value) {
     event.preventDefault()
     emit('cancel')
   }
@@ -139,9 +159,10 @@ function submit() {
             :value="badgeText"
             type="text"
             class="va-text-input"
-            maxlength="4"
             placeholder="输入 1–2 个字符（如：研、AI）"
             autocomplete="off"
+            @compositionstart="onBadgeCompositionStart"
+            @compositionend="onBadgeCompositionEnd"
             @input="onBadgeTextInput"
           />
 

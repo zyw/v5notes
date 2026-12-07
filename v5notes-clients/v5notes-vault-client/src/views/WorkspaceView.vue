@@ -3010,7 +3010,9 @@ defineExpose({
       :open="!!nameDialog"
       :title="
         nameDialog?.mode === 'note'
-          ? docKindById(nameDialog.docKind ?? MARKDOWN_KIND)?.label.replace('笔记', '') + '笔记'
+          ? (creatableKinds.find(k => k.id === (nameDialog?.docKind ?? MARKDOWN_KIND))?.newLabel
+              ?? docKindById(nameDialog.docKind ?? MARKDOWN_KIND)?.newLabel
+              ?? '新建笔记')
           : nameDialog?.mode === 'dir'
             ? '新建目录'
             : '重命名'
