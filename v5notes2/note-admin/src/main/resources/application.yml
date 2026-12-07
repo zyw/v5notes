@@ -209,6 +209,9 @@ xss:
     - /vault/v1/vaults/*/files/batch
     - /vault/v1/shares
     - /vault/v1/sites/*/publish
+    # Vault 插件/主题目录管理接口提交的是 main.js / theme.css 源码，不能被 HtmlUtil.cleanHtmlTag 破坏尖括号与标签（已有 VaultCatalogValidator 安全门禁校验）
+    - /vault/admin/catalog
+    - /vault/admin/catalog/**
 
 --- # 分布式锁 lock4j 全局配置
 lock4j:

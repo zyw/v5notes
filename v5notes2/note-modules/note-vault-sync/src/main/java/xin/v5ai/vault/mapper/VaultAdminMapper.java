@@ -71,6 +71,8 @@ public interface VaultAdminMapper {
 
     Map<String, Object> selectPublishOverviewCounts();
 
+    Map<String, Object> selectUserBasicById(@Param("userId") Long userId);
+
     Page<VaultAdminShareVo> selectSharePage(Page<VaultAdminShareVo> page,
                                             @Param("keyword") String keyword,
                                             @Param("status") String status,
@@ -81,4 +83,10 @@ public interface VaultAdminMapper {
                                           @Param("visibility") String visibility);
 
     VaultAdminSiteVo selectSiteById(@Param("siteId") Long siteId);
+
+    Page<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo> selectReviewPage(
+        Page<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo> page,
+        @Param("ownerType") String ownerType,
+        @Param("reviewStatus") String reviewStatus,
+        @Param("keyword") String keyword);
 }

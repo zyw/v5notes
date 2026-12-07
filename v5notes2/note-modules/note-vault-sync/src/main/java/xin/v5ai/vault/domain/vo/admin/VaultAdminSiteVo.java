@@ -34,6 +34,14 @@ public class VaultAdminSiteVo {
 
     private String visibility;
 
+    private String reviewStatus;
+
+    private String reviewRemark;
+
+    private Date submittedAt;
+
+    private Date reviewedAt;
+
     private boolean hasPassword;
 
     private String homePath;

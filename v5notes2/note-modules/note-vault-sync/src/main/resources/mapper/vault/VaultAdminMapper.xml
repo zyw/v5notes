@@ -398,7 +398,22 @@
                    INNER JOIN vault_share_note n ON n.id = a.owner_id AND n.status = '1'
                    WHERE a.owner_type = 'share')
                 + (SELECT COALESCE(SUM(total_bytes), 0) FROM vault_publish_site WHERE del_flag = '0')
-            ) AS totalBytes
+            ) AS totalBytes,
+            (
+                (SELECT COUNT(*) FROM vault_share_note WHERE status = '1' AND review_status = 'pending')
+                + (SELECT COUNT(*) FROM vault_publish_site WHERE del_flag = '0' AND visibility &lt;&gt; 'private' AND review_status = 'pending')
+            ) AS pendingReviewCount
+    </select>
+
+    <select id="selectUserBasicById" resultType="java.util.HashMap">
+        SELECT
+            user_id AS userId,
+            user_name AS userName,
+            nick_name AS nickName,
+            email AS email
+        FROM sys_user
+        WHERE user_id = #{userId} AND del_flag = '0'
+        LIMIT 1
     </select>
 
     <select id="selectSharePage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminShareVo">
@@ -418,6 +433,10 @@
             n.expires_at AS expiresAt,
             CASE WHEN n.status = '1' AND n.expires_at IS NOT NULL AND n.expires_at &lt; CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS expired,
             n.status AS status,
+            n.review_status AS reviewStatus,
+            n.review_remark AS reviewRemark,
+            n.submitted_at AS submittedAt,
+            n.reviewed_at AS reviewedAt,
             COALESCE(n.view_count, 0) AS viewCount,
             (SELECT COUNT(*)
              FROM vault_publish_asset a
@@ -467,6 +486,10 @@
             s.title AS title,
             s.description AS description,
             s.visibility AS visibility,
+            s.review_status AS reviewStatus,
+            s.review_remark AS reviewRemark,
+            s.submitted_at AS submittedAt,
+            s.reviewed_at AS reviewedAt,
             CASE WHEN s.password_hash IS NOT NULL AND s.password_hash &lt;&gt; '' THEN 1 ELSE 0 END AS hasPassword,
             s.home_path AS homePath,
             COALESCE(s.published_count, 0) AS publishedCount,
@@ -513,6 +536,10 @@
             s.title AS title,
             s.description AS description,
             s.visibility AS visibility,
+            s.review_status AS reviewStatus,
+            s.review_remark AS reviewRemark,
+            s.submitted_at AS submittedAt,
+            s.reviewed_at AS reviewedAt,
             CASE WHEN s.password_hash IS NOT NULL AND s.password_hash &lt;&gt; '' THEN 1 ELSE 0 END AS hasPassword,
             s.home_path AS homePath,
             COALESCE(s.published_count, 0) AS publishedCount,
@@ -533,6 +560,67 @@
         LEFT JOIN sys_user u ON u.user_id = s.user_id
         LEFT JOIN vault_space vs ON vs.id = s.vault_id AND vs.del_flag = '0'
         WHERE s.id = #{siteId} AND s.del_flag = '0'
+    </select>
+
+    <select id="selectReviewPage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo">
+        SELECT *
+        FROM (
+            SELECT
+                'share' AS ownerType,
+                CAST(n.id AS CHAR) AS ownerId,
+                CAST(n.user_id AS CHAR) AS userId,
+                u.user_name AS userName,
+                u.nick_name AS nickName,
+                n.title AS title,
+                n.source_path AS targetRef,
+                NULL AS visibility,
+                CONCAT('/s/', n.share_token) AS publicUrl,
+                n.review_status AS reviewStatus,
+                n.review_remark AS reviewRemark,
+                COALESCE(n.submitted_at, n.last_synced_at, n.create_time) AS submittedAt,
+                n.reviewed_at AS reviewedAt,
+                1 AS publishedCount,
+                COALESCE(n.size_bytes, 0) AS sizeBytes,
+                (SELECT COUNT(*) FROM vault_publish_asset a WHERE a.owner_type = 'share' AND a.owner_id = n.id) AS assetCount
+            FROM vault_share_note n
+            LEFT JOIN sys_user u ON u.user_id = n.user_id
+            WHERE n.status = '1'
+            UNION ALL
+            SELECT
+                'site' AS ownerType,
+                CAST(s.id AS CHAR) AS ownerId,
+                CAST(s.user_id AS CHAR) AS userId,
+                u.user_name AS userName,
+                u.nick_name AS nickName,
+                s.title AS title,
+                s.slug AS targetRef,
+                s.visibility AS visibility,
+                CONCAT('/p/', s.slug) AS publicUrl,
+                s.review_status AS reviewStatus,
+                s.review_remark AS reviewRemark,
+                COALESCE(s.submitted_at, s.last_publish_at, s.update_time, s.create_time) AS submittedAt,
+                s.reviewed_at AS reviewedAt,
+                COALESCE(s.published_count, 0) AS publishedCount,
+                COALESCE(s.total_bytes, 0) AS sizeBytes,
+                (SELECT COUNT(*) FROM vault_publish_asset a WHERE a.owner_type = 'site' AND a.owner_id = s.id) AS assetCount
+            FROM vault_publish_site s
+            LEFT JOIN sys_user u ON u.user_id = s.user_id
+            WHERE s.del_flag = '0' AND s.visibility &lt;&gt; 'private'
+        ) t
+        WHERE 1 = 1
+        <if test="ownerType != null and ownerType != ''">
+            AND t.ownerType = #{ownerType}
+        </if>
+        <if test="reviewStatus != null and reviewStatus != ''">
+            AND t.reviewStatus = #{reviewStatus}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (t.userName LIKE CONCAT('%', #{keyword}, '%')
+                 OR t.nickName LIKE CONCAT('%', #{keyword}, '%')
+                 OR t.title LIKE CONCAT('%', #{keyword}, '%')
+                 OR t.targetRef LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        ORDER BY t.submittedAt DESC, t.ownerId DESC
     </select>
 
 </mapper>

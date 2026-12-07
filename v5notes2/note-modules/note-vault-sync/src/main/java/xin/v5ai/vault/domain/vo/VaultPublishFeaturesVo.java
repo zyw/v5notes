@@ -8,4 +8,6 @@ public class VaultPublishFeaturesVo {
     private boolean shareEnabled;
 
     private boolean sitePublishEnabled;
+
+    private boolean reviewRequired;
 }

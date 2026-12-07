@@ -43,6 +43,9 @@ public final class VaultErrorCodes {
     public static final String DOMAIN_INVALID = "vault.publish.domain-invalid";
     public static final String DOMAIN_CONFLICT = "vault.publish.domain-conflict";
     public static final String DOMAIN_VERIFY_FAILED = "vault.publish.domain-verify-failed";
+    public static final String PUBLISH_PENDING_REVIEW = "VAULT_PUBLISH_PENDING_REVIEW";
+    public static final String PUBLISH_REJECTED = "VAULT_PUBLISH_REJECTED";
+    public static final String ASSET_MIME_NOT_ALLOWED = "vault.publish.asset-mime-not-allowed";
 
     private VaultErrorCodes() {
     }

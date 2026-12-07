@@ -50,6 +50,20 @@ public class VaultShareNote implements Serializable {
     /** 1 = active, 0 = revoked. */
     private String status;
 
+    /** approved / pending / rejected */
+    private String reviewStatus;
+
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String reviewRemark;
+
+    private Date submittedAt;
+
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private Long reviewedBy;
+
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private Date reviewedAt;
+
     private Long viewCount;
 
     private Date lastSyncedAt;

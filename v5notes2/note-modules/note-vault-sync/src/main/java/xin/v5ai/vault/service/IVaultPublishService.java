@@ -60,6 +60,10 @@ public interface IVaultPublishService {
 
     VaultPublicShareVo getPublicShare(String token, String unlockToken);
 
+    default VaultPublicShareVo getPublicShare(String token, String unlockToken, Long viewerUserId) {
+        return getPublicShare(token, unlockToken);
+    }
+
     VaultPublicUnlockVo unlockPublicShare(String token, String password, String clientIp);
 
     VaultPublicSiteVo getPublicSite(String slug, String unlockToken, String accessKey, Long viewerUserId);

@@ -17,4 +17,14 @@ public class VaultAdminPublishConfigBo {
 
     @NotNull(message = "blockPublicReadWhenDisabled 不能为空")
     private Boolean blockPublicReadWhenDisabled;
+
+    private Boolean reviewEnabled;
+
+    private String reviewNotifyAdminEmail;
+
+    private String adminBaseUrl;
+
+    private String allowedAssetMimes;
+
+    private Boolean sensitiveWordEnabled;
 }

@@ -55,7 +55,7 @@ public class VaultPublicReadController {
         @PathVariable String token,
         @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
         @RequestParam(value = "unlock", required = false) String unlockParam) {
-        return R.ok(publishService.getPublicShare(token, firstNonBlank(unlockHeader, unlockParam)));
+        return R.ok(publishService.getPublicShare(token, firstNonBlank(unlockHeader, unlockParam), currentUserIdOrNull()));
     }
 
     @PostMapping("/s/{token}/unlock")
@@ -156,11 +156,15 @@ public class VaultPublicReadController {
             firstNonBlank(accessKeyHeader, accessKeyParam),
             currentUserIdOrNull()
         );
-        MediaType mediaType;
-        try {
-            mediaType = MediaType.parseMediaType(asset.getMimeType());
-        } catch (Exception ex) {
-            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        boolean inlineSafe = isInlineSafeMime(asset.getMimeType());
+        MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        if (inlineSafe) {
+            try {
+                mediaType = MediaType.parseMediaType(asset.getMimeType());
+            } catch (Exception ex) {
+                inlineSafe = false;
+                mediaType = MediaType.APPLICATION_OCTET_STREAM;
+            }
         }
         byte[] data = asset.getContent() == null ? new byte[0] : asset.getContent();
         CacheControl cacheControl = CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate();
@@ -174,28 +178,61 @@ public class VaultPublicReadController {
                     long end = range.getRangeEnd(data.length);
                     if (start >= 0 && start <= end && end < data.length) {
                         byte[] slice = Arrays.copyOfRange(data, (int) start, (int) end + 1);
-                        return ResponseEntity.status(org.springframework.http.HttpStatus.PARTIAL_CONTENT)
+                        ResponseEntity.BodyBuilder builder = ResponseEntity.status(org.springframework.http.HttpStatus.PARTIAL_CONTENT)
                             .contentType(mediaType)
                             .cacheControl(cacheControl)
+                            .header("X-Content-Type-Options", "nosniff")
                             .header(HttpHeaders.ACCEPT_RANGES, "bytes")
                             .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + data.length)
-                            .contentLength(slice.length)
-                            .body(slice);
+                            .contentLength(slice.length);
+                        if (!inlineSafe) {
+                            builder.header(HttpHeaders.CONTENT_DISPOSITION, "attachment");
+                        }
+                        return builder.body(slice);
                     }
                 }
             } catch (IllegalArgumentException ex) {
                 return ResponseEntity.status(org.springframework.http.HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    .header("X-Content-Type-Options", "nosniff")
                     .header(HttpHeaders.CONTENT_RANGE, "bytes */" + data.length)
                     .build();
             }
         }
 
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
             .contentType(mediaType)
             .cacheControl(cacheControl)
+            .header("X-Content-Type-Options", "nosniff")
             .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-            .contentLength(data.length)
-            .body(data);
+            .contentLength(data.length);
+        if (!inlineSafe) {
+            builder.header(HttpHeaders.CONTENT_DISPOSITION, "attachment");
+        }
+        return builder.body(data);
+    }
+
+    private static boolean isInlineSafeMime(String rawMime) {
+        if (rawMime == null || rawMime.isBlank()) {
+            return false;
+        }
+        String mime = rawMime.trim().toLowerCase(java.util.Locale.ROOT);
+        int semi = mime.indexOf(';');
+        if (semi >= 0) {
+            mime = mime.substring(0, semi).trim();
+        }
+        if (mime.contains("html") || mime.contains("svg") || mime.contains("xml")
+            || mime.contains("javascript") || mime.contains("ecmascript")) {
+            return false;
+        }
+        return "image/png".equals(mime)
+            || "image/jpeg".equals(mime)
+            || "image/webp".equals(mime)
+            || "image/gif".equals(mime)
+            || "image/avif".equals(mime)
+            || "application/pdf".equals(mime)
+            || "video/mp4".equals(mime)
+            || "video/webm".equals(mime)
+            || mime.startsWith("audio/");
     }
 
     private static Long currentUserIdOrNull() {

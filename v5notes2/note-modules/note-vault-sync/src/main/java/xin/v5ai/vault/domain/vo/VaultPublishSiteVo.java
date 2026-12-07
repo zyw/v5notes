@@ -44,5 +44,11 @@ public class VaultPublishSiteVo {
 
     private Date domainVerifiedAt;
 
+    private String reviewStatus;
+
+    private String reviewRemark;
+
+    private Date reviewedAt;
+
     private List<VaultPublishPageMetaVo> pages;
 }

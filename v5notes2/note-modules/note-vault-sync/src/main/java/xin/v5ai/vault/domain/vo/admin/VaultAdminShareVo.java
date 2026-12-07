@@ -42,6 +42,14 @@ public class VaultAdminShareVo {
 
     private String status;
 
+    private String reviewStatus;
+
+    private String reviewRemark;
+
+    private Date submittedAt;
+
+    private Date reviewedAt;
+
     private long viewCount;
 
     private long assetCount;

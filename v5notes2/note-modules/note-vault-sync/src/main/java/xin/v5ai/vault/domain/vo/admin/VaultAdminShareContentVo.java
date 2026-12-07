@@ -24,5 +24,13 @@ public class VaultAdminShareContentVo {
 
     private String content;
 
+    private String reviewStatus;
+
+    private String reviewRemark;
+
+    private java.util.Date submittedAt;
+
+    private java.util.Date reviewedAt;
+
     private List<VaultAdminPublishAssetVo> assets;
 }

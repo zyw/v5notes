@@ -14,6 +14,18 @@ public class VaultAdminPublishConfigVo {
 
     private boolean blockPublicReadWhenDisabled;
 
+    private boolean reviewEnabled;
+
+    private String reviewNotifyAdminEmail;
+
+    private String adminBaseUrl;
+
+    private String allowedAssetMimes;
+
+    private boolean sensitiveWordEnabled;
+
+    private long pendingReviewCount;
+
     private long activeShareCount;
 
     private long revokedShareCount;

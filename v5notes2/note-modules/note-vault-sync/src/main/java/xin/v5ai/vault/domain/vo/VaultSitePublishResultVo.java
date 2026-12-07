@@ -20,5 +20,9 @@ public class VaultSitePublishResultVo {
 
     private Date lastPublishAt;
 
+    private String reviewStatus;
+
+    private String reviewRemark;
+
     private List<VaultPublishPageMetaVo> pages;
 }

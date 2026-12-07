@@ -38,4 +38,10 @@ public class VaultShareVo {
     private Date lastSyncedAt;
 
     private Date createTime;
+
+    private String reviewStatus;
+
+    private String reviewRemark;
+
+    private Date reviewedAt;
 }
