@@ -39,3 +39,31 @@ export function findUnsyncedCloudVaults(
     return true
   })
 }
+
+/**
+ * Keep only `cloudVaultId -> rootPath` mappings whose local root is still registered.
+ * Returns the original map reference when nothing needs to be pruned.
+ */
+export function pruneLocalCloudMap(
+  localCloudMap: ReadonlyMap<string, string>,
+  registeredRootPaths: Iterable<string>,
+): Map<string, string> {
+  const registered = new Set(registeredRootPaths)
+  let changed = false
+  for (const rootPath of localCloudMap.values()) {
+    if (!registered.has(rootPath)) {
+      changed = true
+      break
+    }
+  }
+  if (!changed) {
+    return localCloudMap instanceof Map ? localCloudMap : new Map(localCloudMap)
+  }
+  const next = new Map<string, string>()
+  for (const [cloudVaultId, rootPath] of localCloudMap) {
+    if (registered.has(rootPath)) {
+      next.set(cloudVaultId, rootPath)
+    }
+  }
+  return next
+}

@@ -4,7 +4,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
 import { countActiveSharesByRootPath, usePublish } from './publish'
-import { findUnsyncedCloudVaults, listCloudVaults, useSyncCoordinator, type VaultSpaceSummary } from './sync'
+import { findUnsyncedCloudVaults, listCloudVaults, pruneLocalCloudMap, useSyncCoordinator, type VaultSpaceSummary } from './sync'
 import WelcomeView from './views/WelcomeView.vue'
 import VaultHubView from './views/VaultHubView.vue'
 import SettingsView from './views/SettingsView.vue'
@@ -168,6 +168,7 @@ watch(
   () => [sync.syncStatus.value?.cloudVaultId, sync.vault.value?.rootPath] as const,
   ([cid, rootPath]) => {
     if (!cid || !rootPath || localCloudMap.value.get(cid) === rootPath) return
+    if (!registryEntries.value.some(entry => entry.rootPath === rootPath)) return
     const next = new Map(localCloudMap.value)
     next.set(cid, rootPath)
     localCloudMap.value = next
@@ -235,6 +236,24 @@ function refreshRegistryList() {
   registryEntries.value = [...raw].sort(
     (a, b) => (sessionOrder.get(a.rootPath) ?? 0) - (sessionOrder.get(b.rootPath) ?? 0),
   )
+  const registeredPaths = registryEntries.value.map(entry => entry.rootPath)
+  const prunedCloudMap = pruneLocalCloudMap(localCloudMap.value, registeredPaths)
+  if (prunedCloudMap !== localCloudMap.value) {
+    localCloudMap.value = prunedCloudMap
+  }
+  if (missingPaths.value.size > 0) {
+    const registeredSet = new Set(registeredPaths)
+    let missingChanged = false
+    for (const path of missingPaths.value) {
+      if (!registeredSet.has(path)) {
+        missingChanged = true
+        break
+      }
+    }
+    if (missingChanged) {
+      missingPaths.value = new Set([...missingPaths.value].filter(path => registeredSet.has(path)))
+    }
+  }
 }
 
 function explain(errorValue: unknown): string {
@@ -266,7 +285,13 @@ async function hydrateAllAppearances(entries: readonly VaultRegistryEntry[]): Pr
 }
 
 async function probeAllEntries(): Promise<void> {
-  if (probingRegistry.value || !registryEntries.value.length || !isTauri()) return
+  if (probingRegistry.value) return
+  if (!registryEntries.value.length) {
+    if (missingPaths.value.size > 0) missingPaths.value = new Set()
+    if (localCloudMap.value.size > 0) localCloudMap.value = new Map()
+    return
+  }
+  if (!isTauri()) return
   probingRegistry.value = true
   try {
     const entries = [...registryEntries.value]
@@ -331,6 +356,7 @@ async function ensureSavedBeforeSwitch(): Promise<boolean> {
 function onOpened(opened: OpenedVault) {
   vault.value = opened
   banner.value = null
+  refreshRegistryList()
   const nextMissing = new Set(missingPaths.value)
   nextMissing.delete(opened.rootPath)
   missingPaths.value = nextMissing
@@ -340,7 +366,6 @@ function onOpened(opened: OpenedVault) {
     nextCloudMap.set(cid, opened.rootPath)
     localCloudMap.value = nextCloudMap
   }
-  refreshRegistryList()
   void hydrateEntryAppearance(opened.rootPath)
   page.value = 'workspace'
 }
@@ -577,6 +602,9 @@ function onVaultDeletedFromSettings(rootPath: string) {
     return
   }
   settingsVault.value = null
+  if (sync.vault.value?.rootPath === rootPath) {
+    sync.vault.value = vault.value
+  }
   refreshRegistryList()
   page.value = registryEntries.value.length ? 'hub' : 'launch'
 }

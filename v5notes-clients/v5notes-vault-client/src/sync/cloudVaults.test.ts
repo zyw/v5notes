@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AccountState } from '../account'
-import { findUnsyncedCloudVaults, listCloudVaults } from './cloudVaults'
+import { findUnsyncedCloudVaults, listCloudVaults, pruneLocalCloudMap } from './cloudVaults'
 import type { VaultSpaceSummary } from './types'
 
 const SAMPLE_CLOUD: VaultSpaceSummary[] = [
@@ -23,6 +23,36 @@ describe('findUnsyncedCloudVaults', () => {
     const localMap = new Map<string, string>()
     const hits = findUnsyncedCloudVaults(SAMPLE_CLOUD, localMap, '读书')
     expect(hits.map(v => v.name)).toEqual(['读书笔记'])
+  })
+})
+
+describe('pruneLocalCloudMap', () => {
+  it('removes mappings whose local root was unregistered', () => {
+    const localMap = new Map([
+      ['2124471526135001090', '/Users/test/research'],
+      ['2124471526135001098', '/Users/test/reading'],
+    ])
+    const pruned = pruneLocalCloudMap(localMap, ['/Users/test/reading'])
+    expect(pruned).not.toBe(localMap)
+    expect([...pruned.entries()]).toEqual([['2124471526135001098', '/Users/test/reading']])
+  })
+
+  it('clears all mappings when every local vault has been removed', () => {
+    const localMap = new Map([
+      ['2124471526135001090', '/Users/test/research'],
+      ['2124471526135001098', '/Users/test/reading'],
+    ])
+    const pruned = pruneLocalCloudMap(localMap, [])
+    expect(pruned.size).toBe(0)
+    expect(findUnsyncedCloudVaults(SAMPLE_CLOUD, pruned).map(v => v.vaultId)).toEqual(
+      SAMPLE_CLOUD.map(v => v.vaultId),
+    )
+  })
+
+  it('returns the same map instance when all mapped roots remain registered', () => {
+    const localMap = new Map([['2124471526135001090', '/Users/test/research']])
+    const pruned = pruneLocalCloudMap(localMap, ['/Users/test/research', '/Users/test/other'])
+    expect(pruned).toBe(localMap)
   })
 })
 
