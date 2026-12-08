@@ -26,7 +26,7 @@ export interface CommandContext {
   busy: boolean
   sidebarOpen: boolean
   outlineOpen: boolean
-  outlineTab: 'outline' | 'find'
+  outlineTab: 'outline' | 'find' | 'ai'
   trashOpen: boolean
   fontSize: number
   syncAvailable?: boolean

@@ -21,6 +21,7 @@ export type ShortcutActionId =
   | 'view.find'
   | 'view.sidebar'
   | 'view.outline'
+  | 'view.ai'
   | 'font.increase'
   | 'font.decrease'
 
@@ -72,6 +73,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: 'view.find', group: 'view', label: '文内查找', defaultChord: 'Mod+F' },
   { id: 'view.sidebar', group: 'view', label: '切换侧栏', defaultChord: 'Mod+\\' },
   { id: 'view.outline', group: 'view', label: '切换大纲', defaultChord: 'Mod+Shift+O' },
+  { id: 'view.ai', group: 'view', label: '打开 AI 助手', defaultChord: 'Mod+J' },
   { id: 'font.increase', group: 'view', label: '增大字号', defaultChord: 'Mod+=' },
   { id: 'font.decrease', group: 'view', label: '减小字号', defaultChord: 'Mod+-' },
 ]

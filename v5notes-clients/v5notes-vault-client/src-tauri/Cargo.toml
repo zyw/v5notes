@@ -19,6 +19,13 @@ tauri-plugin-fs = { version = "2", features = ["watch"] }
 keyring = "3"
 # 导入扩展包：只解开本地 zip 读成文本文件，不做压缩写入。
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# AI 流式请求、代理与 MCP 本地 HTTP/Stdio 服务
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "socks"] }
+axum = "0.7"
+futures-util = "0.3"
+rand = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-autostart = "2.7.0"

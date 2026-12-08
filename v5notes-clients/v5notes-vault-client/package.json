@@ -23,6 +23,7 @@
     "@v5notes/vault-plugin-api": "file:../packages/vault-plugin-api",
     "crypto-js": "^4.2.0",
     "jsencrypt": "^3.5.4",
+    "mermaid": "^12.4.1",
     "vue": "^3.5.0"
   },
   "devDependencies": {

@@ -18,6 +18,7 @@ import {
 import { attachDataMethods, createPluginApi } from './createPluginApi'
 import { emptyCommunityPlugins, parseCommunityPlugins, type CommunityPluginsFile } from './communityPlugins'
 import { DailyNotesPlugin, DAILY_NOTES_MANIFEST } from './core/dailyNotes'
+import { V5MermaidPlugin, V5_MERMAID_ID, V5_MERMAID_MANIFEST } from './core/mermaidBlock'
 import { PlainEditorPlugin, PLAIN_EDITOR_MANIFEST } from './core/plainEditor'
 import { TemplatesPlugin, TEMPLATES_MANIFEST } from './core/templates'
 import { V5EditorPlugin, V5_EDITOR_ID, V5_EDITOR_MANIFEST } from './core/v5Editor'
@@ -130,12 +131,13 @@ type CoreFactory = new (app: import('@v5notes/vault-plugin-api').App, manifest: 
 
 const CORE_REGISTRY: { manifest: PluginManifest; Factory: CoreFactory }[] = [
   { manifest: V5_EDITOR_MANIFEST, Factory: V5EditorPlugin },
+  { manifest: V5_MERMAID_MANIFEST, Factory: V5MermaidPlugin },
   { manifest: PLAIN_EDITOR_MANIFEST, Factory: PlainEditorPlugin },
   { manifest: DAILY_NOTES_MANIFEST, Factory: DailyNotesPlugin },
   { manifest: TEMPLATES_MANIFEST, Factory: TemplatesPlugin },
 ]
 
-const ALWAYS_ON_CORE = new Set<string>([V5_EDITOR_ID])
+const ALWAYS_ON_CORE = new Set<string>([V5_EDITOR_ID, V5_MERMAID_ID])
 
 type ActiveEditorMap = Record<string, string>
 

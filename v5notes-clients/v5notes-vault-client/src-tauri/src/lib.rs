@@ -1,3 +1,6 @@
+pub mod ai;
+pub mod mcp;
+
 use std::path::PathBuf;
 use std::process::Command;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -779,6 +782,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .manage(ai::AiRuntimeState::default())
+        .manage(mcp::McpRuntimeState::default())
         .invoke_handler(tauri::generate_handler![
             allow_vault_directory,
             read_extension_zip,
@@ -797,7 +802,28 @@ pub fn run() {
             autostart_is_supported,
             autostart_is_enabled,
             set_autostart_enabled,
-            sync_tray_color_mode
+            sync_tray_color_mode,
+            ai::ai_provider_list,
+            ai::ai_provider_save,
+            ai::ai_provider_delete,
+            ai::ai_provider_import_json,
+            ai::ai_provider_probe_local,
+            ai::ai_provider_parse_file,
+            ai::ai_provider_fetch_models,
+            ai::ai_behavior_get,
+            ai::ai_behavior_save,
+            ai::ai_chat_stream_start,
+            ai::ai_chat_stream_cancel,
+            mcp::mcp_get_status,
+            mcp::mcp_save_settings,
+            mcp::mcp_toggle_http,
+            mcp::mcp_get_token,
+            mcp::mcp_reset_token,
+            mcp::mcp_set_vault_access,
+            mcp::mcp_list_audit,
+            mcp::mcp_clear_audit,
+            mcp::mcp_list_pending_approvals,
+            mcp::mcp_respond_approval
         ])
         .setup(|app| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -929,7 +955,10 @@ pub fn run() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let _ = app.deep_link().register_all();
             }
-            let _ = app;
+            let autostart_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                mcp::maybe_autostart_http(autostart_handle).await;
+            });
             Ok(())
         })
         .on_window_event(|window, event| {

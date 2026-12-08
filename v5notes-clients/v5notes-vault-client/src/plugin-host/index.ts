@@ -31,6 +31,7 @@ export { safeNetworkRequest, hostMatchesAllowlist, validateAllowlist } from './n
 export { loadSafeMode, saveSafeMode, SAFE_MODE_STORAGE_KEY } from './safeMode'
 export { createVaultAdapter, createWorkspaceApi } from './vaultBridge'
 export { DAILY_NOTES_MANIFEST } from './core/dailyNotes'
+export { V5_MERMAID_ID, V5_MERMAID_MANIFEST } from './core/mermaidBlock'
 export { TEMPLATES_MANIFEST } from './core/templates'
 export { V5_EDITOR_ID, V5_EDITOR_MANIFEST } from './core/v5Editor'
 export { PLAIN_EDITOR_ID, PLAIN_EDITOR_MANIFEST } from './core/plainEditor'

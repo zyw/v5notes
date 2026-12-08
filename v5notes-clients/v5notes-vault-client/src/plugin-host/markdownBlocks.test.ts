@@ -66,14 +66,14 @@ describe('editor:extend markdown blocks', () => {
     const host = createPluginHost(makeHostDeps([pkg], ['demo-mindmap']))
     await host.start()
 
-    const blocks = host.listMarkdownBlocks()
+    const blocks = host.listMarkdownBlocks().filter((b) => b.pluginId === 'demo-mindmap')
     expect(blocks).toHaveLength(1)
     expect(blocks[0].pluginId).toBe('demo-mindmap')
     expect(blocks[0].id).toBe('mindmap')
     expect(blocks[0].lang).toEqual(['mindmap'])
 
     await host.setEnabled('demo-mindmap', false)
-    expect(host.listMarkdownBlocks()).toHaveLength(0)
+    expect(host.listMarkdownBlocks().filter((b) => b.pluginId === 'demo-mindmap')).toHaveLength(0)
   })
 
   it('rejects registerMarkdownBlock when editor:extend permission is missing', async () => {
@@ -103,7 +103,7 @@ describe('editor:extend markdown blocks', () => {
     const host = createPluginHost(makeHostDeps([pkg], ['ungranted-ext']))
     await host.start()
 
-    expect(host.listMarkdownBlocks()).toHaveLength(0)
+    expect(host.listMarkdownBlocks().filter((b) => b.pluginId === 'ungranted-ext')).toHaveLength(0)
     const info = host.list().find((item) => item.id === 'ungranted-ext')
     expect(info?.status).toBe('failed')
     expect(info?.error).toContain('editor:extend')

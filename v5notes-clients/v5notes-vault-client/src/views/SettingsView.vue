@@ -3,7 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } 
 import { isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import AccountPanel from '../components/AccountPanel.vue'
+import AiSettingsPanel from '../components/AiSettingsPanel.vue'
+import McpSettingsPanel from '../components/McpSettingsPanel.vue'
 import ShortcutsPanel from '../components/ShortcutsPanel.vue'
+import { getMcpStatus, setVaultMcpAccess } from '../mcp'
 import brandIcon from '../assets/brand-icon.png'
 import { detectShortcutPlatform } from '../models/platform'
 import { hasAnyCustomShortcut, resetAllShortcuts } from '../models/shortcuts'
@@ -496,6 +499,36 @@ defineExpose({ clearSwitching, reportSwitchFailure, refreshAppearance, navigateT
  * 删除库 = 从这台机器上删掉这条库记录，不碰磁盘上的笔记。
  * 不可逆的是「记录」，所以要说清楚，并给一次确认。
  */
+const vaultMcpAllowed = ref(false)
+const vaultMcpBusy = ref(false)
+
+async function loadVaultMcpAccess(path: string | null | undefined) {
+  if (!path) {
+    vaultMcpAllowed.value = false
+    return
+  }
+  try {
+    const st = await getMcpStatus()
+    vaultMcpAllowed.value = Boolean(st.settings.vaultAccessOverrides[path])
+  } catch {
+    vaultMcpAllowed.value = false
+  }
+}
+
+async function toggleVaultMcpAccess() {
+  const path = props.vault?.rootPath
+  if (!path || vaultMcpBusy.value) return
+  vaultMcpBusy.value = true
+  try {
+    const next = !vaultMcpAllowed.value
+    await setVaultMcpAccess(path, next)
+    vaultMcpAllowed.value = next
+  } finally {
+    vaultMcpBusy.value = false
+  }
+}
+void loadVaultMcpAccess(props.vault?.rootPath)
+
 const deleteOpen = ref(false)
 const deleteBusy = ref(false)
 const deleteError = ref('')
@@ -1305,6 +1338,7 @@ watch(
     // local fallback did not know about.
     colorError.value = ''
     await loadVaultColor(path)
+    await loadVaultMcpAccess(path)
     if (path && props.publish) {
       await props.publish.refreshVaultState(path)
     }
@@ -1354,6 +1388,8 @@ watch(publishDraft, () => {
           <a v-if="showGlobalShares" class="side-nav-item" href="#g-shares" @click.prevent="goGlobalSection('g-shares')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 9.2 9.2 6.8M5.4 7.4l-1.5 1.5a2.4 2.4 0 1 0 3.4 3.4l1.5-1.5M10.6 8.6l1.5-1.5a2.4 2.4 0 1 0-3.4-3.4L7.2 5.2"/></svg>分享管理</a>
           <a class="side-nav-item" href="#g-general" @click.prevent="goGlobalSection('g-general')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.1"/><path d="M8 2.4v1.4M8 12.2v1.4M2.4 8h1.4M12.2 8h1.4M4 4l1 1M11 11l1 1M12 4l-1 1M5 11l-1 1"/></svg>常规</a>
           <a class="side-nav-item" href="#g-appearance" @click.prevent="goGlobalSection('g-appearance')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="3.2" width="11.2" height="7.2" rx="1"/><path d="M6 13h4M8 10.4V13"/></svg>主题与明暗</a>
+          <a class="side-nav-item" href="#g-ai" @click.prevent="goGlobalSection('g-ai')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.4 9.5 6.5 13.6 8 9.5 9.5 8 13.6 6.5 9.5 2.4 8 6.5 6.5Z"/></svg>AI 助手</a>
+          <a class="side-nav-item" href="#g-mcp" @click.prevent="goGlobalSection('g-mcp')"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.2" cy="8" r="1.8"/><circle cx="11.8" cy="4.2" r="1.8"/><circle cx="11.8" cy="11.8" r="1.8"/><path d="M5.8 7.2 10.2 5M5.8 8.8 10.2 11"/></svg>MCP</a>
           <a class="side-nav-item" href="#g-shortcuts" @click.prevent="goGlobalSection('g-shortcuts')"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="8" rx="1.4"/><path d="M4.5 6.8h1M7.5 6.8h1M10.5 6.8h1M5.2 9.4h5.6"/></svg>快捷键</a>
           <a class="side-nav-item" href="#g-plugins" @click.prevent="goGlobalSection('g-plugins')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.2 3.2h3.6v2.4H12v3.6h-2.2v2.4H6.2v-2.4H4V5.6h2.2z"/></svg>插件与安全</a>
           <a class="side-nav-item" href="#g-catalog" @click.prevent="goGlobalSection('g-catalog')"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 4h9.6M3.2 8h9.6M3.2 12h6"/></svg>插件列表</a>
@@ -1560,6 +1596,18 @@ watch(publishDraft, () => {
                   </div>
                 </div>
                 <p v-if="themeError" class="book-small" role="status">{{ themeError }}</p>
+              </div>
+            </section>
+
+            <section class="panel" id="g-ai-panel">
+              <div class="p-body" style="padding-top: 16px">
+                <AiSettingsPanel />
+              </div>
+            </section>
+
+            <section class="panel" id="g-mcp-panel">
+              <div class="p-body" style="padding-top: 16px">
+                <McpSettingsPanel />
               </div>
             </section>
 
@@ -2113,6 +2161,32 @@ watch(publishDraft, () => {
                   </div>
                 </div>
               </template>
+            </div>
+          </section>
+
+          <section id="v-mcp" class="panel" aria-labelledby="v-mcp-title">
+            <div class="p-head">
+              <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.2" cy="8" r="1.8"/><circle cx="11.8" cy="4.2" r="1.8"/><circle cx="11.8" cy="11.8" r="1.8"/><path d="M5.8 7.2 10.2 5M5.8 8.8 10.2 11"/></svg></span>
+              <h3 id="v-mcp-title">外部代理 (MCP)</h3>
+              <span class="state">{{ vaultMcpAllowed ? '已授权' : '未授权' }}</span>
+            </div>
+            <div class="p-body">
+              <div class="book-pref-row">
+                <div class="book-pref-copy">
+                  <strong>允许 MCP 代理访问此库</strong>
+                  <span>当 MCP 无窗口模式设为「跟随库设定」时，外部代理仅能访问已开启此开关的知识库。</span>
+                </div>
+                <button
+                  class="book-switch"
+                  :class="{ on: vaultMcpAllowed }"
+                  type="button"
+                  role="switch"
+                  :aria-checked="vaultMcpAllowed"
+                  :disabled="vaultMcpBusy"
+                  aria-label="允许 MCP 代理访问此库"
+                  @click="toggleVaultMcpAccess"
+                ><span></span></button>
+              </div>
             </div>
           </section>
 

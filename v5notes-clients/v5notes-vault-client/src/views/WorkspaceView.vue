@@ -2,8 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { listMatches, type FindOptions, type OutlineEntry } from '@v5md/core'
 import type { EditorSession, VaultFilePickOptions } from '@v5notes/vault-plugin-api'
+import AiAssistantPanel from '../components/AiAssistantPanel.vue'
 import AttachmentPickerDialog from '../components/AttachmentPickerDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { listPendingMcpApprovals, subscribeMcpApprovals, type McpApprovalRequest } from '../mcp'
 import EditorModeDock from '../components/EditorModeDock.vue'
 import EditorPalette from '../components/EditorPalette.vue'
 import NoteShareDialog from '../components/NoteShareDialog.vue'
@@ -434,7 +436,9 @@ const editorSession = shallowRef<EditorSession | null>(null)
 let mountedEditorId: string | null = null
 let applyingFromEditor = false
 const outlineOpen = ref(loadDefaultOutlineOpenPref())
-const outlineTab = ref<'outline' | 'find'>('outline')
+const outlineTab = ref<'outline' | 'find' | 'ai'>('outline')
+const pendingMcpApprovals = ref<McpApprovalRequest[]>([])
+let unlistenMcpApprovals: (() => void) | null = null
 const outlineEntries = ref<OutlineEntry[]>([])
 const findQuery = ref('')
 const findHits = ref<FindHitView[]>([])
@@ -558,6 +562,61 @@ function toggleFindPanel(): void {
     return
   }
   openFind()
+}
+
+function toggleAiPanel(): void {
+  if (outlineOpen.value && outlineTab.value === 'ai') {
+    outlineOpen.value = false
+    return
+  }
+  outlineOpen.value = true
+  setOutlineTab('ai')
+}
+
+async function handleAiInsertIntoNote(markdown: string): Promise<void> {
+  if (!selectedPath.value) return
+  if (editorMode.value === 'preview') {
+    await enterEdit()
+  }
+  const sep = content.value.endsWith('\n') || !content.value ? '' : '\n'
+  content.value = `${content.value}${sep}${markdown}`
+}
+
+async function handleAiCreateNoteFile(payload: { filename: string; content: string; openAfter: boolean }): Promise<void> {
+  try {
+    const { displayPath } = normalizeVaultPath(payload.filename)
+    let target = displayPath
+    let idx = 1
+    while (await vaultFs.exists(props.vault.rootPath, target)) {
+      const dot = displayPath.lastIndexOf('.')
+      target = dot > 0 ? `${displayPath.slice(0, dot)}-${idx}${displayPath.slice(dot)}` : `${displayPath}-${idx}`
+      idx += 1
+    }
+    await vaultFs.writeText(props.vault.rootPath, target, payload.content)
+    await refreshTree()
+    if (payload.openAfter) {
+      await openNoteByPath(target)
+    }
+    status.value = `已创建 ${target}`
+  } catch (error) {
+    emit('error', error instanceof Error ? error.message : String(error))
+  }
+}
+
+const vaultNotePaths = computed(() => flatNotes.value.map(item => item.path))
+
+async function readVaultNoteText(path: string): Promise<string | null> {
+  try {
+    const normalized = normalizeVaultPath(path).displayPath
+    if (!(await vaultFs.exists(props.vault.rootPath, normalized))) return null
+    return await vaultFs.readText(props.vault.rootPath, normalized)
+  } catch {
+    return null
+  }
+}
+
+function handleMcpApprovalDone(id: string): void {
+  pendingMcpApprovals.value = pendingMcpApprovals.value.filter(item => item.id !== id)
 }
 
 function showModeToast(mode: EditorMode): void {
@@ -1210,7 +1269,7 @@ function focusOutline(start: number) {
   editorSession.value?.focusAt(start)
 }
 
-function setOutlineTab(tab: 'outline' | 'find') {
+function setOutlineTab(tab: 'outline' | 'find' | 'ai') {
   outlineTab.value = tab
   if (tab === 'find') void nextTick(() => findInput.value?.focus())
 }
@@ -1959,6 +2018,11 @@ function onKeydown(event: KeyboardEvent) {
     sidebarOpen.value = !sidebarOpen.value
     return
   }
+  if (!modalBlocking && matchesShortcut(event, getShortcutChord('view.ai'))) {
+    event.preventDefault()
+    toggleAiPanel()
+    return
+  }
   if (selectedPath.value && !modalBlocking) {
     if (matchesShortcut(event, getShortcutChord('mode.edit'))) {
       event.preventDefault()
@@ -2055,6 +2119,23 @@ onMounted(async () => {
   if (narrowOutlineQuery.matches) outlineOpen.value = false
   narrowOutlineQuery.addEventListener('change', onNarrowOutlineChange)
   document.addEventListener('pointerdown', onDocumentPointer, true)
+  void listPendingMcpApprovals().then(list => {
+    pendingMcpApprovals.value = list
+  }).catch(() => {})
+  void subscribeMcpApprovals({
+    onRequest(req) {
+      if (!pendingMcpApprovals.value.some(x => x.id === req.id)) {
+        pendingMcpApprovals.value = [...pendingMcpApprovals.value, req]
+      }
+      outlineOpen.value = true
+      setOutlineTab('ai')
+    },
+    onResolved(payload) {
+      pendingMcpApprovals.value = pendingMcpApprovals.value.filter(x => x.id !== payload.id)
+    },
+  }).then(unlisten => {
+    unlistenMcpApprovals = unlisten
+  }).catch(() => {})
   try {
     await refreshTree()
     await setupWatcher()
@@ -2108,6 +2189,7 @@ onUnmounted(() => {
   narrowOutlineQuery?.removeEventListener('change', onNarrowOutlineChange)
   narrowQuery = null
   narrowOutlineQuery = null
+  if (unlistenMcpApprovals) unlistenMcpApprovals()
   if (unwatch) unwatch()
   if (outlineTimer) clearTimeout(outlineTimer)
   if (findTimer) clearTimeout(findTimer)
@@ -2924,17 +3006,17 @@ defineExpose({
       </div>
 
       <aside
-        v-show="!!selectedPath"
+        v-show="!!selectedPath || outlineTab === 'ai'"
         class="outline-sidebar"
         :class="{ collapsed: !outlineOpen }"
         :aria-hidden="!outlineOpen"
         :inert="!outlineOpen"
-        aria-label="大纲与查找"
+        aria-label="大纲、查找与 AI 助手"
       >
         <div
           class="outline-resize"
           role="separator"
-          aria-label="调整大纲与查找宽度"
+          aria-label="调整右侧栏宽度"
           aria-orientation="vertical"
           :aria-valuemin="220"
           :aria-valuemax="520"
@@ -2957,6 +3039,19 @@ defineExpose({
               :aria-selected="outlineTab === 'find'"
               @click="setOutlineTab('find')"
             >查找</button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="outlineTab === 'ai'"
+              @click="setOutlineTab('ai')"
+            >
+              AI 助手
+              <span
+                v-if="pendingMcpApprovals.length"
+                style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--danger,#dc2626);margin-left:4px;vertical-align:middle"
+                :title="`${pendingMcpApprovals.length} 条待审批 MCP 请求`"
+              />
+            </button>
           </div>
         </header>
 
@@ -3068,6 +3163,21 @@ defineExpose({
                 </button>
               </li>
             </ul>
+          </div>
+
+          <div v-show="outlineTab === 'ai'" style="height:100%;min-height:0" role="tabpanel" aria-label="AI 助手">
+            <AiAssistantPanel
+              :vault-id="vault.config.localVaultId || vault.rootPath"
+              :active-note-path="selectedPath"
+              :active-note-content="content"
+              :vault-notes="vaultNotePaths"
+              :read-note-text="readVaultNoteText"
+              :pending-approvals="pendingMcpApprovals"
+              @open-settings="emit('settings')"
+              @insert-into-note="handleAiInsertIntoNote"
+              @create-note-file="handleAiCreateNoteFile"
+              @approval-handled="handleMcpApprovalDone"
+            />
           </div>
         </div>
       </aside>

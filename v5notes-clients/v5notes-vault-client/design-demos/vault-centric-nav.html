@@ -1545,14 +1545,67 @@
   .note-textarea:focus { border-color: var(--vault); }
 
   .outline-pane {
-    width: 220px;
+    width: 268px;
     border-left: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
     background: color-mix(in srgb, var(--bg) 55%, var(--panel));
-    padding: 14px;
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
     font-size: 12.5px;
+    transition: width 0.16s ease;
   }
+  .outline-pane.is-ai { width: 376px; }
   .outline-pane.hidden { display: none; }
+  .outline-tabs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    flex: 0 0 auto;
+  }
+  .outline-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .outline-tab-btn {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.12s, color 0.12s;
+  }
+  .outline-tab-btn:hover { color: var(--ink); }
+  .outline-tab-btn.active {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 650;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .outline-tab-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+  }
+  .ai-tab-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
   .outline-title {
     font-size: 11px;
     font-weight: 700;
@@ -3337,6 +3390,374 @@
     .pub-preview-outline { display: none; }
     .settings-grid-two { grid-template-columns: 1fr; }
   }
+
+  /* ==================== AI Assistant & MCP Settings + Workspace Drawer ==================== */
+  .settings-page-title {
+    margin: 0 0 18px;
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .cfg-section { max-width: 760px; margin-bottom: 22px; }
+  .cfg-section-title {
+    margin: 0 0 8px 2px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink);
+  }
+  .cfg-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+  }
+  .cfg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  }
+  .cfg-row:first-child { border-top: 0; }
+  .cfg-row.col {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .cfg-copy { min-width: 0; flex: 1; }
+  .cfg-copy strong { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .cfg-copy span { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .cfg-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; }
+  .cfg-seg {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+    gap: 2px;
+  }
+  .cfg-seg.full { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .cfg-seg button {
+    min-width: 58px;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+    transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+  }
+  .cfg-seg button:hover { color: var(--ink); }
+  .cfg-seg button.active {
+    background: var(--panel);
+    color: var(--ink);
+    font-weight: 650;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
+  }
+  .cfg-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cfg-stepper button {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 15px;
+    display: grid;
+    place-items: center;
+  }
+  .cfg-stepper button:hover { border-color: var(--accent); color: var(--accent); }
+  .cfg-stepper input {
+    width: 56px;
+    height: 28px;
+    text-align: center;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12.5px;
+    font-family: var(--font-mono);
+    outline: none;
+  }
+  .cfg-select {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12.5px;
+    min-width: 148px;
+    outline: none;
+  }
+  .cfg-select.full { width: 100%; }
+  .cfg-select:focus { border-color: var(--accent); }
+  .cfg-code-box {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg);
+    padding: 10px 12px;
+  }
+  .cfg-code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .cfg-code-pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--ink);
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .cfg-hint { font-size: 11.5px; color: var(--muted); margin: 4px 0 0; line-height: 1.45; }
+  .btn.danger-outline {
+    color: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+    background: var(--panel);
+  }
+  .btn.danger-outline:hover { background: var(--danger-bg); }
+  .provider-pill {
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .provider-pill.ok {
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+    color: var(--accent);
+  }
+  .model-chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+  .model-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12px;
+    font-family: var(--font-mono);
+  }
+  .model-chip.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .pw-input-wrap { position: relative; display: flex; align-items: center; }
+  .pw-input-wrap .text-input { padding-right: 36px; }
+  .pw-eye-btn {
+    position: absolute;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+  }
+  .pw-eye-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+  .pw-eye-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  .mcp-folder-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .mcp-folder-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .mcp-activity-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    font-size: 12px;
+  }
+  .mcp-activity-item code { font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
+
+  /* Workspace AI Assistant Drawer */
+  .ai-drawer {
+    width: 376px;
+    border-left: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    background: color-mix(in srgb, var(--bg) 52%, var(--panel));
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .ai-drawer.hidden { display: none; }
+  .ai-drawer-head {
+    padding: 11px 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .ai-drawer-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .ai-mode-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+    background: var(--panel);
+  }
+  .ai-mode-btn {
+    height: 26px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    border: 1px solid transparent;
+  }
+  .ai-mode-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  .ai-mode-btn.active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 13%, var(--panel));
+    border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  }
+  .ai-drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ai-msg {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .ai-msg.user {
+    background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+    border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+    align-self: flex-end;
+    max-width: 90%;
+  }
+  .ai-gen-card {
+    margin-top: 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .ai-gen-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--muted);
+  }
+  .ai-gen-preview { padding: 10px; background: var(--panel); overflow-x: auto; }
+  .ai-gen-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .ai-approval-card {
+    border: 1px solid color-mix(in srgb, var(--danger) 42%, var(--line));
+    background: color-mix(in srgb, var(--danger-bg) 55%, var(--panel));
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: grid;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .ai-drawer-foot {
+    padding: 10px 12px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    background: var(--panel);
+    display: grid;
+    gap: 8px;
+  }
+  .ai-quick-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ai-quick-chip {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--muted);
+  }
+  .ai-quick-chip:hover { color: var(--accent); border-color: var(--accent); }
+  .ai-input-row { display: flex; gap: 6px; align-items: flex-end; }
+  .ai-input-row textarea {
+    flex: 1;
+    min-height: 36px;
+    max-height: 96px;
+    resize: none;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .ai-input-row textarea:focus { border-color: var(--accent); }
+  .embed-diagram-card {
+    margin: 14px 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .embed-diagram-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--muted);
+  }
+  .embed-diagram-canvas {
+    padding: 14px;
+    background: var(--panel);
+    display: flex;
+    justify-content: center;
+    overflow-x: auto;
+  }
 </style>
 </head>
 <body>
@@ -3375,6 +3796,16 @@
     <button type="button" class="proto-toggle" id="btn-open-global-search">
       <span>打开全局搜索</span>
       <kbd>⌘⇧F</kbd>
+    </button>
+    <button type="button" class="proto-toggle" id="btn-demo-ai-drawer">
+      <span>AI 助手</span>
+      <kbd>⌘J</kbd>
+    </button>
+    <button type="button" class="proto-toggle" id="btn-demo-ai-settings">
+      <span>AI 设置</span>
+    </button>
+    <button type="button" class="proto-toggle" id="btn-demo-mcp-settings">
+      <span>MCP 设置</span>
     </button>
     <div class="proto-spacer"></div>
     <span class="proto-kbd-hint">
@@ -3506,6 +3937,16 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M9 12h6M9 16h4"/></svg>
       <span class="create-menu-item-label">纯文本笔记</span>
       <span class="create-menu-ext">.txt</span>
+    </button>
+    <button type="button" class="create-menu-item" role="menuitem" data-create-kind="mindmap">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7.2 12h4.2c1.6 0 2-6 5.6-6M7.2 12h9.8M7.2 12h4.2c1.6 0 2 6 5.6 6"/></svg>
+      <span class="create-menu-item-label">思维导图</span>
+      <span class="create-menu-ext">.mind</span>
+    </button>
+    <div class="create-menu-sep" role="separator"></div>
+    <button type="button" class="create-menu-item" role="menuitem" data-create-kind="ai-gen">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.8L19 9.5l-4.2 3.1 1.4 4.9L12 14.8l-4.2 2.7 1.4-4.9L5 9.5l5.1-1.7z"/></svg>
+      <span class="create-menu-item-label">AI 生成笔记 / 导图 / 流程图…</span>
     </button>
     <div class="create-menu-sep" role="separator"></div>
     <button type="button" class="create-menu-item" role="menuitem" data-create-kind="dir">
@@ -3699,6 +4140,26 @@
       </div>
       <div class="pub-browser-bar" id="public-preview-bar"></div>
       <div class="pub-preview-shell" id="public-preview-shell"></div>
+    </div>
+  </div>
+
+  <!-- Add AI Provider Modal -->
+  <div class="modal-backdrop" id="ai-provider-modal" role="dialog" aria-modal="true" aria-labelledby="ai-provider-modal-title">
+    <div class="modal-card" style="width:min(460px,100%);">
+      <div class="modal-head">
+        <div>
+          <h3 id="ai-provider-modal-title">添加服务商</h3>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">密钥只保存在这台电脑上。</div>
+        </div>
+        <button type="button" class="icon-btn-sm" id="ai-provider-modal-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="ai-provider-modal-body" style="gap:12px;max-height:70vh;overflow-y:auto;"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn" id="ai-provider-cancel">取消</button>
+        <button type="button" class="btn primary" id="ai-provider-submit">添加</button>
+      </div>
     </div>
   </div>
 
@@ -4126,7 +4587,47 @@
     hubSearch: '',
     hubFilter: 'all', // 'all' | 'pinned' | 'cloud' | 'missing'
     hubSort: 'recent', // 'recent' | 'name'
-    settingsScope: 'vault', // 'global' | 'vault'
+    settingsScope: 'vault', // 'global' | 'ai' | 'mcp' | 'vault'
+    outlineTab: 'outline', // 'outline' | 'find' | 'ai'
+    findQuery: '',
+    findCase: false,
+    aiMode: 'markdown', // 'markdown' | 'mind-file' | 'mind-inline' | 'mermaid'
+    aiProviders: [],
+    aiActiveProviderId: null,
+    aiActiveModelId: 'gpt-4.1',
+    aiProviderModal: null,
+    aiBehavior: {
+      autoExecRisk: 'low', // 'low' | 'medium' | 'high'
+      maxSteps: 30,
+      maxContextNotes: 7,
+      noteContext: '60', // 'off' | '60' | '120' | 'full'
+      attachmentLimitMb: '4', // '1' | '4' | '8'
+      sendKey: 'enter',
+      redactSecrets: true,
+      saveHistory: true,
+    },
+    aiMessages: [
+      {
+        role: 'assistant',
+        text: '你好！选择上方模式或点击下方快捷指令，即可直接生成 Markdown 笔记、原生 Mindmap (.mind)、内嵌 mindmap 块或 Mermaid 流程图。',
+      },
+    ],
+    mcp: {
+      httpEnabled: false,
+      httpPort: '',
+      httpAccessLevel: 'observe', // 'observe' | 'ask' | 'allow_all'
+      httpToken: 'v5mcp_9k2m7x4p8q1r6t3v',
+      httpClient: 'Claude Code',
+      stdioPermission: 'read', // 'read' | 'write_low' | 'allow_all'
+      stdioVaultPolicy: 'vault', // 'none' | 'vault' | 'all'
+      stdioClient: 'Claude Code',
+      allowedFolders: [],
+      pendingApproval: null,
+      activities: [
+        { client: 'Claude Code', vault: '研究库', tool: 'search_notes', target: '多库导航', outcome: 'ok', time: '10 分钟前' },
+        { client: 'Cursor', vault: '研究库', tool: 'read_note', target: '文献综述/多库导航模型调研.md', outcome: 'ok', time: '25 分钟前' },
+      ],
+    },
     noteGroup: 'tree', // 'tree' | 'list'
     noteSort: 'name', // 'name' | 'updated'
     defaultDocKind: 'markdown', // 'markdown' | 'text'
@@ -4474,13 +4975,119 @@
     return out + escapeHtml(raw.slice(last));
   }
 
+  function renderMindmapSvgPreview(title, _raw, caption = '', compact = false) {
+    const w = compact ? 310 : 540;
+    const h = compact ? 150 : 210;
+    const rootLabel = (title || '中心主题').slice(0, 12);
+    const svg = `
+      <svg viewBox="0 0 520 200" width="${w}" height="${h}" role="img" aria-label="思维导图预览">
+        <path d="M138 100 C185 100, 185 40, 232 40" fill="none" stroke="var(--accent)" stroke-width="2.2"/>
+        <path d="M138 100 C185 100, 185 100, 232 100" fill="none" stroke="var(--vault)" stroke-width="2.2"/>
+        <path d="M138 100 C185 100, 185 160, 232 160" fill="none" stroke="#6a8a9a" stroke-width="2.2"/>
+        <path d="M342 40 C368 40, 368 24, 394 24" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+        <path d="M342 40 C368 40, 368 56, 394 56" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+        <path d="M342 100 C368 100, 368 86, 394 86" fill="none" stroke="var(--vault)" stroke-width="1.6"/>
+        <path d="M342 100 C368 100, 368 114, 394 114" fill="none" stroke="var(--vault)" stroke-width="1.6"/>
+        <path d="M342 160 C368 160, 368 148, 394 148" fill="none" stroke="#6a8a9a" stroke-width="1.6"/>
+        <path d="M342 160 C368 160, 368 176, 394 176" fill="none" stroke="#6a8a9a" stroke-width="1.6"/>
+        <rect x="14" y="80" width="124" height="40" rx="10" fill="var(--accent)"/>
+        <text x="76" y="105" text-anchor="middle" fill="#fffefa" font-size="13" font-weight="700">${escapeHtml(rootLabel)}</text>
+        <rect x="232" y="25" width="110" height="30" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="287" y="44" text-anchor="middle" fill="var(--ink)" font-size="12" font-weight="600">本地优先存储</text>
+        <rect x="232" y="85" width="110" height="30" rx="7" fill="var(--bg)" stroke="var(--vault)" stroke-width="1.5"/>
+        <text x="287" y="104" text-anchor="middle" fill="var(--ink)" font-size="12" font-weight="600">AI 内容生成</text>
+        <rect x="232" y="145" width="110" height="30" rx="7" fill="var(--bg)" stroke="#6a8a9a" stroke-width="1.5"/>
+        <text x="287" y="164" text-anchor="middle" fill="var(--ink)" font-size="12" font-weight="600">MCP 代理联动</text>
+        <text x="402" y="28" fill="var(--muted)" font-size="11">多库轨道切换</text>
+        <text x="402" y="60" fill="var(--muted)" font-size="11">实时文件监听</text>
+        <text x="402" y="90" fill="var(--muted)" font-size="11">Markdown / .mind</text>
+        <text x="402" y="118" fill="var(--muted)" font-size="11">Mermaid 流程图</text>
+        <text x="402" y="152" fill="var(--muted)" font-size="11">HTTP 会话审批</text>
+        <text x="402" y="180" fill="var(--muted)" font-size="11">Stdio 独立服务</text>
+      </svg>`;
+    if (compact) return svg;
+    return `
+      <div class="embed-diagram-card">
+        <div class="embed-diagram-head">
+          <span>${escapeHtml(caption || 'mindmap · SimpleMindMap')}</span>
+          <span>适应 · 缩放 · 打开编辑</span>
+        </div>
+        <div class="embed-diagram-canvas">${svg}</div>
+      </div>
+    `;
+  }
+
+  function renderMermaidSvgPreview(_code, compact = false) {
+    const w = compact ? 310 : 540;
+    const h = compact ? 132 : 176;
+    const svg = `
+      <svg viewBox="0 0 540 170" width="${w}" height="${h}" role="img" aria-label="Mermaid 流程图预览">
+        <defs>
+          <marker id="m-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 1 L10 5 L0 9 z" fill="var(--muted)"/>
+          </marker>
+        </defs>
+        <rect x="12" y="62" width="112" height="44" rx="8" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6"/>
+        <text x="68" y="81" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="600">Claude Code</text>
+        <text x="68" y="97" text-anchor="middle" fill="var(--muted)" font-size="10">Bearer Token</text>
+        <line x1="124" y1="84" x2="174" y2="84" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#m-arr)"/>
+        <polygon points="228,44 282,84 228,124 174,84" fill="var(--bg)" stroke="var(--vault)" stroke-width="1.6"/>
+        <text x="228" y="81" text-anchor="middle" fill="var(--ink)" font-size="11" font-weight="600">MCP 网关</text>
+        <text x="228" y="96" text-anchor="middle" fill="var(--muted)" font-size="10">风险分级</text>
+        <path d="M282 68 L338 36" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#m-arr)"/>
+        <path d="M282 100 L338 132" fill="none" stroke="var(--muted)" stroke-width="1.5" marker-end="url(#m-arr)"/>
+        <rect x="342" y="14" width="182" height="42" rx="8" fill="color-mix(in srgb, var(--accent) 12%, var(--panel))" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="433" y="33" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="600">观察 / 低风险：自动执行</text>
+        <text x="433" y="48" text-anchor="middle" fill="var(--muted)" font-size="10">list_tree · read_note</text>
+        <rect x="342" y="112" width="182" height="42" rx="8" fill="var(--danger-bg)" stroke="var(--danger)" stroke-width="1.5"/>
+        <text x="433" y="131" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="600">询问 / 高风险：面板审批</text>
+        <text x="433" y="146" text-anchor="middle" fill="var(--muted)" font-size="10">overwrite_note · 审计日志</text>
+      </svg>`;
+    if (compact) return svg;
+    return `
+      <div class="embed-diagram-card">
+        <div class="embed-diagram-head">
+          <span>mermaid · flowchart LR (strict)</span>
+          <span>适应 · 复制源码 · 导出 SVG</span>
+        </div>
+        <div class="embed-diagram-canvas">${svg}</div>
+      </div>
+    `;
+  }
+
   function renderMarkdownPreview(md, highlightQuery = '', caseSensitive = false, targetHeading = '', markClass = '') {
     const lines = String(md || '').split('\n');
     let html = '';
     let inUl = false;
+    let inFence = null;
+    let fenceBuf = [];
     const fmt = str => highlightQuery ? highlightText(str, highlightQuery, caseSensitive, markClass) : escapeHtml(str);
     for (const raw of lines) {
       const line = raw.trim();
+      if (inFence) {
+        if (line.startsWith('```')) {
+          const code = fenceBuf.join('\n');
+          if (inFence === 'mindmap') {
+            const firstHeading = fenceBuf.find(l => l.trim().startsWith('# '))?.trim().slice(2) || '内嵌思维导图';
+            html += renderMindmapSvgPreview(firstHeading, code, '```mindmap · 内嵌思维导图');
+          } else if (inFence === 'mermaid') {
+            html += renderMermaidSvgPreview(code, false);
+          } else {
+            html += `<pre class="cfg-code-box cfg-code-pre">${escapeHtml(code)}</pre>`;
+          }
+          inFence = null;
+          fenceBuf = [];
+        } else {
+          fenceBuf.push(raw);
+        }
+        continue;
+      }
+      if (line.startsWith('```')) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        inFence = line.slice(3).trim().toLowerCase() || 'code';
+        fenceBuf = [];
+        continue;
+      }
       if (!line) {
         if (inUl) { html += '</ul>'; inUl = false; }
         continue;
@@ -4891,10 +5498,13 @@
     if (state.dirty && !commitDirtyIfPossible('已自动保存当前笔记')) return;
     noteCreateCounter += 1;
     const isTxt = kind === 'text';
-    const ext = isTxt ? '.txt' : '.md';
+    const isMind = kind === 'mindmap';
+    const ext = isMind ? '.mind' : isTxt ? '.txt' : '.md';
     const id = `n-${Date.now()}-${noteCreateCounter}`;
-    const title = isTxt ? `纯文本 ${noteCreateCounter}` : `新建笔记 ${noteCreateCounter}`;
-    const body = isTxt ? '' : `# ${title}\n\n`;
+    const title = isMind ? `思维导图 ${noteCreateCounter}` : isTxt ? `纯文本 ${noteCreateCounter}` : `新建笔记 ${noteCreateCounter}`;
+    const body = isMind
+      ? JSON.stringify({ schemaVersion: 1, layout: 'logicalStructure', theme: { template: 'default', config: {} }, root: { data: { text: title }, children: [{ data: { text: '分支主题 1' }, children: [] }, { data: { text: '分支主题 2' }, children: [] }] } }, null, 2)
+      : isTxt ? '' : `# ${title}\n\n`;
     const note = { ...makeNote(id, title, body, ext, '刚刚'), updatedSeq: Date.now() };
     state.defaultDocKind = kind;
     if (targetDirId) {
@@ -5062,8 +5672,9 @@
                 </button>
               `;
             })() : ''}
-            <button type="button" class="icon-btn-sm" id="toggle-outline-btn" title="切换大纲" aria-label="切换大纲">
+            <button type="button" class="icon-btn-sm" id="toggle-outline-btn" style="position:relative;" title="切换右侧栏（大纲 / 查找 / AI 助手）" aria-label="切换右侧栏（大纲 / 查找 / AI 助手）">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+              ${state.mcp.pendingApproval ? '<span class="share-live-dot" style="position:absolute;top:4px;right:4px;background:var(--danger);" aria-hidden="true"></span>' : ''}
             </button>
           </header>
 
@@ -5077,23 +5688,253 @@
                 ${note ? (
                   state.editorMode === 'edit'
                     ? `<textarea class="note-textarea" id="note-editor-area" aria-label="编辑笔记">${escapeHtml(note.content)}</textarea>`
-                    : note.ext === '.txt'
-                      ? `<pre class="gs-pv-plain">${highlightText(note.content, state.highlightTerm, false, 'gs-jump-mark')}</pre>`
-                      : `<div class="note-render">${renderMarkdownPreview(note.content, state.highlightTerm, false, '', 'gs-jump-mark')}</div>`
+                    : note.ext === '.mind'
+                      ? renderMindmapSvgPreview(note.name, note.content, '原生思维导图 (.mind · SimpleMindMap)')
+                      : note.ext === '.txt'
+                        ? `<pre class="gs-pv-plain">${highlightText(note.content, state.highlightTerm, false, 'gs-jump-mark')}</pre>`
+                        : `<div class="note-render">${renderMarkdownPreview(note.content, state.highlightTerm, false, '', 'gs-jump-mark')}</div>`
                 ) : '<p style="color:var(--muted);">从左侧选择或新建一篇笔记</p>'}
               </div>
             </div>
-            <aside class="outline-pane ${state.outlineOpen ? '' : 'hidden'}" aria-label="大纲">
-              <p class="outline-title">大纲</p>
-              ${outline.length
-                ? outline.map(o => `<div class="outline-item h${o.level}">${escapeHtml(o.text)}</div>`).join('')
-                : '<p style="color:var(--muted);font-size:12px;">暂无标题</p>'
-              }
-            </aside>
+            ${renderUnifiedRightSidebar(v, note, outline)}
           </div>
         </section>
       </div>
     `;
+  }
+
+  function renderUnifiedRightSidebar(vault, note, outline) {
+    const tab = state.outlineTab || 'outline';
+    const hasApr = Boolean(state.mcp.pendingApproval);
+    const findHits = (() => {
+      const q = (state.findQuery || '').trim();
+      if (!q || !note) return [];
+      const lines = String(note.content || '').split('\n');
+      const needle = state.findCase ? q : q.toLowerCase();
+      const hits = [];
+      lines.forEach((line, i) => {
+        const hay = state.findCase ? line : line.toLowerCase();
+        if (hay.includes(needle)) hits.push({ lineNo: i + 1, text: line.trim() });
+      });
+      return hits;
+    })();
+
+    return `
+      <aside class="outline-pane ${tab === 'ai' ? 'is-ai' : ''} ${state.outlineOpen ? '' : 'hidden'}" aria-label="大纲、查找与 AI 助手">
+        <header class="outline-tabs-head">
+          <div class="outline-tabs" role="tablist" aria-label="右侧栏视图">
+            <button type="button" role="tab" class="outline-tab-btn ${tab === 'outline' ? 'active' : ''}" data-outline-tab="outline" aria-selected="${tab === 'outline'}">大纲</button>
+            <button type="button" role="tab" class="outline-tab-btn ${tab === 'find' ? 'active' : ''}" data-outline-tab="find" aria-selected="${tab === 'find'}">查找</button>
+            <button type="button" role="tab" class="outline-tab-btn ${tab === 'ai' ? 'active' : ''}" data-outline-tab="ai" aria-selected="${tab === 'ai'}">
+              <span>AI 助手</span>
+              ${hasApr ? '<span class="share-live-dot" style="background:var(--danger);" aria-hidden="true"></span>' : ''}
+            </button>
+          </div>
+          ${tab === 'ai' ? `
+            <button type="button" class="icon-btn-sm" id="ai-drawer-settings" title="AI 服务商设置" aria-label="AI 服务商设置">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>
+            </button>
+          ` : ''}
+        </header>
+
+        ${tab === 'outline' ? `
+          <div class="outline-tab-body">
+            ${outline.length
+              ? outline.map(o => `<div class="outline-item h${o.level}">${escapeHtml(o.text)}</div>`).join('')
+              : '<p style="color:var(--muted);font-size:12px;">暂无标题</p>'
+            }
+          </div>
+        ` : tab === 'find' ? `
+          <div class="outline-tab-body">
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+              <input type="search" id="ws-find-input" class="text-input" style="padding:6px 9px;font-size:12px;" value="${escapeHtml(state.findQuery || '')}" placeholder="在当前笔记中查找…" />
+              <button type="button" class="gs-opt-btn mono" id="ws-find-case" aria-pressed="${Boolean(state.findCase)}" title="区分大小写">Aa</button>
+            </div>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">
+              ${(state.findQuery || '').trim() ? (findHits.length ? `${findHits.length} 处匹配` : '未找到匹配') : '输入关键词查找当前笔记'}
+            </div>
+            <div style="display:grid;gap:5px;">
+              ${findHits.map(h => `
+                <div style="padding:6px 8px;border-radius:7px;background:var(--panel);border:1px solid var(--line);font-size:11.5px;line-height:1.45;">
+                  <span style="font-family:var(--font-mono);color:var(--muted);margin-right:6px;">L${h.lineNo}</span>
+                  <span>${highlightText(h.text, state.findQuery, state.findCase)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : renderAiAssistantTabContent(vault, note)}
+      </aside>
+    `;
+  }
+
+  function renderAiAssistantTabContent(vault, note) {
+    const prov = state.aiProviders.find(p => p.id === state.aiActiveProviderId) || state.aiProviders[0] || null;
+    const apr = state.mcp.pendingApproval;
+    const modes = [
+      ['markdown', 'Markdown'],
+      ['mind-file', 'Mindmap'],
+      ['mind-inline', 'mindmap块'],
+      ['mermaid', 'Mermaid'],
+    ];
+    return `
+      <div class="ai-tab-wrap">
+        <div class="ai-mode-bar" role="tablist" aria-label="AI 生成类型">
+          ${modes.map(([id, label]) => `
+            <button type="button" class="ai-mode-btn ${state.aiMode === id ? 'active' : ''}" data-ai-mode="${id}">${label}</button>
+          `).join('')}
+        </div>
+
+        <div class="ai-drawer-body" id="ai-drawer-body">
+          ${apr ? `
+            <div class="ai-approval-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong>MCP 外部代理审批请求</strong>
+                <span class="provider-pill">${escapeHtml(apr.client)}</span>
+              </div>
+              <div>目标库：<strong>${escapeHtml(apr.vault)}</strong> · 工具：<code>${escapeHtml(apr.tool)}</code></div>
+              <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);">${escapeHtml(apr.target)}</div>
+              <div>${escapeHtml(apr.summary)}</div>
+              <div style="display:flex;gap:8px;justify-content:flex-end;">
+                <button type="button" class="btn" id="mcp-apr-deny" style="padding:4px 10px;font-size:12px;">拒绝</button>
+                <button type="button" class="btn primary" id="mcp-apr-allow" style="padding:4px 10px;font-size:12px;">批准执行</button>
+              </div>
+            </div>
+          ` : ''}
+
+          ${!prov ? `
+            <div class="ai-msg">
+              <strong>尚未配置 AI 服务商</strong>
+              <p style="margin:6px 0 10px;color:var(--muted);">添加 OpenAI 兼容、Anthropic 或本地 Ollama 服务商即可生成 Markdown 笔记、思维导图与 Mermaid 流程图。</p>
+              <button type="button" class="btn primary" id="ai-drawer-add-prov" style="font-size:12px;">添加服务商</button>
+            </div>
+          ` : ''}
+
+          ${state.aiMessages.map((msg, idx) => `
+            <div class="ai-msg ${msg.role === 'user' ? 'user' : ''}">
+              <div>${escapeHtml(msg.text)}</div>
+              ${msg.artifact ? `
+                <div class="ai-gen-card">
+                  <div class="ai-gen-head">
+                    <span>${escapeHtml(msg.artifact.label)}</span>
+                    <span>${escapeHtml(msg.artifact.kind)}</span>
+                  </div>
+                  <div class="ai-gen-preview">
+                    ${msg.artifact.kind === 'mermaid'
+                      ? renderMermaidSvgPreview(msg.artifact.code, true)
+                      : (msg.artifact.kind === 'mind-file' || msg.artifact.kind === 'mind-inline')
+                        ? renderMindmapSvgPreview(msg.artifact.title, msg.artifact.code, '', true)
+                        : `<div class="note-render" style="font-size:12px;">${renderMarkdownPreview(msg.artifact.code)}</div>`
+                    }
+                  </div>
+                  <div class="ai-gen-foot">
+                    ${msg.artifact.kind === 'mind-file'
+                      ? `<button type="button" class="btn primary" data-ai-apply-save="${idx}" style="padding:4px 9px;font-size:11.5px;">保存为 .mind 文件</button>`
+                      : `<button type="button" class="btn primary" data-ai-apply-insert="${idx}" style="padding:4px 9px;font-size:11.5px;" ${note ? '' : 'disabled'}>插入当前笔记</button>
+                         <button type="button" class="btn" data-ai-apply-save="${idx}" style="padding:4px 9px;font-size:11.5px;">另存为新笔记</button>`
+                    }
+                    <button type="button" class="btn" data-ai-copy="${idx}" style="padding:4px 9px;font-size:11.5px;">复制源码</button>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="ai-drawer-foot">
+          <div class="ai-quick-chips">
+            <button type="button" class="ai-quick-chip" data-ai-preset="markdown">生成 Markdown 笔记</button>
+            <button type="button" class="ai-quick-chip" data-ai-preset="mind-file">生成 Mindmap (.mind)</button>
+            <button type="button" class="ai-quick-chip" data-ai-preset="mind-inline">生成内嵌 mindmap</button>
+            <button type="button" class="ai-quick-chip" data-ai-preset="mermaid">生成 Mermaid 流程图</button>
+          </div>
+          <div class="ai-input-row">
+            <textarea id="ai-prompt-input" rows="2" placeholder="输入主题或指令，当前上下文：${escapeHtml(note ? note.name : vault.name)}…"></textarea>
+            <button type="button" class="btn primary" id="ai-send-btn" style="height:36px;">生成</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function runAiGenerate(mode, customPrompt = '') {
+    const promptText = customPrompt.trim() || (
+      mode === 'markdown' ? '整理 V5Notes 多库同步与离线优先架构笔记' :
+      mode === 'mind-file' ? '生成 V5Notes 客户端核心架构思维导图 (.mind)' :
+      mode === 'mind-inline' ? '生成知识库日常工作流内嵌 mindmap 导图块' :
+      '绘制 MCP 外部代理请求与审批流程图 (Mermaid)'
+    );
+    state.aiMode = mode;
+    state.aiMessages.push({ role: 'user', text: promptText });
+
+    if (mode === 'markdown') {
+      const code = `# ${promptText.slice(0, 24)}\n\n## 核心设计原则\n\n- 本地文件夹即笔记库，所有数据归用户所有\n- 增量双向同步与冲突副本保护，绝不静默覆盖\n- 插件沙箱隔离，原生支持 Markdown、.mind 思维导图与 Mermaid 流程图\n\n> 生成自 V5Notes AI 助手（模型：${state.aiActiveModelId || 'gpt-4.1'}）`;
+      state.aiMessages.push({
+        role: 'assistant',
+        text: '已生成结构化 Markdown 笔记，可直接插入当前笔记或另存为新 `.md` 文件：',
+        artifact: { kind: 'markdown', label: 'Markdown 笔记 (.md)', title: '多库同步架构笔记', code },
+      });
+    } else if (mode === 'mind-file') {
+      const mindDoc = {
+        schemaVersion: 1,
+        layout: 'logicalStructure',
+        theme: { template: 'default', config: {} },
+        root: {
+          data: { text: 'V5Notes Vault 架构' },
+          children: [
+            { data: { text: '本地优先存储' }, children: [{ data: { text: '多库轨道切换' }, children: [] }, { data: { text: '实时文件监听' }, children: [] }] },
+            { data: { text: 'AI 内容生成' }, children: [{ data: { text: 'Markdown 笔记' }, children: [] }, { data: { text: 'Mindmap / Mermaid' }, children: [] }] },
+            { data: { text: 'MCP 外部代理' }, children: [{ data: { text: 'HTTP 会话审批' }, children: [] }, { data: { text: 'Stdio 独立服务' }, children: [] }] },
+          ],
+        },
+      };
+      state.aiMessages.push({
+        role: 'assistant',
+        text: '已生成符合 `v5-mindmap` Schema v1 的原生 `.mind` 思维导图，校验通过：',
+        artifact: { kind: 'mind-file', label: 'Mindmap 原生导图 (.mind)', title: 'V5Notes-架构导图', code: JSON.stringify(mindDoc, null, 2) },
+      });
+    } else if (mode === 'mind-inline') {
+      const code = [
+        '```mindmap',
+        'layout=logicalStructure',
+        'theme=markmap',
+        'height=320px',
+        '# 知识库日常工作流',
+        '## 收集与记录',
+        '### 每日日记',
+        '### AI 摘要整理',
+        '## 结构化沉淀',
+        '### Mindmap 导图',
+        '### Mermaid 流程图',
+        '## 分享与协作',
+        '### 单篇快照分享',
+        '### MCP 代理联动',
+        '```',
+      ].join('\n');
+      state.aiMessages.push({
+        role: 'assistant',
+        text: '已生成 Markdown 内嵌 ` ```mindmap ` 块，插入 `.md` 笔记后即可直接交互预览：',
+        artifact: { kind: 'mind-inline', label: 'Markdown 内嵌 mindmap 块', title: '知识库日常工作流', code },
+      });
+    } else {
+      const code = [
+        '```mermaid',
+        'flowchart LR',
+        '  A[外部代理 Claude Code] -->|Bearer Token| B{MCP HTTP 网关}',
+        '  B -->|观察/低风险| C[自动执行读取]',
+        '  B -->|询问/高风险| D[AI 助手审批卡片]',
+        '  D -->|批准| E[写入 Vault 并记审计日志]',
+        '  D -->|拒绝| F[返回拒绝错误]',
+        '```',
+      ].join('\n');
+      state.aiMessages.push({
+        role: 'assistant',
+        text: '已生成 Mermaid 流程图并通过语法校验（`mermaid.parse()` OK）：',
+        artifact: { kind: 'mermaid', label: 'Mermaid 流程图 (```mermaid)', title: 'MCP 审批流程图', code },
+      });
+    }
+    render();
+    const body = document.getElementById('ai-drawer-body');
+    if (body) body.scrollTop = body.scrollHeight;
   }
 
   function bindWorkspaceView() {
@@ -5153,6 +5994,116 @@
       state.outlineOpen = !state.outlineOpen;
       render();
     });
+
+    // Unified right sidebar tabs: 大纲 | 查找 | AI 助手
+    document.querySelectorAll('[data-outline-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.outlineTab = btn.dataset.outlineTab;
+        state.outlineOpen = true;
+        render();
+        if (state.outlineTab === 'find') {
+          document.getElementById('ws-find-input')?.focus();
+        }
+      });
+    });
+
+    if (state.outlineOpen && state.outlineTab === 'find') {
+      const fInput = document.getElementById('ws-find-input');
+      fInput?.addEventListener('input', () => {
+        const pos = fInput.selectionStart;
+        state.findQuery = fInput.value;
+        state.highlightTerm = state.findQuery.trim();
+        render();
+        const next = document.getElementById('ws-find-input');
+        next?.focus();
+        if (next && pos != null) next.setSelectionRange(pos, pos);
+      });
+      document.getElementById('ws-find-case')?.addEventListener('click', () => {
+        state.findCase = !state.findCase;
+        render();
+      });
+    }
+
+    // AI Assistant tab bindings inside unified right sidebar
+    if (state.outlineOpen && state.outlineTab === 'ai') {
+      document.getElementById('ai-drawer-settings')?.addEventListener('click', () => {
+        state.view = 'settings';
+        state.settingsScope = 'ai';
+        render();
+      });
+      document.getElementById('ai-drawer-add-prov')?.addEventListener('click', openAiProviderModal);
+      document.querySelectorAll('[data-ai-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.aiMode = btn.dataset.aiMode;
+          render();
+        });
+      });
+      document.querySelectorAll('[data-ai-preset]').forEach(btn => {
+        btn.addEventListener('click', () => runAiGenerate(btn.dataset.aiPreset));
+      });
+      const promptEl = document.getElementById('ai-prompt-input');
+      document.getElementById('ai-send-btn')?.addEventListener('click', () => {
+        runAiGenerate(state.aiMode, promptEl?.value || '');
+      });
+      promptEl?.addEventListener('keydown', e => {
+        const useCmd = state.aiBehavior.sendKey === 'cmd-enter';
+        if (e.key === 'Enter' && (useCmd ? (e.metaKey || e.ctrlKey) : !e.shiftKey)) {
+          e.preventDefault();
+          runAiGenerate(state.aiMode, promptEl.value || '');
+        }
+      });
+      document.querySelectorAll('[data-ai-apply-insert]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const msg = state.aiMessages[Number(btn.dataset.aiApplyInsert)];
+          const note = findNoteById(v.notes, v.lastSelectedNoteId);
+          if (!msg?.artifact || !note) return;
+          note.content = `${note.content.trimEnd()}\n\n${msg.artifact.code}\n`;
+          state.editorMode = 'preview';
+          render();
+          showToast(`已将「${msg.artifact.label}」插入到当前笔记`);
+        });
+      });
+      document.querySelectorAll('[data-ai-apply-save]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const msg = state.aiMessages[Number(btn.dataset.aiApplySave)];
+          if (!msg?.artifact) return;
+          const isMind = msg.artifact.kind === 'mind-file';
+          const ext = isMind ? '.mind' : '.md';
+          const id = `n-ai-${Date.now()}`;
+          const title = msg.artifact.title || (isMind ? 'AI 思维导图' : 'AI 笔记');
+          const created = { ...makeNote(id, title, msg.artifact.code, ext, '刚刚'), updatedSeq: Date.now() };
+          v.notes.unshift(created);
+          v.lastSelectedNoteId = id;
+          state.editorMode = 'preview';
+          render();
+          showToast(`已保存为「${title}${ext}」并打开`);
+        });
+      });
+      document.querySelectorAll('[data-ai-copy]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const msg = state.aiMessages[Number(btn.dataset.aiCopy)];
+          if (!msg?.artifact) return;
+          navigator.clipboard?.writeText(msg.artifact.code).catch(() => {});
+          showToast('已复制生成源码');
+        });
+      });
+      document.getElementById('mcp-apr-allow')?.addEventListener('click', () => {
+        const apr = state.mcp.pendingApproval;
+        if (!apr) return;
+        state.mcp.activities.unshift({ client: apr.client, vault: apr.vault, tool: apr.tool, target: apr.target, outcome: 'ok', time: '刚刚' });
+        state.mcp.pendingApproval = null;
+        render();
+        showToast('已批准 MCP 代理写入并记入审计日志');
+      });
+      document.getElementById('mcp-apr-deny')?.addEventListener('click', () => {
+        const apr = state.mcp.pendingApproval;
+        if (!apr) return;
+        state.mcp.activities.unshift({ client: apr.client, vault: apr.vault, tool: apr.tool, target: apr.target, outcome: 'denied', time: '刚刚' });
+        state.mcp.pendingApproval = null;
+        render();
+        showToast('已拒绝 MCP 代理请求');
+      });
+    }
 
     const toggleEdit = document.getElementById('toggle-edit-btn');
     if (toggleEdit) {
@@ -5447,6 +6398,437 @@
     });
   }
 
+  /* ==================== AI Assistant & MCP Settings Panels ==================== */
+  const MCP_CLIENTS = [
+    'Claude Code',
+    'Cursor',
+    'CodeBuddy Code CLI',
+    'ZCode',
+    'TRAE',
+    'VS Code',
+    'Windsurf',
+    'Codex',
+    'DeepSeek Harness',
+    'OpenCode',
+    'Cherry Studio',
+    'Qoder',
+    'WorkBuddy',
+    'Pi Coding Agent',
+    'Antigravity',
+  ];
+
+  const AI_PROVIDER_PRESETS = {
+    custom: { label: '自定义', name: '我的服务商', apiType: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4.1', 'gpt-4o-mini'] },
+    openai: { label: 'OpenAI', name: 'OpenAI', apiType: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4.1', 'gpt-4o', 'o4-mini'] },
+    anthropic: { label: 'Anthropic', name: 'Anthropic', apiType: 'anthropic', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-5', 'claude-opus-4-1'] },
+    deepseek: { label: 'DeepSeek', name: 'DeepSeek', apiType: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'] },
+    gemini: { label: 'Google Gemini', name: 'Google Gemini', apiType: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', models: ['gemini-2.5-pro', 'gemini-2.5-flash'] },
+    ollama: { label: 'Ollama (本地)', name: 'Ollama 本地', apiType: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', models: ['qwen2.5:14b', 'llama3.3'] },
+  };
+
+  function mcpHttpUrl() {
+    const port = (state.mcp.httpPort || '').trim() || '43188';
+    return `http://localhost:${port}/mcp`;
+  }
+
+  function buildMcpHttpClientSnippet(client, maskToken = true) {
+    if (!state.mcp.httpEnabled) return '已关闭';
+    const url = mcpHttpUrl();
+    const token = maskToken ? '••••••••••••' : state.mcp.httpToken;
+    const authHeader = `Bearer ${token}`;
+    if (client === 'Claude Code') {
+      return `claude mcp add --transport http v5notes-vault ${url} --header "Authorization: ${authHeader}"`;
+    }
+    if (client === 'CodeBuddy Code CLI') {
+      return `codebuddy mcp add --transport http v5notes-vault ${url} --header "Authorization: ${authHeader}"`;
+    }
+    if (client === 'Codex') {
+      return `codex mcp add v5notes-vault --url ${url} --bearer-token "${token}"`;
+    }
+    if (client === 'OpenCode') {
+      return JSON.stringify({ mcp: { 'v5notes-vault': { type: 'remote', url, headers: { Authorization: authHeader } } } }, null, 2);
+    }
+    const key = (client === 'Windsurf' || client === 'Antigravity') ? 'serverUrl' : 'url';
+    return JSON.stringify({ mcpServers: { 'v5notes-vault': { [key]: url, headers: { Authorization: authHeader } } } }, null, 2);
+  }
+
+  function buildMcpStdioClientSnippet(client) {
+    const bin = 'v5notes-vault';
+    const dir = '$V5NOTES_DATA_DIR';
+    if (client === 'Claude Code') {
+      return `claude mcp add v5notes-vault -- ${bin} mcp-serve --data-dir "${dir}"`;
+    }
+    if (client === 'CodeBuddy Code CLI') {
+      return `codebuddy mcp add v5notes-vault -- ${bin} mcp-serve --data-dir "${dir}"`;
+    }
+    if (client === 'Codex') {
+      return `codex mcp add v5notes-vault -- ${bin} mcp-serve --data-dir "${dir}"`;
+    }
+    if (client === 'OpenCode') {
+      return JSON.stringify({ mcp: { 'v5notes-vault': { type: 'local', command: [bin, 'mcp-serve', '--data-dir', dir] } } }, null, 2);
+    }
+    return JSON.stringify({ mcpServers: { 'v5notes-vault': { command: bin, args: ['mcp-serve', '--data-dir', dir] } } }, null, 2);
+  }
+
+  function openAiProviderModal() {
+    state.aiProviderModal = {
+      preset: 'custom',
+      name: '',
+      apiType: 'openai-compatible',
+      baseUrl: '',
+      modelsUrl: '',
+      proxyUrl: '',
+      requestFormat: 'chat-completions',
+      secret: '',
+      showKey: false,
+    };
+    renderAiProviderModal();
+    document.getElementById('ai-provider-modal').classList.add('open');
+  }
+
+  function renderAiProviderModal() {
+    const m = state.aiProviderModal;
+    const body = document.getElementById('ai-provider-modal-body');
+    if (!m || !body) return;
+    const basePreview = (m.baseUrl || '').trim() || '<基础地址>';
+    const endpointHint = m.apiType === 'anthropic'
+      ? `请求发往 ${basePreview}/v1/messages`
+      : m.requestFormat === 'responses'
+        ? `请求发往 ${basePreview}/responses`
+        : `请求发往 ${basePreview}/chat/completions`;
+
+    body.innerHTML = `
+      <div>
+        <label class="field-label" for="aip-preset">服务商</label>
+        <select id="aip-preset" class="cfg-select full">
+          ${Object.entries(AI_PROVIDER_PRESETS).map(([k, p]) => `<option value="${k}" ${m.preset === k ? 'selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="aip-name">名称</label>
+        <input type="text" id="aip-name" class="text-input" value="${escapeHtml(m.name)}" placeholder="我的服务商" />
+      </div>
+      <div>
+        <span class="field-label">接口类型</span>
+        <div class="cfg-seg full" role="group" aria-label="接口类型">
+          <button type="button" data-aip-apitype="openai-compatible" class="${m.apiType === 'openai-compatible' ? 'active' : ''}">OpenAI 兼容</button>
+          <button type="button" data-aip-apitype="anthropic" class="${m.apiType === 'anthropic' ? 'active' : ''}">Anthropic</button>
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="aip-base">基础地址</label>
+        <input type="text" id="aip-base" class="text-input" value="${escapeHtml(m.baseUrl)}" placeholder="${m.apiType === 'anthropic' ? 'https://api.anthropic.com (默认)' : 'https://api.openai.com/v1 (默认)'}" />
+      </div>
+      <div>
+        <label class="field-label" for="aip-models">模型列表地址</label>
+        <input type="text" id="aip-models" class="text-input" value="${escapeHtml(m.modelsUrl)}" placeholder="留空则默认使用基础地址" />
+      </div>
+      <div>
+        <label class="field-label" for="aip-proxy">代理</label>
+        <input type="text" id="aip-proxy" class="text-input" value="${escapeHtml(m.proxyUrl)}" placeholder="socks5://localhost:1080" />
+        <p class="cfg-hint">支持 http、https、socks5；留空则跟随系统代理。</p>
+      </div>
+      ${m.apiType === 'openai-compatible' ? `
+        <div>
+          <span class="field-label">请求格式</span>
+          <div class="cfg-seg full" role="group" aria-label="请求格式">
+            <button type="button" data-aip-fmt="chat-completions" class="${m.requestFormat === 'chat-completions' ? 'active' : ''}">Chat Completions</button>
+            <button type="button" data-aip-fmt="responses" class="${m.requestFormat === 'responses' ? 'active' : ''}">Responses</button>
+          </div>
+          <p class="cfg-hint">${escapeHtml(endpointHint)}</p>
+        </div>
+      ` : `<p class="cfg-hint">${escapeHtml(endpointHint)}</p>`}
+      <div>
+        <label class="field-label" for="aip-key">API 密钥</label>
+        <div class="pw-input-wrap">
+          <input type="${m.showKey ? 'text' : 'password'}" id="aip-key" class="text-input" value="${escapeHtml(m.secret)}" placeholder="粘贴密钥" autocomplete="off" />
+          <button type="button" class="pw-eye-btn" id="aip-eye" aria-label="${m.showKey ? '隐藏密钥' : '显示密钥'}">
+            <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>${m.showKey ? '' : '<path d="m4 20 16-16"/>'}</svg>
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('aip-preset')?.addEventListener('change', e => {
+      const k = e.target.value;
+      const preset = AI_PROVIDER_PRESETS[k] || AI_PROVIDER_PRESETS.custom;
+      m.preset = k;
+      m.name = k === 'custom' ? '' : preset.name;
+      m.apiType = preset.apiType;
+      m.baseUrl = k === 'custom' ? '' : preset.baseUrl;
+      renderAiProviderModal();
+    });
+    document.getElementById('aip-name')?.addEventListener('input', e => { m.name = e.target.value; });
+    document.getElementById('aip-base')?.addEventListener('input', e => { m.baseUrl = e.target.value; });
+    document.getElementById('aip-models')?.addEventListener('input', e => { m.modelsUrl = e.target.value; });
+    document.getElementById('aip-proxy')?.addEventListener('input', e => { m.proxyUrl = e.target.value; });
+    document.getElementById('aip-key')?.addEventListener('input', e => { m.secret = e.target.value; });
+    document.getElementById('aip-eye')?.addEventListener('click', () => { m.showKey = !m.showKey; renderAiProviderModal(); });
+    body.querySelectorAll('[data-aip-apitype]').forEach(btn => {
+      btn.addEventListener('click', () => { m.apiType = btn.dataset.aipApitype; renderAiProviderModal(); });
+    });
+    body.querySelectorAll('[data-aip-fmt]').forEach(btn => {
+      btn.addEventListener('click', () => { m.requestFormat = btn.dataset.aipFmt; renderAiProviderModal(); });
+    });
+  }
+
+  function submitAiProviderModal() {
+    const m = state.aiProviderModal;
+    if (!m) return;
+    const preset = AI_PROVIDER_PRESETS[m.preset] || AI_PROVIDER_PRESETS.custom;
+    const name = (m.name || '').trim() || preset.name;
+    const baseUrl = (m.baseUrl || '').trim() || preset.baseUrl;
+    const id = `prov-${Date.now()}`;
+    const provider = {
+      id,
+      preset: m.preset,
+      name,
+      apiType: m.apiType,
+      baseUrl,
+      modelsUrl: (m.modelsUrl || '').trim(),
+      proxyUrl: (m.proxyUrl || '').trim(),
+      requestFormat: m.requestFormat,
+      hasApiKey: Boolean((m.secret || '').trim()),
+      models: [...preset.models],
+    };
+    state.aiProviders.push(provider);
+    state.aiActiveProviderId = id;
+    state.aiActiveModelId = provider.models[0] || 'gpt-4.1';
+    closeModals();
+    render();
+    showToast(`已添加服务商「${name}」，密钥已存入本机钥匙串`);
+  }
+
+  function renderAiSettingsPanel() {
+    const b = state.aiBehavior;
+    const activeProv = state.aiProviders.find(p => p.id === state.aiActiveProviderId) || state.aiProviders[0] || null;
+    return `
+      <h1 class="settings-page-title">AI 助手</h1>
+      <div class="cfg-section">
+        <h2 class="cfg-section-title">服务商</h2>
+        <div class="cfg-card">
+          ${state.aiProviders.length === 0 ? `
+            <div class="cfg-row">
+              <div class="cfg-copy"><span style="margin-top:0;font-size:13px;">还没有服务商，添加一个即可使用助手。</span></div>
+              <div class="cfg-actions">
+                <button type="button" class="btn" id="ai-import-provider">导入</button>
+                <button type="button" class="btn primary" id="ai-add-provider">添加服务商</button>
+              </div>
+            </div>
+          ` : `
+            ${state.aiProviders.map(p => `
+              <div class="cfg-row">
+                <div class="cfg-copy">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong>${escapeHtml(p.name)}</strong>
+                    <span class="provider-pill ok">${p.apiType === 'anthropic' ? 'Anthropic' : (p.requestFormat === 'responses' ? 'Responses' : 'Chat Completions')}</span>
+                    ${p.hasApiKey ? '<span class="provider-pill">钥匙串已保存</span>' : ''}
+                  </div>
+                  <span style="font-family:var(--font-mono);font-size:11.5px;">${escapeHtml(p.baseUrl)}${p.proxyUrl ? ` · 代理 ${escapeHtml(p.proxyUrl)}` : ''}</span>
+                </div>
+                <div class="cfg-actions">
+                  <button type="button" class="btn ${activeProv && activeProv.id === p.id ? 'primary' : ''}" data-ai-use-prov="${p.id}">${activeProv && activeProv.id === p.id ? '使用中' : '切换'}</button>
+                  <button type="button" class="btn danger-outline" data-ai-del-prov="${p.id}">删除</button>
+                </div>
+              </div>
+            `).join('')}
+            <div class="cfg-row">
+              <div class="cfg-copy"><span>可添加多个服务商，按需在 AI 助手中切换模型。</span></div>
+              <div class="cfg-actions">
+                <button type="button" class="btn" id="ai-import-provider">导入</button>
+                <button type="button" class="btn primary" id="ai-add-provider">添加服务商</button>
+              </div>
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="cfg-section">
+        <h2 class="cfg-section-title">模型</h2>
+        <div class="cfg-card">
+          ${!activeProv ? `
+            <div class="cfg-row"><div class="cfg-copy"><span style="margin-top:0;font-size:13px;">添加服务商后即可管理其模型。</span></div></div>
+          ` : `
+            <div class="cfg-row col">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong style="font-size:13px;">当前服务商：${escapeHtml(activeProv.name)}</strong>
+                <button type="button" class="btn" id="ai-refresh-models" style="padding:4px 10px;font-size:12px;">拉取模型列表</button>
+              </div>
+              <div class="model-chip-wrap">
+                ${activeProv.models.map(m => `<button type="button" class="model-chip ${state.aiActiveModelId === m ? 'active' : ''}" data-ai-pick-model="${escapeHtml(m)}">${escapeHtml(m)}</button>`).join('')}
+              </div>
+            </div>
+          `}
+        </div>
+      </div>
+
+      <div class="cfg-section">
+        <h2 class="cfg-section-title">助手行为</h2>
+        <div class="cfg-card">
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>无需确认直接执行</strong><span>不超过此风险等级的笔记/导图操作自行执行；高危覆盖与删除始终先询问。</span></div>
+            <div class="cfg-seg" role="group" aria-label="无需确认直接执行">
+              ${[['low', '低'], ['medium', '中'], ['high', '高']].map(([id, label]) => `<button type="button" data-aib-risk="${id}" class="${b.autoExecRisk === id ? 'active' : ''}">${label}</button>`).join('')}
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>最大步数</strong><span>回答一个问题时，代理最多可调用工具的次数。</span></div>
+            <div class="cfg-stepper">
+              <button type="button" id="aib-steps-dec" aria-label="减少步数">−</button>
+              <input type="text" readonly value="${b.maxSteps}" aria-label="最大步数" />
+              <button type="button" id="aib-steps-inc" aria-label="增加步数">+</button>
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>引用笔记上限</strong><span>每个问题可挂载的笔记上下文总数，包含当前笔记、勾选项和 @提及，范围 1–64。</span></div>
+            <div class="cfg-stepper">
+              <button type="button" id="aib-notes-dec" aria-label="减少引用笔记上限">−</button>
+              <input type="text" readonly value="${b.maxContextNotes}" aria-label="引用笔记上限" />
+              <button type="button" id="aib-notes-inc" aria-label="增加引用笔记上限">+</button>
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>当前笔记上下文</strong><span>在询问模式下，随问题发送的当前笔记可见内容范围。</span></div>
+            <div class="cfg-seg" role="group" aria-label="当前笔记上下文">
+              ${[['off', '关闭'], ['60', '60 行'], ['120', '120 行'], ['full', '全文']].map(([id, label]) => `<button type="button" data-aib-ctx="${id}" class="${b.noteContext === id ? 'active' : ''}">${label}</button>`).join('')}
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>文本附件上限</strong><span>单个文本、PDF 或 Office 文档提取文字的上限；随消息发送给模型，不影响库内原始附件。</span></div>
+            <div class="cfg-seg" role="group" aria-label="文本附件上限">
+              ${[['1', '1 MiB'], ['4', '4 MiB'], ['8', '8 MiB']].map(([id, label]) => `<button type="button" data-aib-att="${id}" class="${b.attachmentLimitMb === id ? 'active' : ''}">${label}</button>`).join('')}
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>发送键</strong></div>
+            <select id="aib-send-key" class="cfg-select" aria-label="发送键">
+              <option value="enter" ${b.sendKey === 'enter' ? 'selected' : ''}>Enter</option>
+              <option value="cmd-enter" ${b.sendKey === 'cmd-enter' ? 'selected' : ''}>⌘ + Enter</option>
+            </select>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>隐藏敏感信息</strong><span>发送给模型前，遮盖密码、密钥和令牌。</span></div>
+            <button type="button" class="pub-switch-btn ${b.redactSecrets ? 'on' : ''}" id="aib-redact-toggle" role="switch" aria-checked="${b.redactSecrets}" aria-label="隐藏敏感信息"></button>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>保存历史</strong><span>对话只保存在这台电脑，不参与云同步。</span></div>
+            <button type="button" class="pub-switch-btn ${b.saveHistory ? 'on' : ''}" id="aib-history-toggle" role="switch" aria-checked="${b.saveHistory}" aria-label="保存历史"></button>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>清除历史</strong><span>删除所有已保存的对话（当前 ${state.aiMessages.length} 条）。</span></div>
+            <button type="button" class="btn danger-outline" id="aib-clear-history">清除历史</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderMcpSettingsPanel() {
+    const m = state.mcp;
+    const allowedVaults = state.vaults.filter(v => !v.missing && (m.stdioVaultPolicy === 'all' || (m.stdioVaultPolicy === 'vault' && v.mcpAllowed)));
+    return `
+      <h1 class="settings-page-title">MCP</h1>
+      <div class="cfg-section">
+        <h2 class="cfg-section-title">使用 Vault 会话 (HTTP)</h2>
+        <div class="cfg-card">
+          <div class="cfg-row">
+            <div class="cfg-copy"><span style="margin-top:0;">连接到运行中的 V5Notes Vault，操作已打开的库会话；需要审批时，在 AI 助手面板中确认。</span></div>
+            ${m.httpEnabled && m.httpAccessLevel === 'ask' ? '<button type="button" class="btn" id="mcp-sim-approval" style="font-size:12px;">模拟外部审批请求</button>' : ''}
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>允许外部代理 (MCP)</strong><span>让 Claude Code、Cursor 等工具通过本地服务访问你的笔记库会话。</span></div>
+            <button type="button" class="pub-switch-btn ${m.httpEnabled ? 'on' : ''}" id="mcp-http-toggle" role="switch" aria-checked="${m.httpEnabled}" aria-label="允许外部代理 (MCP)"></button>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>HTTP 端口</strong><span>设置固定的本机端口；留空则自动选择。</span></div>
+            <input type="text" id="mcp-http-port" class="text-input" style="width:128px;text-align:center;font-family:var(--font-mono);" value="${escapeHtml(m.httpPort)}" placeholder="HTTP 端口" />
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>访问级别</strong><span>“观察”只读；“询问”低风险自动执行，其余在 AI 助手面板批准；“全部允许”包括高危操作，无需审批。</span></div>
+            <div class="cfg-seg" role="group" aria-label="HTTP 访问级别">
+              ${[['observe', '观察'], ['ask', '询问'], ['allow_all', '全部允许']].map(([id, label]) => `<button type="button" data-mcp-http-lvl="${id}" class="${m.httpAccessLevel === id ? 'active' : ''}">${label}</button>`).join('')}
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>地址</strong><span style="font-family:var(--font-mono);">${m.httpEnabled ? escapeHtml(mcpHttpUrl()) : '已关闭'}</span></div>
+            <button type="button" class="btn" id="mcp-copy-url" ${m.httpEnabled ? '' : 'disabled'}>复制地址</button>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>访问令牌</strong><span>客户端必须携带它。重置后所有客户端都会断开。</span></div>
+            <div class="cfg-actions">
+              <button type="button" class="btn" id="mcp-copy-token" ${m.httpEnabled ? '' : 'disabled'}>复制令牌</button>
+              <button type="button" class="btn" id="mcp-reset-token">重置令牌</button>
+            </div>
+          </div>
+          <div class="cfg-row col">
+            <div class="cfg-copy"><strong>客户端配置</strong><span>选择客户端并复制 HTTP 配置。上方访问权限对所有通过 HTTP 接入的客户端生效。</span></div>
+            <select id="mcp-http-client" class="cfg-select full" aria-label="HTTP 客户端选择">
+              ${MCP_CLIENTS.map(c => `<option value="${escapeHtml(c)}" ${m.httpClient === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+            <p class="cfg-hint" style="margin-top:0;">在私有终端执行或粘贴至客户端配置，将 V5Notes Vault 注册到 ${escapeHtml(m.httpClient)}。</p>
+            <div class="cfg-code-box">
+              <div class="cfg-code-head">
+                <span>${m.httpClient.includes('Code') || m.httpClient === 'Codex' ? '命令' : '配置'}</span>
+                <button type="button" class="btn" id="mcp-copy-http-cfg" style="padding:3px 10px;font-size:11.5px;" ${m.httpEnabled ? '' : 'disabled'}>复制配置</button>
+              </div>
+              <pre class="cfg-code-pre">${escapeHtml(buildMcpHttpClientSnippet(m.httpClient, true))}</pre>
+            </div>
+            <p class="cfg-hint" style="margin-top:0;">预览已隐藏令牌；复制配置会包含真实令牌，请使用用户级配置且不要提交。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="cfg-section">
+        <h2 class="cfg-section-title">无需打开 Vault Client</h2>
+        <div class="cfg-card">
+          <div class="cfg-row"><div class="cfg-copy"><span style="margin-top:0;">由客户端启动独立服务，按需访问已授权的笔记库。此处权限与 HTTP 独立，没有窗口处理审批。</span></div></div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>代理权限</strong><span>只读：列目录、读文件、搜索。可写入笔记：仅放行低风险新建与追加。全部允许：免审批。</span></div>
+            <div class="cfg-seg" role="group" aria-label="Stdio 代理权限">
+              ${[['read', '只读'], ['write_low', '可写入笔记'], ['allow_all', '全部允许']].map(([id, label]) => `<button type="button" data-mcp-stdio-perm="${id}" class="${m.stdioPermission === id ? 'active' : ''}">${label}</button>`).join('')}
+            </div>
+          </div>
+          <div class="cfg-row">
+            <div class="cfg-copy"><strong>对代理开放的库</strong><span>${allowedVaults.length ? `已开放 ${allowedVaults.length} 个库：${allowedVaults.map(v => v.name).join('、')}` : '还没有。在库设置中勾选“允许 MCP 代理访问此库”。'}</span></div>
+            <div class="cfg-actions">
+              <button type="button" class="btn" id="mcp-view-vaults" style="padding:5px 10px;font-size:12px;">查看</button>
+              <div class="cfg-seg" role="group" aria-label="对代理开放的库策略">
+                ${[['none', '不允许'], ['vault', '跟随库设定'], ['all', '全部允许']].map(([id, label]) => `<button type="button" data-mcp-vault-policy="${id}" class="${m.stdioVaultPolicy === id ? 'active' : ''}">${label}</button>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="cfg-row col">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div class="cfg-copy"><strong>允许文件传输的本地文件夹</strong><span>${m.allowedFolders.length ? `已授权 ${m.allowedFolders.length} 个目录，代理可使用 import_local_file 与 export_vault_file。` : '尚未添加。添加文件夹后，代理才能使用文件导入与导出工具。'}</span></div>
+              <button type="button" class="btn" id="mcp-add-folder">添加文件夹…</button>
+            </div>
+            ${m.allowedFolders.length ? `<div class="mcp-folder-list">${m.allowedFolders.map((f, idx) => `<span class="mcp-folder-chip"><span>${escapeHtml(f)}</span><button type="button" data-mcp-rm-folder="${idx}" aria-label="移除目录" style="color:var(--muted);">×</button></span>`).join('')}</div>` : ''}
+          </div>
+          <div class="cfg-row col">
+            <div class="cfg-copy"><strong>接入客户端</strong><span>复制下方所选客户端的配置。客户端需要时会自己启动 v5notes-vault mcp-serve，无需端口和令牌。</span></div>
+            <select id="mcp-stdio-client" class="cfg-select full" aria-label="Stdio 客户端选择">
+              ${MCP_CLIENTS.map(c => `<option value="${escapeHtml(c)}" ${m.stdioClient === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+            </select>
+            <div class="cfg-code-box">
+              <div class="cfg-code-head">
+                <span>${m.stdioClient.includes('Code') || m.stdioClient === 'Codex' ? '命令' : '配置'}</span>
+                <button type="button" class="btn" id="mcp-copy-stdio-cfg" style="padding:3px 10px;font-size:11.5px;">复制配置</button>
+              </div>
+              <pre class="cfg-code-pre">${escapeHtml(buildMcpStdioClientSnippet(m.stdioClient))}</pre>
+            </div>
+          </div>
+          <div class="cfg-row col">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div class="cfg-copy"><strong>代理活动</strong><span>${m.activities.length ? `共 ${m.activities.length} 条记录，保留 30 天，不含输出内容。` : '暂无记录。代理的每次调用会列在这里，保留 30 天，不含输出内容。'}</span></div>
+              <button type="button" class="btn" id="mcp-clear-activity" ${m.activities.length ? '' : 'disabled'}>清除</button>
+            </div>
+            ${m.activities.length ? `<div style="display:grid;gap:6px;">${m.activities.map(act => `<div class="mcp-activity-item"><div><strong>${escapeHtml(act.client)}</strong><span style="color:var(--muted);"> · ${escapeHtml(act.vault)} · </span><code>${escapeHtml(act.tool)}</code><span style="color:var(--muted);"> (${escapeHtml(act.target)})</span></div><div style="display:flex;align-items:center;gap:8px;flex-shrink:0;"><span class="provider-pill ${act.outcome === 'denied' ? '' : 'ok'}">${act.outcome === 'denied' ? '已拒绝' : '已执行'}</span><span style="font-size:11px;color:var(--muted);">${escapeHtml(act.time)}</span></div></div>`).join('')}</div>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   /* ==================== Settings Stub View ==================== */
   function renderSettingsView() {
     const av = activeVault();
@@ -5458,11 +6840,14 @@
         <aside class="settings-side">
           <h2>设置</h2>
           <button type="button" class="settings-nav-btn ${state.settingsScope === 'global' ? 'active' : ''}" data-sscope="global">全局设置</button>
+          <button type="button" class="settings-nav-btn ${state.settingsScope === 'ai' ? 'active' : ''}" data-sscope="ai">AI 助手</button>
+          <button type="button" class="settings-nav-btn ${state.settingsScope === 'mcp' ? 'active' : ''}" data-sscope="mcp">MCP</button>
           ${av ? `<button type="button" class="settings-nav-btn ${state.settingsScope === 'vault' ? 'active' : ''}" data-sscope="vault">当前库 · ${escapeHtml(av.name)}</button>` : ''}
           <div style="flex:1;"></div>
           ${av ? `<button type="button" class="btn" id="settings-back-btn">返回工作区</button>` : ''}
         </aside>
         <div class="settings-main">
+          ${state.settingsScope === 'ai' ? renderAiSettingsPanel() : state.settingsScope === 'mcp' ? renderMcpSettingsPanel() : `
           <div class="settings-card">
             ${state.settingsScope === 'vault' && av ? `
               <div class="settings-row">
@@ -5498,6 +6883,13 @@
                   <strong style="font-size:14px;">在左侧轨道置顶</strong>
                 </div>
                 <button type="button" class="btn" id="settings-toggle-pin">${av.pinned ? '已置顶' : '置顶到顶部'}</button>
+              </div>
+              <div class="settings-row">
+                <div>
+                  <strong style="font-size:14px;">允许 MCP 代理访问此库</strong>
+                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">当 MCP「无需打开客户端」策略设为“跟随库设定”时生效。</div>
+                </div>
+                <button type="button" class="pub-switch-btn ${av.mcpAllowed ? 'on' : ''}" id="settings-vault-mcp-toggle" role="switch" aria-checked="${Boolean(av.mcpAllowed)}" aria-label="允许 MCP 代理访问此库"></button>
               </div>
               ${state.sysConfig.sitePublishEnabled ? (() => {
                 const site = ensureVaultPublishSite(av);
@@ -5568,11 +6960,12 @@
               <div class="settings-row">
                 <div>
                   <strong style="font-size:14px;">多库快捷键</strong>
-                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">⌘⇧F 全局搜索 · ⌘1..⌘9 直切轨道库 · ⌘⇧K 搜索切库</div>
+                  <div style="font-size:12px;color:var(--muted);margin-top:2px;">⌘⇧F 全局搜索 · ⌘J AI 助手 · ⌘1..⌘9 直切轨道库 · ⌘⇧K 搜索切库</div>
                 </div>
               </div>
             `}
           </div>
+          `}
         </div>
       </section>
     `;
@@ -5588,6 +6981,148 @@
     const back = document.getElementById('settings-back-btn');
     if (back) back.addEventListener('click', () => { state.view = 'workspace'; render(); });
 
+    if (state.settingsScope === 'ai') {
+      document.getElementById('ai-add-provider')?.addEventListener('click', openAiProviderModal);
+      document.getElementById('ai-import-provider')?.addEventListener('click', () => {
+        const id = `prov-imp-${Date.now()}`;
+        state.aiProviders.push({
+          id,
+          preset: 'deepseek',
+          name: 'DeepSeek (导入)',
+          apiType: 'openai-compatible',
+          baseUrl: 'https://api.deepseek.com/v1',
+          modelsUrl: '',
+          proxyUrl: '',
+          requestFormat: 'chat-completions',
+          hasApiKey: true,
+          models: ['deepseek-chat', 'deepseek-reasoner'],
+        });
+        state.aiActiveProviderId = id;
+        state.aiActiveModelId = 'deepseek-chat';
+        render();
+        showToast('已导入服务商配置「DeepSeek」');
+      });
+      document.querySelectorAll('[data-ai-use-prov]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const p = state.aiProviders.find(item => item.id === btn.dataset.aiUseProv);
+          if (p) { state.aiActiveProviderId = p.id; state.aiActiveModelId = p.models[0] || ''; render(); }
+        });
+      });
+      document.querySelectorAll('[data-ai-del-prov]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.aiProviders = state.aiProviders.filter(item => item.id !== btn.dataset.aiDelProv);
+          if (state.aiActiveProviderId === btn.dataset.aiDelProv) {
+            state.aiActiveProviderId = state.aiProviders[0]?.id || null;
+            state.aiActiveModelId = state.aiProviders[0]?.models[0] || '';
+          }
+          render();
+          showToast('已删除服务商并清理本机钥匙串凭据');
+        });
+      });
+      document.querySelectorAll('[data-ai-pick-model]').forEach(btn => {
+        btn.addEventListener('click', () => { state.aiActiveModelId = btn.dataset.aiPickModel; render(); });
+      });
+      document.getElementById('ai-refresh-models')?.addEventListener('click', () => { showToast('已从服务商接口刷新可用模型列表'); });
+      document.querySelectorAll('[data-aib-risk]').forEach(btn => {
+        btn.addEventListener('click', () => { state.aiBehavior.autoExecRisk = btn.dataset.aibRisk; render(); });
+      });
+      document.getElementById('aib-steps-dec')?.addEventListener('click', () => { state.aiBehavior.maxSteps = Math.max(1, state.aiBehavior.maxSteps - 5); render(); });
+      document.getElementById('aib-steps-inc')?.addEventListener('click', () => { state.aiBehavior.maxSteps = Math.min(100, state.aiBehavior.maxSteps + 5); render(); });
+      document.getElementById('aib-notes-dec')?.addEventListener('click', () => { state.aiBehavior.maxContextNotes = Math.max(1, state.aiBehavior.maxContextNotes - 1); render(); });
+      document.getElementById('aib-notes-inc')?.addEventListener('click', () => { state.aiBehavior.maxContextNotes = Math.min(64, state.aiBehavior.maxContextNotes + 1); render(); });
+      document.querySelectorAll('[data-aib-ctx]').forEach(btn => {
+        btn.addEventListener('click', () => { state.aiBehavior.noteContext = btn.dataset.aibCtx; render(); });
+      });
+      document.querySelectorAll('[data-aib-att]').forEach(btn => {
+        btn.addEventListener('click', () => { state.aiBehavior.attachmentLimitMb = btn.dataset.aibAtt; render(); });
+      });
+      document.getElementById('aib-send-key')?.addEventListener('change', e => { state.aiBehavior.sendKey = e.target.value; });
+      document.getElementById('aib-redact-toggle')?.addEventListener('click', () => { state.aiBehavior.redactSecrets = !state.aiBehavior.redactSecrets; render(); });
+      document.getElementById('aib-history-toggle')?.addEventListener('click', () => { state.aiBehavior.saveHistory = !state.aiBehavior.saveHistory; render(); });
+      document.getElementById('aib-clear-history')?.addEventListener('click', () => { state.aiMessages = []; render(); showToast('已清除全部本地 AI 对话历史'); });
+      return;
+    }
+
+    if (state.settingsScope === 'mcp') {
+      document.getElementById('mcp-http-toggle')?.addEventListener('click', () => {
+        state.mcp.httpEnabled = !state.mcp.httpEnabled;
+        render();
+        showToast(state.mcp.httpEnabled ? `MCP 本地 HTTP 服务已监听 ${mcpHttpUrl()}` : '已关闭 MCP 本地 HTTP 服务');
+      });
+      document.getElementById('mcp-http-port')?.addEventListener('change', e => {
+        state.mcp.httpPort = e.target.value.replace(/\D/g, '').slice(0, 5);
+        render();
+      });
+      document.querySelectorAll('[data-mcp-http-lvl]').forEach(btn => {
+        btn.addEventListener('click', () => { state.mcp.httpAccessLevel = btn.dataset.mcpHttpLvl; render(); });
+      });
+      document.getElementById('mcp-copy-url')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(mcpHttpUrl()).catch(() => {});
+        showToast(`已复制地址 ${mcpHttpUrl()}`);
+      });
+      document.getElementById('mcp-copy-token')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(state.mcp.httpToken).catch(() => {});
+        showToast('已复制访问令牌');
+      });
+      document.getElementById('mcp-reset-token')?.addEventListener('click', () => {
+        state.mcp.httpToken = `v5mcp_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
+        render();
+        showToast('已重置访问令牌，所有已连接客户端已断开');
+      });
+      document.getElementById('mcp-http-client')?.addEventListener('change', e => { state.mcp.httpClient = e.target.value; render(); });
+      document.getElementById('mcp-copy-http-cfg')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(buildMcpHttpClientSnippet(state.mcp.httpClient, false)).catch(() => {});
+        showToast(`已复制 ${state.mcp.httpClient} 配置（含真实令牌）`);
+      });
+      document.getElementById('mcp-sim-approval')?.addEventListener('click', () => {
+        const avCur = activeVault() || state.vaults[0];
+        state.mcp.pendingApproval = {
+          id: `apr-${Date.now()}`,
+          client: state.mcp.httpClient,
+          vault: avCur ? avCur.name : '研究库',
+          tool: 'overwrite_note',
+          target: '文献综述/多库导航模型调研.md',
+          summary: '追加「MCP 外部代理接入规范」章节（+24 行）',
+        };
+        state.view = 'workspace';
+        state.outlineOpen = true;
+        state.outlineTab = 'ai';
+        render();
+        showToast('已收到外部代理审批请求，请在右侧栏「AI 助手」确认');
+      });
+      document.querySelectorAll('[data-mcp-stdio-perm]').forEach(btn => {
+        btn.addEventListener('click', () => { state.mcp.stdioPermission = btn.dataset.mcpStdioPerm; render(); });
+      });
+      document.querySelectorAll('[data-mcp-vault-policy]').forEach(btn => {
+        btn.addEventListener('click', () => { state.mcp.stdioVaultPolicy = btn.dataset.mcpVaultPolicy; render(); });
+      });
+      document.getElementById('mcp-view-vaults')?.addEventListener('click', () => {
+        const list = state.vaults.filter(v => !v.missing && (state.mcp.stdioVaultPolicy === 'all' || (state.mcp.stdioVaultPolicy === 'vault' && v.mcpAllowed)));
+        showToast(list.length ? `已开放库：${list.map(v => v.name).join('、')}` : '当前没有对 MCP 开放的库');
+      });
+      document.getElementById('mcp-add-folder')?.addEventListener('click', () => {
+        const candidates = ['exports/v5notes-share', 'exports/diagrams', 'imports/shared-assets'];
+        const next = candidates.find(c => !state.mcp.allowedFolders.includes(c)) || `exports/folder-${state.mcp.allowedFolders.length + 1}`;
+        state.mcp.allowedFolders.push(next);
+        render();
+        showToast(`已授权目录 ${next}`);
+      });
+      document.querySelectorAll('[data-mcp-rm-folder]').forEach(btn => {
+        btn.addEventListener('click', () => { state.mcp.allowedFolders.splice(Number(btn.dataset.mcpRmFolder), 1); render(); });
+      });
+      document.getElementById('mcp-stdio-client')?.addEventListener('change', e => { state.mcp.stdioClient = e.target.value; render(); });
+      document.getElementById('mcp-copy-stdio-cfg')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(buildMcpStdioClientSnippet(state.mcp.stdioClient)).catch(() => {});
+        showToast(`已复制 ${state.mcp.stdioClient} Stdio 配置`);
+      });
+      document.getElementById('mcp-clear-activity')?.addEventListener('click', () => {
+        state.mcp.activities = [];
+        render();
+        showToast('已清除全部 MCP 代理活动记录');
+      });
+      return;
+    }
+
     const av = activeVault();
     const editLook = document.getElementById('settings-edit-look');
     if (editLook && av) editLook.addEventListener('click', () => openEditVaultModal(av.id));
@@ -5599,6 +7134,12 @@
         render();
       });
     }
+    document.getElementById('settings-vault-mcp-toggle')?.addEventListener('click', () => {
+      if (!av) return;
+      av.mcpAllowed = !av.mcpAllowed;
+      render();
+      showToast(av.mcpAllowed ? `已允许 MCP 代理访问「${av.name}」` : `已禁止 MCP 代理访问「${av.name}」`);
+    });
     const cloudLoginBtn = document.getElementById('settings-cloud-login');
     if (cloudLoginBtn && av) {
       cloudLoginBtn.addEventListener('click', () => openCloudBindModal(av.id));
@@ -6133,6 +7674,7 @@
     document.getElementById('share-modal')?.classList.remove('open');
     document.getElementById('publish-changes-modal')?.classList.remove('open');
     document.getElementById('public-preview-modal')?.classList.remove('open');
+    document.getElementById('ai-provider-modal')?.classList.remove('open');
     closeGlobalSearch();
     state.modal = null;
     state.cloudPull.open = false;
@@ -8549,9 +10091,45 @@
       const kind = btn.dataset.createKind;
       closePopovers();
       if (kind === 'dir') createDirInActiveVault();
-      else createNoteInActiveVault(kind);
+      else if (kind === 'ai-gen') {
+        state.outlineOpen = true;
+        state.outlineTab = 'ai';
+        render();
+        showToast('已切换到右侧栏「AI 助手」，选择模式即可生成笔记、导图或流程图');
+      } else createNoteInActiveVault(kind);
     });
   });
+
+  // Top proto-bar shortcuts for AI & MCP
+  document.getElementById('btn-demo-ai-drawer')?.addEventListener('click', () => {
+    if (state.vaults.length === 0) switchScenario('multi');
+    state.view = 'workspace';
+    if (state.outlineOpen && state.outlineTab === 'ai') {
+      state.outlineOpen = false;
+    } else {
+      state.outlineOpen = true;
+      state.outlineTab = 'ai';
+    }
+    render();
+  });
+  document.getElementById('btn-demo-ai-settings')?.addEventListener('click', () => {
+    state.view = 'settings';
+    state.settingsScope = 'ai';
+    render();
+  });
+  document.getElementById('btn-demo-mcp-settings')?.addEventListener('click', () => {
+    state.view = 'settings';
+    state.settingsScope = 'mcp';
+    render();
+  });
+
+  // AI Provider modal controls
+  document.getElementById('ai-provider-modal-close')?.addEventListener('click', closeModals);
+  document.getElementById('ai-provider-cancel')?.addEventListener('click', closeModals);
+  document.getElementById('ai-provider-modal')?.addEventListener('click', e => {
+    if (e.target.id === 'ai-provider-modal') closeModals();
+  });
+  document.getElementById('ai-provider-submit')?.addEventListener('click', submitAiProviderModal);
 
   document.addEventListener('click', e => {
     if (
@@ -8565,9 +10143,20 @@
     }
   });
 
-  // Global keyboard shortcuts: Cmd/Ctrl+Shift+F, Cmd/Ctrl+1..9, Cmd/Ctrl+Shift+K, Esc
+  // Global keyboard shortcuts: Cmd/Ctrl+Shift+F, Cmd/Ctrl+J, Cmd/Ctrl+1..9, Cmd/Ctrl+Shift+K, Esc
   document.addEventListener('keydown', e => {
     const mod = e.metaKey || e.ctrlKey;
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j' && state.view === 'workspace') {
+      e.preventDefault();
+      if (state.outlineOpen && state.outlineTab === 'ai') {
+        state.outlineOpen = false;
+      } else {
+        state.outlineOpen = true;
+        state.outlineTab = 'ai';
+      }
+      render();
+      return;
+    }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       if (state.gs.open) closeGlobalSearch();
@@ -8609,7 +10198,8 @@
         document.getElementById('cloud-bind-modal')?.classList.contains('open') ||
         document.getElementById('share-modal')?.classList.contains('open') ||
         document.getElementById('publish-changes-modal')?.classList.contains('open') ||
-        document.getElementById('public-preview-modal')?.classList.contains('open')
+        document.getElementById('public-preview-modal')?.classList.contains('open') ||
+        document.getElementById('ai-provider-modal')?.classList.contains('open')
       ) {
         e.preventDefault();
         closeModals();
