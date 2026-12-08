@@ -18,6 +18,9 @@ describe('filePreview MIME fallback', () => {
     expect(resolvePreviewKind('', shaName, 'text/markdown; charset=utf-8')).toBe('markdown');
     expect(resolvePreviewKind('md', 'README.md')).toBe('markdown');
     expect(resolvePreviewKind('markdown', 'guide.markdown')).toBe('markdown');
+    expect(resolvePreviewKind('mind', '第一个思维导图.mind')).toBe('mindmap');
+    expect(resolvePreviewKind('', '第一个思维导图.mind')).toBe('mindmap');
+    expect(isPreviewable('', '第一个思维导图.mind')).toBe(true);
     expect(isPreviewable('', shaName, 'image/png')).toBe(true);
     expect(isPreviewable('', shaName, 'video/mp4')).toBe(true);
   });

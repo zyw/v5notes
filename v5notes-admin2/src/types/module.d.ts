@@ -29,3 +29,8 @@ export type ObjKeysToUnion<T, P extends string = ''> = T extends object
       [K in keyof T]: ObjKeysToUnion<T[K], P extends '' ? `${K & string}` : `${P}.${K & string}`>;
     }[keyof T]
   : P;
+
+declare module 'simple-mind-map/src/plugins/*.js' {
+  const plugin: any;
+  export default plugin;
+}

@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="dialogTitle"
-    width="780px"
+    :width="isMindMapContent ? '920px' : '780px'"
     append-to-body
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
@@ -22,7 +22,10 @@
           </el-descriptions-item>
         </el-descriptions>
 
-        <div v-if="meta.content" class="markdown-box" aria-readonly="true">
+        <div v-if="isMindMapContent && meta.content" class="mindmap-box">
+          <MindMapPreview :key="previewKey" :content="meta.content" />
+        </div>
+        <div v-else-if="meta.content" class="markdown-box" aria-readonly="true">
           <V5Editor
             :key="previewKey"
             :model-value="meta.content"
@@ -74,6 +77,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { V5Editor } from '@v5md/vue';
+import MindMapPreview from '@/components/MindMapPreview/index.vue';
 import {
   approveVaultReview,
   downloadVaultPublishAssetBlob,
@@ -83,6 +87,7 @@ import {
 } from '@/api/vault/publish';
 import type { VaultAdminPublishAsset } from '@/api/vault/publish/types';
 import { useV5md } from '@/composables/useV5md';
+import { isMindMapPath } from '@/utils/mindMap';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -128,6 +133,7 @@ const reviewLabel = (status?: string) => {
 };
 
 const dialogTitle = computed(() => meta.value?.title || t('vault.publish.previewTitle'));
+const isMindMapContent = computed(() => isMindMapPath(meta.value?.path));
 const previewKey = computed(() =>
   `${props.mode}:${props.shareId ?? ''}:${props.siteId ?? ''}:${props.pageId ?? ''}:${meta.value?.contentHash ?? ''}`
 );
@@ -254,6 +260,13 @@ watch(
 
 .meta-desc {
   margin-bottom: 12px;
+}
+
+.mindmap-box {
+  height: 520px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .markdown-box {

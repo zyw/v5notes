@@ -73,6 +73,9 @@ public interface VaultAdminMapper {
 
     Map<String, Object> selectUserBasicById(@Param("userId") Long userId);
 
+    List<Long> selectAdminUserIdsByPermission(@Param("perm") String perm,
+                                              @Param("superAdminUserId") Long superAdminUserId);
+
     Page<VaultAdminShareVo> selectSharePage(Page<VaultAdminShareVo> page,
                                             @Param("keyword") String keyword,
                                             @Param("status") String status,

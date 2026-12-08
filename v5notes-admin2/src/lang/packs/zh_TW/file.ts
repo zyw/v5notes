@@ -7,7 +7,16 @@ export default {
       emptyText: '檔案內容為空',
       unsupported: '暫不支援該格式線上預覽，請下載後查看',
       loadFail: '預覽載入失敗',
-      missingId: '缺少檔案編號'
+      missingId: '缺少檔案編號',
+      mindmap: {
+        zoomOut: '縮小',
+        zoomIn: '放大',
+        resetZoom: '重設縮放',
+        fitView: '適應畫布',
+        expandAll: '全部展開',
+        collapseAll: '收合至一級',
+        parseError: '思維導圖解析失敗：{reason}'
+      }
     },
     list: {
       originalName: '原名',

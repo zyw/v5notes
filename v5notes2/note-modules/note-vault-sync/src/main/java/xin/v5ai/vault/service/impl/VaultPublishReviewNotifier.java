@@ -8,9 +8,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import xin.v5ai.common.core.constant.SystemConstants;
+import xin.v5ai.common.core.enums.PushSourceEnum;
+import xin.v5ai.common.core.enums.PushTypeEnum;
 import xin.v5ai.common.core.utils.StringUtils;
 import xin.v5ai.common.mail.config.properties.MailProperties;
 import xin.v5ai.common.mail.core.MailBuilder;
+import xin.v5ai.system.api.MessageService;
+import xin.v5ai.system.api.domain.PushPayloadDTO;
 import xin.v5ai.vault.mapper.VaultAdminMapper;
 
 import java.time.Duration;
@@ -18,23 +22,30 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 发布/分享进入待审状态时异步向管理员发送审批提醒邮件。
+ * 发布/分享进入待审状态或收到内容举报时，异步向管理员发送站内系统通知（在线实时推送 + 离线未读消息盒子）与提醒邮件。
  * <p>
- * 优先使用 sys_config 中的 {@code vault.publish.review.notifyAdminEmail}（支持逗号或分号分隔多个收件人），
- * 若留空则自动回退至超级管理员用户邮箱。发送失败仅记日志，绝不阻塞发布主流程。
+ * 站内通知面向所有拥有审批/举报处置权限的在用管理员（含超级管理员），通过 {@link MessageService#publishMessage}
+ * 落库并实时推送，不依赖邮件开关；邮件优先使用 sys_config 中的 {@code vault.publish.review.notifyAdminEmail}
+ * （支持逗号或分号分隔多个收件人），留空则回退超级管理员用户邮箱。发送失败仅记日志，绝不阻塞发布主流程。
  */
 @Slf4j
 @Component
 public class VaultPublishReviewNotifier {
 
     private static final String CONFIG_PREFIX = "vault.";
+    private static final String PERM_PUBLISH_REVIEW = "vault:publish:review";
+    private static final String PERM_PUBLISH_REPORT = "vault:publish:report";
     private static final String MAIL_COOLDOWN_KEY_PREFIX = "vault:publish:review:mail:";
     private static final String REPORT_COOLDOWN_KEY_PREFIX = "vault:publish:report:mail:";
+    private static final String NOTICE_COOLDOWN_KEY_PREFIX = "vault:publish:review:notice:";
+    private static final String REPORT_NOTICE_COOLDOWN_KEY_PREFIX = "vault:publish:report:notice:";
     private static final Duration MAIL_COOLDOWN_TTL = Duration.ofMinutes(5);
+    private static final Duration NOTICE_COOLDOWN_TTL = Duration.ofSeconds(30);
     private static final int MAX_EXCERPT_LEN = 200;
     private static final DateTimeFormatter TIME_FMT =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
@@ -68,17 +79,20 @@ public class VaultPublishReviewNotifier {
     private final VaultAdminMapper adminMapper;
     private final MailProperties mailProperties;
     private final RedissonClient redissonClient;
+    private final MessageService messageService;
 
     @Autowired
     public VaultPublishReviewNotifier(
         VaultAdminMapper adminMapper,
         ObjectProvider<MailProperties> mailPropertiesProvider,
-        ObjectProvider<RedissonClient> redissonClientProvider
+        ObjectProvider<RedissonClient> redissonClientProvider,
+        ObjectProvider<MessageService> messageServiceProvider
     ) {
         this(
             adminMapper,
             mailPropertiesProvider != null ? mailPropertiesProvider.getIfAvailable() : null,
-            redissonClientProvider != null ? redissonClientProvider.getIfAvailable() : null
+            redissonClientProvider != null ? redissonClientProvider.getIfAvailable() : null,
+            messageServiceProvider != null ? messageServiceProvider.getIfAvailable() : null
         );
     }
 
@@ -87,9 +101,19 @@ public class VaultPublishReviewNotifier {
         MailProperties mailProperties,
         RedissonClient redissonClient
     ) {
+        this(adminMapper, mailProperties, redissonClient, null);
+    }
+
+    public VaultPublishReviewNotifier(
+        VaultAdminMapper adminMapper,
+        MailProperties mailProperties,
+        RedissonClient redissonClient,
+        MessageService messageService
+    ) {
         this.adminMapper = adminMapper;
         this.mailProperties = mailProperties;
         this.redissonClient = redissonClient;
+        this.messageService = messageService;
     }
 
     @Async
@@ -97,9 +121,23 @@ public class VaultPublishReviewNotifier {
         if (payload == null || payload.ownerId() == null) {
             return;
         }
+        Map<String, Object> submitter = null;
+        try {
+            submitter = payload.userId() == null ? null : adminMapper.selectUserBasicById(payload.userId());
+        } catch (Exception ex) {
+            log.warn("查询发布审批提交人信息失败 userId={}, err={}", payload.userId(), ex.getMessage());
+        }
+
+        // 1. 站内系统消息通知（在线实时推送 + 离线落库未读），不依赖邮件服务配置
+        sendPendingSystemNotice(payload, submitter);
+
+        // 2. 邮件提醒
+        String cooldownKey = MAIL_COOLDOWN_KEY_PREFIX + payload.ownerType() + ":" + payload.ownerId();
+        boolean cooldownAcquired = false;
         try {
             if (mailProperties == null || !Boolean.TRUE.equals(mailProperties.getEnabled())) {
-                log.debug("发布审批邮件跳过：邮件服务未启用 ownerType={}, ownerId={}", payload.ownerType(), payload.ownerId());
+                log.warn("发布审批邮件跳过：邮件服务未启用（mail.enabled=false）ownerType={}, ownerId={}",
+                    payload.ownerType(), payload.ownerId());
                 return;
             }
             Map<String, String> cfg = readPublishConfigMap();
@@ -109,22 +147,27 @@ public class VaultPublishReviewNotifier {
                     payload.ownerType(), payload.ownerId());
                 return;
             }
-            if (!acquireCooldown(payload.ownerType(), payload.ownerId())) {
-                log.debug("发布审批邮件处于 5 分钟冷却期，跳过重复发送 ownerType={}, ownerId={}",
-                    payload.ownerType(), payload.ownerId());
-                return;
-            }
             if (Boolean.TRUE.equals(mailProperties.getDryRun())) {
                 log.warn("mail.dry-run=true，跳过发布审批通知邮件。ownerType={}, ownerId={}, to={}",
                     payload.ownerType(), payload.ownerId(), recipients);
                 return;
             }
+            if (!acquireCooldownKey(cooldownKey, MAIL_COOLDOWN_TTL)) {
+                log.info("发布审批邮件处于 5 分钟冷却期，跳过重复发送 ownerType={}, ownerId={}",
+                    payload.ownerType(), payload.ownerId());
+                return;
+            }
+            cooldownAcquired = true;
 
-            Map<String, Object> submitter = payload.userId() == null ? null : adminMapper.selectUserBasicById(payload.userId());
             String subject = buildSubject(payload);
             String html = buildHtmlBody(payload, submitter, cfg.get(VaultPublishServiceImpl.KEY_ADMIN_BASE_URL));
             sendHtmlMail(recipients, subject, html);
+            log.info("发布审批通知邮件已发送 ownerType={}, ownerId={}, to={}",
+                payload.ownerType(), payload.ownerId(), recipients);
         } catch (Exception ex) {
+            if (cooldownAcquired) {
+                releaseCooldownKey(cooldownKey);
+            }
             log.warn("发布审批通知邮件发送失败 ownerType={}, ownerId={}, err={}",
                 payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
         }
@@ -135,16 +178,24 @@ public class VaultPublishReviewNotifier {
         if (payload == null || payload.ownerId() == null) {
             return;
         }
+
+        // 1. 站内系统消息通知（在线实时推送 + 离线落库未读）
+        sendReportSystemNotice(payload);
+
+        // 2. 邮件提醒
+        String cooldownKey = REPORT_COOLDOWN_KEY_PREFIX + payload.ownerType() + ":" + payload.ownerId();
+        boolean cooldownAcquired = false;
         try {
             if (mailProperties == null || !Boolean.TRUE.equals(mailProperties.getEnabled())) {
+                log.warn("内容举报邮件跳过：邮件服务未启用（mail.enabled=false）ownerType={}, ownerId={}",
+                    payload.ownerType(), payload.ownerId());
                 return;
             }
             Map<String, String> cfg = readPublishConfigMap();
             String recipients = resolveRecipients(cfg.get(VaultPublishServiceImpl.KEY_REVIEW_NOTIFY_ADMIN_EMAIL));
             if (StringUtils.isBlank(recipients)) {
-                return;
-            }
-            if (!acquireCooldown(REPORT_COOLDOWN_KEY_PREFIX, payload.ownerType(), payload.ownerId())) {
+                log.warn("内容举报已提交，但未配置通知邮箱且超级管理员也无邮箱 ownerType={}, ownerId={}",
+                    payload.ownerType(), payload.ownerId());
                 return;
             }
             if (Boolean.TRUE.equals(mailProperties.getDryRun())) {
@@ -152,6 +203,13 @@ public class VaultPublishReviewNotifier {
                     payload.ownerType(), payload.ownerId(), recipients);
                 return;
             }
+            if (!acquireCooldownKey(cooldownKey, MAIL_COOLDOWN_TTL)) {
+                log.info("内容举报邮件处于 5 分钟冷却期，跳过重复发送 ownerType={}, ownerId={}",
+                    payload.ownerType(), payload.ownerId());
+                return;
+            }
+            cooldownAcquired = true;
+
             String typeLabel = "share".equals(payload.ownerType()) ? "单篇分享" : "发布站点";
             String safeTitle = escapeHtml(StringUtils.blankToDefault(payload.title(), "未命名"));
             String subject = "[V5Notes 内容举报] 收到新举报：" + typeLabel + "《" + StringUtils.blankToDefault(payload.title(), "未命名") + "》";
@@ -185,10 +243,123 @@ public class VaultPublishReviewNotifier {
             }
             sb.append("</div>");
             sendHtmlMail(recipients, subject, sb.toString());
+            log.info("内容举报通知邮件已发送 ownerType={}, ownerId={}, to={}",
+                payload.ownerType(), payload.ownerId(), recipients);
         } catch (Exception ex) {
+            if (cooldownAcquired) {
+                releaseCooldownKey(cooldownKey);
+            }
             log.warn("内容举报通知邮件发送失败 ownerType={}, ownerId={}, err={}",
                 payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
         }
+    }
+
+    private void sendPendingSystemNotice(ReviewNotifyPayload payload, Map<String, Object> submitter) {
+        if (messageService == null) {
+            return;
+        }
+        String noticeKey = NOTICE_COOLDOWN_KEY_PREFIX + payload.ownerType() + ":" + payload.ownerId();
+        boolean cooldownAcquired = false;
+        try {
+            if (!acquireCooldownKey(noticeKey, NOTICE_COOLDOWN_TTL)) {
+                log.debug("发布审批站内通知处于防抖冷却期，跳过重复推送 ownerType={}, ownerId={}",
+                    payload.ownerType(), payload.ownerId());
+                return;
+            }
+            cooldownAcquired = true;
+            List<Long> adminUserIds = resolveAdminUserIds(PERM_PUBLISH_REVIEW);
+            String typeLabel = "share".equals(payload.ownerType()) ? "单篇分享" : "发布站点";
+            String title = StringUtils.blankToDefault(payload.title(), "未命名");
+            String submitterShort = formatSubmitterShort(payload.userId(), submitter);
+            String message = "待审批" + typeLabel + "：《" + title + "》（提交人：" + submitterShort + "）";
+
+            String summary = StringUtils.blankToDefault(payload.changeSummary(), "提交审核");
+            String refLabel = "share".equals(payload.ownerType()) ? "笔记路径" : "站点路径";
+            String detail = refLabel + "：" + escapeHtml(StringUtils.blankToDefault(payload.targetRef(), "-"))
+                + " · " + escapeHtml(summary);
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("bizType", "vault_publish_review");
+            data.put("ownerType", payload.ownerType());
+            data.put("ownerId", String.valueOf(payload.ownerId()));
+            data.put("targetRef", payload.targetRef());
+            data.put("noticeContent", detail);
+
+            PushPayloadDTO pushPayload = PushPayloadDTO.of(
+                PushTypeEnum.MESSAGE,
+                PushSourceEnum.BACKEND,
+                message,
+                data,
+                "/vault/publish?tab=reviews"
+            );
+            messageService.publishMessage(adminUserIds, pushPayload);
+            log.info("发布审批站内系统通知已推送 ownerType={}, ownerId={}, receivers={}",
+                payload.ownerType(), payload.ownerId(), adminUserIds.size());
+        } catch (Exception ex) {
+            if (cooldownAcquired) {
+                releaseCooldownKey(noticeKey);
+            }
+            log.warn("发布审批站内系统通知发送失败 ownerType={}, ownerId={}, err={}",
+                payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
+        }
+    }
+
+    private void sendReportSystemNotice(ReportNotifyPayload payload) {
+        if (messageService == null) {
+            return;
+        }
+        String noticeKey = REPORT_NOTICE_COOLDOWN_KEY_PREFIX + payload.ownerType() + ":" + payload.ownerId();
+        boolean cooldownAcquired = false;
+        try {
+            if (!acquireCooldownKey(noticeKey, NOTICE_COOLDOWN_TTL)) {
+                return;
+            }
+            cooldownAcquired = true;
+            List<Long> adminUserIds = resolveAdminUserIds(PERM_PUBLISH_REPORT);
+            String typeLabel = "share".equals(payload.ownerType()) ? "单篇分享" : "发布站点";
+            String title = StringUtils.blankToDefault(payload.title(), "未命名");
+            String reason = formatReasonLabel(payload.reasonType());
+            String message = "收到内容举报：" + typeLabel + "《" + title + "》（原因：" + reason + "）";
+
+            String detail = "目标：" + escapeHtml(StringUtils.blankToDefault(payload.targetRef(), "-"))
+                + (StringUtils.isNotBlank(payload.description()) ? " · " + escapeHtml(payload.description()) : "");
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("bizType", "vault_publish_report");
+            data.put("ownerType", payload.ownerType());
+            data.put("ownerId", String.valueOf(payload.ownerId()));
+            data.put("reasonType", payload.reasonType());
+            data.put("noticeContent", detail);
+
+            PushPayloadDTO pushPayload = PushPayloadDTO.of(
+                PushTypeEnum.MESSAGE,
+                PushSourceEnum.BACKEND,
+                message,
+                data,
+                "/vault/publish?tab=reports"
+            );
+            messageService.publishMessage(adminUserIds, pushPayload);
+            log.info("内容举报站内系统通知已推送 ownerType={}, ownerId={}, receivers={}",
+                payload.ownerType(), payload.ownerId(), adminUserIds.size());
+        } catch (Exception ex) {
+            if (cooldownAcquired) {
+                releaseCooldownKey(noticeKey);
+            }
+            log.warn("内容举报站内系统通知发送失败 ownerType={}, ownerId={}, err={}",
+                payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
+        }
+    }
+
+    List<Long> resolveAdminUserIds(String perm) {
+        try {
+            List<Long> ids = adminMapper.selectAdminUserIdsByPermission(perm, SystemConstants.SUPER_ADMIN_USER_ID);
+            if (ids != null && !ids.isEmpty()) {
+                return ids;
+            }
+        } catch (Exception ex) {
+            log.warn("按权限查询管理员用户列表失败 perm={}, 回退至超级管理员: {}", perm, ex.getMessage());
+        }
+        return List.of(SystemConstants.SUPER_ADMIN_USER_ID);
     }
 
     private static String formatReasonLabel(String reasonType) {
@@ -219,25 +390,30 @@ public class VaultPublishReviewNotifier {
         if (admin == null) {
             return null;
         }
-        Object email = admin.get("email");
-        return email == null ? null : StringUtils.trim(String.valueOf(email));
+        return stringVal(mapGetIgnoreCase(admin, "email"));
     }
 
-    private boolean acquireCooldown(String ownerType, Long ownerId) {
-        return acquireCooldown(MAIL_COOLDOWN_KEY_PREFIX, ownerType, ownerId);
-    }
-
-    private boolean acquireCooldown(String prefix, String ownerType, Long ownerId) {
+    private boolean acquireCooldownKey(String key, Duration ttl) {
         if (redissonClient == null) {
             return true;
         }
         try {
-            String key = prefix + ownerType + ":" + ownerId;
             RBucket<String> bucket = redissonClient.getBucket(key);
-            return bucket.setIfAbsent("1", MAIL_COOLDOWN_TTL);
+            return bucket.setIfAbsent("1", ttl);
         } catch (Exception ex) {
-            log.warn("邮件冷却键操作异常，降级放行: {}", ex.getMessage());
+            log.warn("通知冷却键操作异常，降级放行 key={}: {}", key, ex.getMessage());
             return true;
+        }
+    }
+
+    private void releaseCooldownKey(String key) {
+        if (redissonClient == null) {
+            return;
+        }
+        try {
+            redissonClient.getBucket(key).delete();
+        } catch (Exception ex) {
+            log.debug("释放通知冷却键异常 key={}: {}", key, ex.getMessage());
         }
     }
 
@@ -249,13 +425,37 @@ public class VaultPublishReviewNotifier {
         }
         for (Map<String, Object> row : rows) {
             if (row == null) continue;
-            Object k = row.get("configKey");
-            Object v = row.get("configValue");
+            Object k = mapGetIgnoreCase(row, "configKey", "config_key");
+            Object v = mapGetIgnoreCase(row, "configValue", "config_value");
             if (k != null && v != null) {
                 map.put(String.valueOf(k), String.valueOf(v));
             }
         }
         return map;
+    }
+
+    private static Object mapGetIgnoreCase(Map<String, Object> map, String... candidates) {
+        if (map == null || map.isEmpty() || candidates == null) {
+            return null;
+        }
+        for (String key : candidates) {
+            if (map.containsKey(key)) {
+                return map.get(key);
+            }
+            String lower = key.toLowerCase(java.util.Locale.ROOT);
+            if (map.containsKey(lower)) {
+                return map.get(lower);
+            }
+        }
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            if (entry.getKey() == null) continue;
+            for (String key : candidates) {
+                if (entry.getKey().equalsIgnoreCase(key)) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return null;
     }
 
     private static String buildSubject(ReviewNotifyPayload payload) {
@@ -321,13 +521,28 @@ public class VaultPublishReviewNotifier {
         sb.append("</tr>");
     }
 
+    private static String formatSubmitterShort(Long userId, Map<String, Object> submitter) {
+        if (submitter == null || submitter.isEmpty()) {
+            return userId == null ? "未知用户" : "UID " + userId;
+        }
+        String nickName = stringVal(mapGetIgnoreCase(submitter, "nickName", "nick_name"));
+        String userName = stringVal(mapGetIgnoreCase(submitter, "userName", "user_name"));
+        if (StringUtils.isNotBlank(nickName)) {
+            return nickName;
+        }
+        if (StringUtils.isNotBlank(userName)) {
+            return userName;
+        }
+        return userId == null ? "未知用户" : "UID " + userId;
+    }
+
     private static String formatSubmitter(Long userId, Map<String, Object> submitter) {
         if (submitter == null || submitter.isEmpty()) {
             return userId == null ? "未知用户" : "UID " + userId;
         }
-        String userName = stringVal(submitter.get("userName"));
-        String nickName = stringVal(submitter.get("nickName"));
-        String email = stringVal(submitter.get("email"));
+        String userName = stringVal(mapGetIgnoreCase(submitter, "userName", "user_name"));
+        String nickName = stringVal(mapGetIgnoreCase(submitter, "nickName", "nick_name"));
+        String email = stringVal(mapGetIgnoreCase(submitter, "email"));
         StringBuilder sb = new StringBuilder();
         if (StringUtils.isNotBlank(nickName)) {
             sb.append(nickName);

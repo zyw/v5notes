@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="modelValue"
     :title="content?.path || $t('vault.files.previewTitle')"
-    width="760px"
+    :width="isMindMapContent ? '920px' : '760px'"
     append-to-body
     destroy-on-close
     @update:model-value="emit('update:modelValue', $event)"
@@ -31,6 +31,13 @@
             {{ $t('vault.files.downloadAsset') }}
           </el-button>
         </div>
+        <div v-else-if="isMindMapContent && content.body" class="mindmap-box">
+          <MindMapPreview
+            :key="`${content.vaultId}:${content.fileId}:${content.rev}`"
+            :content="content.body"
+          />
+        </div>
+        <div v-else-if="isMindMapContent" class="empty-state">{{ $t('vault.files.emptyBody') }}</div>
         <div v-else-if="isMarkdownContent && content.body" class="markdown-box" aria-readonly="true">
           <V5Editor
             :key="`${content.vaultId}:${content.fileId}:${content.rev}`"
@@ -52,9 +59,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { V5Editor } from '@v5md/vue';
+import MindMapPreview from '@/components/MindMapPreview/index.vue';
 import { downloadVaultAssetBlob, getVaultFileContent } from '@/api/vault/spaces';
 import type { VaultAdminFileContent } from '@/api/vault/spaces/types';
 import { useV5md } from '@/composables/useV5md';
+import { isMindMapPath } from '@/utils/mindMap';
 
 const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
 
@@ -70,8 +79,12 @@ const emit = defineEmits<{
 
 const loading = ref(false);
 const content = ref<VaultAdminFileContent | null>(null);
-const isMarkdownContent = computed(() => {
+const isMindMapContent = computed(() => {
   if (!content.value) return false;
+  return isMindMapPath(content.value.path);
+});
+const isMarkdownContent = computed(() => {
+  if (!content.value || isMindMapContent.value) return false;
   return content.value.fileType === 'note' || /\.(md|markdown)$/i.test(content.value.path || '');
 });
 
@@ -127,6 +140,13 @@ watch(
 
 .meta-desc {
   margin-bottom: 12px;
+}
+
+.mindmap-box {
+  height: 520px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .markdown-box {

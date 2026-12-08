@@ -7,7 +7,16 @@ export default {
       emptyText: 'This file is empty',
       unsupported: 'This format cannot be previewed online. Please download it instead.',
       loadFail: 'Failed to load preview',
-      missingId: 'Missing file id'
+      missingId: 'Missing file id',
+      mindmap: {
+        zoomOut: 'Zoom out',
+        zoomIn: 'Zoom in',
+        resetZoom: 'Reset zoom',
+        fitView: 'Fit to view',
+        expandAll: 'Expand all',
+        collapseAll: 'Collapse to level 1',
+        parseError: 'Failed to parse mind map: {reason}'
+      }
     },
     list: {
       originalName: 'Original name',

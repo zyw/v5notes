@@ -7,7 +7,16 @@ export default {
       emptyText: '文件内容为空',
       unsupported: '暂不支持该格式在线预览，请下载后查看',
       loadFail: '预览加载失败',
-      missingId: '缺少文件编号'
+      missingId: '缺少文件编号',
+      mindmap: {
+        zoomOut: '缩小',
+        zoomIn: '放大',
+        resetZoom: '重置缩放',
+        fitView: '适应画布',
+        expandAll: '全部展开',
+        collapseAll: '收起至一级',
+        parseError: '思维导图解析失败：{reason}'
+      }
     },
     list: {
       originalName: '原名',

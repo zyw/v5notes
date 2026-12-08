@@ -1828,9 +1828,8 @@ const onReviewed = async () => {
   await Promise.all([loadConfig(), loadShares(), activeTab.value === 'reviews' ? loadReviews() : Promise.resolve()]);
 };
 
-onMounted(() => {
-  loadConfig();
-  const tabParam = String(route.query?.tab || '').toLowerCase();
+const applyTabFromQuery = (rawTab: unknown, fallbackToShares = false) => {
+  const tabParam = String(rawTab || '').toLowerCase();
   if (tabParam === 'review' || tabParam === 'reviews') {
     activeTab.value = 'reviews';
     loadReviews();
@@ -1845,9 +1844,25 @@ onMounted(() => {
     loadSites();
   } else if (tabParam === 'config') {
     activeTab.value = 'config';
-  } else {
+    loadConfig();
+  } else if (fallbackToShares) {
     loadShares();
   }
+};
+
+watch(
+  () => route.query?.tab,
+  (nextTab) => {
+    if (nextTab) {
+      loadConfig();
+      applyTabFromQuery(nextTab);
+    }
+  }
+);
+
+onMounted(() => {
+  loadConfig();
+  applyTabFromQuery(route.query?.tab, true);
 });
 </script>
 

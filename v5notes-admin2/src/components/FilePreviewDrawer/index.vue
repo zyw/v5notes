@@ -46,6 +46,13 @@
         <el-empty v-else :description="$t('file.preview.emptyText')" />
       </template>
 
+      <template v-else-if="!loading && kind === 'mindmap'">
+        <div v-if="textContent.length" class="preview-mindmap">
+          <MindMapPreview :key="markdownPreviewKey" :content="textContent" />
+        </div>
+        <el-empty v-else :description="$t('file.preview.emptyText')" />
+      </template>
+
       <template v-else-if="!loading && kind === 'text'">
         <div v-if="textContent.length" class="preview-text">
           <pre class="preview-text__gutter" aria-hidden="true">{{ textGutter }}</pre>
@@ -82,6 +89,7 @@ import { archiveRenderer } from '@file-viewer/renderer-archive';
 import '@file-viewer/vue3/dist/file-viewer3.css';
 import { V5Editor } from '@v5md/vue';
 import FormDrawer from '@/components/FormDrawer/index.vue';
+import MindMapPreview from '@/components/MindMapPreview/index.vue';
 import { useV5md } from '@/composables/useV5md';
 import { globalHeaders } from '@/utils/request';
 import { normalizeSuffix, resolvePreviewKind, videoMimeFromSuffix, type FilePreviewKind } from '@/utils/filePreview';
@@ -256,7 +264,7 @@ const loadPreview = async () => {
       return;
     }
 
-    if (kind.value === 'markdown') {
+    if (kind.value === 'markdown' || kind.value === 'mindmap') {
       const text = (await blob.text()).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
       if (seq !== loadSeq) return;
       textContent.value = text;
@@ -399,6 +407,15 @@ watch(
     min-height: 0;
     padding: 18px 24px 36px;
   }
+}
+
+.preview-mindmap {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 12px;
+  overflow: hidden;
 }
 
 .preview-text {

@@ -1222,8 +1222,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             if (row == null) {
                 continue;
             }
-            Object k = row.get("configKey");
-            Object v = row.get("configValue");
+            Object k = row.containsKey("configKey") ? row.get("configKey") : row.get("configkey");
+            Object v = row.containsKey("configValue") ? row.get("configValue") : row.get("configvalue");
             if (k != null && v != null) {
                 map.put(String.valueOf(k), String.valueOf(v));
             }
