@@ -156,6 +156,7 @@ export function usePublish(account: AccountHandle) {
         const nextMap: Record<string, VaultShareItem> = {}
         for (const item of shareRes.value) {
           nextMap[item.sourcePath] = item
+          upsertAllSharesItem(item)
         }
         sharesByPath.value = nextMap
       }

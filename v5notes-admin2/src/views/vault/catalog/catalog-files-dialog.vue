@@ -563,14 +563,20 @@ watch(
 }
 
 .files-tabbar {
+  flex: none;
   display: flex;
   align-items: flex-end;
   gap: 4px;
   padding: 8px 10px 0;
   background: #f3f7f4;
-  border-bottom: 1px solid #e1e9e4;
+  box-shadow: inset 0 -1px 0 #e1e9e4;
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .file-tab {
@@ -580,7 +586,6 @@ watch(
   gap: 7px;
   height: 36px;
   padding: 0 10px 0 12px;
-  margin-bottom: -1px;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: 8px 8px 0 0;

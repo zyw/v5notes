@@ -35,6 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const busy = ref(false)
+const refreshing = ref(false)
 const error = ref('')
 const notice = ref('')
 const copied = ref(false)
@@ -107,6 +108,30 @@ watch(
   () => [props.open, props.notePath, props.noteContent],
   () => {
     void syncLocalHash()
+  },
+  { immediate: true },
+)
+
+async function refreshShareStatus() {
+  if (!props.open || !props.account.loggedIn.value || !props.rootPath || refreshing.value) return
+  refreshing.value = true
+  try {
+    if (!props.publish.featuresProbed.value) {
+      await props.publish.probeFeatures()
+    }
+    await props.publish.refreshVaultState(props.rootPath)
+  } catch {
+    // Keep existing cached state if network refresh fails
+  } finally {
+    refreshing.value = false
+  }
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    void refreshShareStatus()
   },
   { immediate: true },
 )
@@ -277,9 +302,27 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+function onWindowFocus() {
+  if (props.open && !busy.value) {
+    void refreshShareStatus()
+  }
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && props.open && !busy.value) {
+    void refreshShareStatus()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('focus', onWindowFocus)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('focus', onWindowFocus)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   if (copiedTimer) clearTimeout(copiedTimer)
   if (noticeTimer) clearTimeout(noticeTimer)
 })
@@ -451,6 +494,14 @@ onUnmounted(() => {
                 <div class="share-dirty-copy">
                   <span>等待管理员审批通过后即可公开访问</span>
                 </div>
+                <button
+                  type="button"
+                  class="share-btn share-btn--ghost share-btn--sm"
+                  :disabled="busy || refreshing"
+                  @click="refreshShareStatus"
+                >
+                  {{ refreshing ? '刷新中…' : '刷新状态' }}
+                </button>
               </div>
               <div v-else-if="existingShare.reviewStatus === 'rejected'" class="share-feedback share-feedback--err" role="alert">
                 <span>审批未通过{{ existingShare.reviewRemark ? `：${existingShare.reviewRemark}` : '' }}</span>

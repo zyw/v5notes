@@ -148,6 +148,52 @@ const PLUGIN_CSS = `
   font-weight: 600;
 }
 
+.v5mm-theme-menu {
+  min-width: 196px;
+}
+
+.v5mm-theme-item {
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 6px 10px;
+}
+
+.v5mm-theme-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.v5mm-theme-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+}
+
+.v5mm-theme-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.v5mm-theme-name {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.v5mm-theme-desc {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--muted, #64748b);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .v5mm-error-banner {
   position: absolute;
   top: 16px;

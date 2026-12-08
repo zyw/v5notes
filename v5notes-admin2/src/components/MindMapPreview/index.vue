@@ -58,7 +58,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { FullScreen, Minus, Plus, ZoomIn, ZoomOut } from '@element-plus/icons-vue';
 import { useThemeMode } from '@/composables/useThemeMode';
-import { buildMindMapThemeConfig, parseMindMapContent, type MindMapDocument } from '@/utils/mindMap';
+import { buildMindMapThemeBundle, parseMindMapContent, type MindMapDocument } from '@/utils/mindMap';
 
 const props = defineProps<{
   content: string;
@@ -132,8 +132,13 @@ const collapseAll = () => {
 
 const applyTheme = () => {
   if (!mindMapInstance || !currentDoc) return;
+  const bundle = buildMindMapThemeBundle(isDark.value, currentDoc.theme.template);
+  mindMapInstance.opt.rainbowLinesConfig = {
+    open: bundle.rainbowLines.open,
+    colorsList: [...bundle.rainbowLines.colorsList]
+  };
   mindMapInstance.setThemeConfig({
-    ...buildMindMapThemeConfig(isDark.value),
+    ...bundle.themeConfig,
     ...currentDoc.theme.config
   });
 };
@@ -157,28 +162,33 @@ const mountMindMap = async () => {
   }
 
   try {
-    const [{ default: MindMap }, { default: AssociativeLine }] = await Promise.all([
+    const [{ default: MindMap }, { default: AssociativeLine }, { default: RainbowLines }] = await Promise.all([
       import('simple-mind-map'),
-      import('simple-mind-map/src/plugins/AssociativeLine.js')
+      import('simple-mind-map/src/plugins/AssociativeLine.js'),
+      import('simple-mind-map/src/plugins/RainbowLines.js')
     ]);
     if (seq !== renderSeq || !canvasRef.value) return;
 
     if (!pluginRegistered) {
       pluginRegistered = true;
-      MindMap.usePlugin(AssociativeLine);
+      MindMap.usePlugin(AssociativeLine).usePlugin(RainbowLines);
     }
 
     const doc = parsed.doc;
     currentDoc = doc;
+    const bundle = buildMindMapThemeBundle(isDark.value, doc.theme.template);
 
     const instance: any = new (MindMap as any)({
       el: canvasRef.value,
       data: doc.root,
       layout: doc.layout,
-      theme: doc.theme.template || 'default',
+      theme: 'default',
       themeConfig: {
-        ...buildMindMapThemeConfig(isDark.value),
+        ...bundle.themeConfig,
         ...doc.theme.config
+      },
+      rainbowLinesConfig: {
+        ...bundle.rainbowLines
       },
       readonly: true,
       fit: true,

@@ -6,6 +6,7 @@ import Search from 'simple-mind-map/src/plugins/Search.js'
 import Export from 'simple-mind-map/src/plugins/Export.js'
 import ExportXMind from 'simple-mind-map/src/plugins/ExportXMind.js'
 import AssociativeLine from 'simple-mind-map/src/plugins/AssociativeLine.js'
+import RainbowLines from 'simple-mind-map/src/plugins/RainbowLines.js'
 import type {
   App,
   EditorFindResult,
@@ -25,7 +26,12 @@ import {
   type MindMapLayout,
   type MindMapNode,
 } from './serializer'
-import { buildMindMapThemeConfig, readLiveCssVariables } from './themeBridge'
+import {
+  buildMindMapThemeBundle,
+  normalizeMindMapThemeId,
+  readLiveCssVariables,
+  type MindMapThemeId,
+} from './themeBridge'
 import { acquirePluginStyles } from './styles'
 import { createMindMapToolbar } from './toolbar'
 import { exportMindMap, type MindMapExportFormat } from './exportHelper'
@@ -42,6 +48,7 @@ function ensureMindMapPlugins() {
     .usePlugin(Export)
     .usePlugin(ExportXMind)
     .usePlugin(AssociativeLine)
+    .usePlugin(RainbowLines)
 }
 
 async function resolveTreeImages(
@@ -141,6 +148,8 @@ export async function mountMindMapEditor(
     return createNoopSession()
   }
 
+  let hostThemeHint = options.theme
+
   const getCssVars = () => {
     try {
       const fromApi = app.theme?.getCssVariables?.()
@@ -151,14 +160,29 @@ export async function mountMindMapEditor(
     return readLiveCssVariables()
   }
 
+  const resolveThemeBundle = (templateId?: string) =>
+    buildMindMapThemeBundle(templateId, getCssVars(), hostThemeHint)
+
+  const initialThemeBundle = resolveThemeBundle(currentDoc.theme.template)
+  currentDoc = {
+    ...currentDoc,
+    theme: {
+      template: initialThemeBundle.id,
+      config: currentDoc.theme.config || {},
+    },
+  }
+
   const mindMap: any = new (MindMap as any)({
     el: canvasEl,
     data: resolvedInitialRoot,
     layout: currentDoc.layout,
-    theme: currentDoc.theme.template || 'default',
+    theme: 'default',
     themeConfig: {
-      ...buildMindMapThemeConfig(getCssVars(), options.theme),
+      ...initialThemeBundle.themeConfig,
       ...currentDoc.theme.config,
+    },
+    rainbowLinesConfig: {
+      ...initialThemeBundle.rainbowLines,
     },
     readonly: !editable,
     fit: true,
@@ -168,6 +192,24 @@ export async function mountMindMapEditor(
     initRootNodePosition: ['center', 'center'],
   })
 
+  function applyThemeBundle(templateId: string, configOverrides: Record<string, unknown>, forceReRender = false) {
+    const bundle = resolveThemeBundle(templateId)
+    mindMap.opt.rainbowLinesConfig = {
+      open: bundle.rainbowLines.open,
+      colorsList: [...bundle.rainbowLines.colorsList],
+    }
+    const mergedConfig = {
+      ...bundle.themeConfig,
+      ...configOverrides,
+    }
+    if (forceReRender) {
+      mindMap.setThemeConfig(mergedConfig, true)
+      mindMap.reRender()
+    } else {
+      mindMap.setThemeConfig(mergedConfig)
+    }
+  }
+
   function snapshotDocument(): MindMapDocument {
     const full = mindMap.getData(true)
     const rootNode: MindMapNode = full?.root ?? mindMap.getData(false) ?? currentDoc.root
@@ -175,7 +217,7 @@ export async function mountMindMapEditor(
       schemaVersion: 1,
       layout: (full?.layout as MindMapLayout) || currentDoc.layout,
       theme: {
-        template: full?.theme?.template || currentDoc.theme.template || 'default',
+        template: normalizeMindMapThemeId(currentDoc.theme.template),
         config: currentDoc.theme.config || {},
       },
       root: restoreVaultImagePaths(rootNode),
@@ -215,6 +257,19 @@ export async function mountMindMapEditor(
       currentDoc = { ...currentDoc, layout }
       scheduleChange()
     },
+    onChangeTheme: (themeId: MindMapThemeId) => {
+      const normalized = normalizeMindMapThemeId(themeId)
+      currentDoc = {
+        ...currentDoc,
+        theme: {
+          ...currentDoc.theme,
+          template: normalized,
+        },
+      }
+      toolbar.setTheme(normalized)
+      applyThemeBundle(normalized, currentDoc.theme.config, true)
+      scheduleChange()
+    },
     onFitView: () => mindMap.view.fit(),
     onZoomIn: () => mindMap.view.enlarge(),
     onZoomOut: () => mindMap.view.narrow(),
@@ -230,6 +285,7 @@ export async function mountMindMapEditor(
     },
   })
   toolbar.setLayout(currentDoc.layout)
+  toolbar.setTheme(initialThemeBundle.id)
   rootEl.appendChild(toolbar.element)
 
   recoverBtn.addEventListener('click', () => {
@@ -309,10 +365,25 @@ export async function mountMindMapEditor(
     currentDoc = parsed.doc
     const resolvedRoot = await resolveTreeImages(parsed.doc.root, options.resolveVaultAsset)
     if (destroyed) return
+    const nextThemeId = normalizeMindMapThemeId(parsed.doc.theme.template)
+    currentDoc = {
+      ...parsed.doc,
+      theme: {
+        ...parsed.doc.theme,
+        template: nextThemeId,
+      },
+    }
     applyingExternal = true
     try {
       mindMap.setLayout(parsed.doc.layout)
       toolbar.setLayout(parsed.doc.layout)
+      toolbar.setTheme(nextThemeId)
+      const bundle = resolveThemeBundle(nextThemeId)
+      mindMap.opt.rainbowLinesConfig = {
+        open: bundle.rainbowLines.open,
+        colorsList: [...bundle.rainbowLines.colorsList],
+      }
+      mindMap.setThemeConfig({ ...bundle.themeConfig, ...parsed.doc.theme.config }, true)
       mindMap.setData(resolvedRoot)
       mindMap.clearHistory?.()
       toolbar.setHistoryState(false, false)
@@ -419,11 +490,8 @@ export async function mountMindMapEditor(
     },
 
     setTheme(theme: string): void {
-      const themeConfig = {
-        ...buildMindMapThemeConfig(getCssVars(), theme),
-        ...currentDoc.theme.config,
-      }
-      mindMap.setThemeConfig(themeConfig)
+      hostThemeHint = theme
+      applyThemeBundle(currentDoc.theme.template, currentDoc.theme.config, false)
     },
 
     getContentElement(): HTMLElement | null {

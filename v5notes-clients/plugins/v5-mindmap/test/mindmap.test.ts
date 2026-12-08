@@ -11,7 +11,13 @@ import {
   restoreVaultImagePaths,
   serializeMindMapDocument,
 } from '../src/serializer'
-import { buildMindMapThemeConfig, isDarkColor } from '../src/themeBridge'
+import {
+  buildMindMapThemeBundle,
+  buildMindMapThemeConfig,
+  isDarkColor,
+  normalizeMindMapThemeId,
+  SUPPORTED_THEMES,
+} from '../src/themeBridge'
 
 describe('serializer', () => {
   it('generates valid initial content with {title} placeholder', () => {

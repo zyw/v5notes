@@ -18,6 +18,14 @@ import {
   type PublicSitePayload,
 } from './api'
 import { escapeHtml, renderMarkdown, stripFrontmatter, type OutlineItem } from './markdown'
+import {
+  countMindMapNodes,
+  isMindMapEntry,
+  isMindMapPath,
+  mountMindMapViewer,
+  renderMindMapShell,
+  type MindMapViewerController,
+} from './mindmap'
 import { buildSitePageHref, parsePublishRoute } from './router'
 import {
   extractSnippet,
@@ -141,6 +149,7 @@ let lastLoadedPathname = window.location.pathname
 let scrollSpyLockUntil = 0
 let lastActiveOutlineId = ''
 let activeJumpCleanup: (() => void) | null = null
+let activeMindMap: MindMapViewerController | null = null
 const HEADING_SCROLL_OFFSET = 76
 let siteSearchTimer: number | null = null
 let siteSearchAbort: AbortController | null = null
@@ -229,6 +238,7 @@ const ICONS = {
   folder: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
   folderOpen: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>',
   file: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 2.4h5l2.6 2.6v8.6H4.2z"/><path d="M9.2 2.4V5h2.6M6 7.8h4M6 10.2h3"/></svg>',
+  mindmap: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="3.5" cy="8" r="1.7"/><circle cx="12.5" cy="3.8" r="1.5"/><circle cx="12.5" cy="8" r="1.5"/><circle cx="12.5" cy="12.2" r="1.5"/><path d="M5.2 8h2.3m0 0c1 0 1.4-4.2 3.5-4.2M7.5 8h3.5M7.5 8c1 0 1.4 4.2 3.5 4.2"/></svg>',
   clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
   lock: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   info: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
@@ -319,6 +329,7 @@ function toggleTheme(): void {
     /* ignore */
   }
   applyAppearance()
+  activeMindMap?.updateTheme()
   const btn = document.getElementById('pub-theme-btn')
   if (btn) {
     btn.innerHTML = `${state.theme === 'dark' ? ICONS.sun : ICONS.moon}<span class="pub-btn-label">${state.theme === 'dark' ? '浅色' : '深色'}</span>`
@@ -334,6 +345,7 @@ function selectStyle(nextStyle: PublishStyle): void {
     /* ignore */
   }
   applyAppearance()
+  activeMindMap?.updateTheme()
   const opt = getCurrentStyleOption()
   const btn = document.getElementById('pub-style-btn')
   if (btn) {
@@ -699,15 +711,22 @@ function renderHeader(
   `
 }
 
-function renderMetaBar(dateLabel: string | null, markdown: string): string {
-  const stats = computeReadingStats(markdown)
+function renderMetaBar(dateLabel: string | null, markdown: string, mindMapNodeCount?: number | null): string {
   const pills: string[] = []
   if (dateLabel) {
     pills.push(`<span class="pub-meta-pill">${ICONS.clock}<span>${escapeHtml(dateLabel)}</span></span>`)
   }
-  if (stats.words > 0) {
-    pills.push(`<span class="pub-meta-pill">约 ${stats.minutes} 分钟阅读</span>`)
-    pills.push(`<span class="pub-meta-pill">${stats.words.toLocaleString()} 字</span>`)
+  if (mindMapNodeCount !== undefined) {
+    pills.push('<span class="pub-meta-pill">思维导图</span>')
+    if (typeof mindMapNodeCount === 'number' && mindMapNodeCount > 0) {
+      pills.push(`<span class="pub-meta-pill">${mindMapNodeCount.toLocaleString()} 个节点</span>`)
+    }
+  } else {
+    const stats = computeReadingStats(markdown)
+    if (stats.words > 0) {
+      pills.push(`<span class="pub-meta-pill">约 ${stats.minutes} 分钟阅读</span>`)
+      pills.push(`<span class="pub-meta-pill">${stats.words.toLocaleString()} 字</span>`)
+    }
   }
   return pills.length ? `<div class="pub-meta-bar">${pills.join('')}</div>` : ''
 }
@@ -852,10 +871,11 @@ function renderTreeNodesHtml(
       }
       const isActive = activePath === node.page.relPath
       const href = buildSitePageHref(slug, node.page.relPath, state.customDomainMode, state.accessKey)
+      const fileIcon = isMindMapPath(node.page.relPath) ? ICONS.mindmap : ICONS.file
       return `
         <li class="pub-tree-leaf" role="treeitem">
           <a class="pub-tree-link ${isActive ? 'active' : ''}" data-site-path="${escapeHtml(node.page.relPath)}" href="${escapeHtml(href)}" title="${escapeHtml(node.page.title)}"${isActive ? ' aria-current="page"' : ''}>
-            <span class="pub-tree-ico is-file" aria-hidden="true">${ICONS.file}</span>
+            <span class="pub-tree-ico is-file" aria-hidden="true">${fileIcon}</span>
             <span class="pub-tree-label">${escapeHtml(node.page.title)}</span>
           </a>
         </li>
@@ -1469,8 +1489,16 @@ function scrollToHeading(rawId: string, opts: { instant?: boolean } = {}): void 
   hardTimer = window.setTimeout(cleanup, 5000)
 }
 
+function destroyActiveMindMap(): void {
+  if (activeMindMap) {
+    activeMindMap.destroy()
+    activeMindMap = null
+  }
+}
+
 function render(): void {
   cancelActiveJump()
+  destroyActiveMindMap()
   lastActiveOutlineId = ''
   applyAppearance()
   app.classList.remove('pub-is-site')
@@ -1496,11 +1524,38 @@ function render(): void {
     }
     const unlockToken = getStoredUnlockToken('share', state.shareToken)
     const content = state.share.content || ''
+    const isMindMap = isMindMapEntry(state.share.title, content, true)
+    const updatedText = state.share.updatedAt ? `快照更新于 ${new Date(state.share.updatedAt).toLocaleString()}` : null
+
+    if (isMindMap) {
+      const mm = renderMindMapShell(content)
+      const nodeCount = mm.parsed.ok ? countMindMapNodes(mm.parsed.doc.root) : null
+      app.innerHTML = `
+        ${renderHeader(state.share.title, { showSiteMenu: false, showSearch: false, showBrandIcon: true, brandIconScope: 'share' })}
+        <main class="pub-layout-single is-mindmap">
+          <article class="pub-article-inner is-mindmap">
+            ${renderMetaBar(updatedText, content, nodeCount)}
+            ${mm.html}
+            ${renderDisclaimerFooter(state.share)}
+          </article>
+        </main>
+        ${renderCommonOverlays()}
+      `
+      if (mm.parsed.ok) {
+        const shellEl = document.getElementById('pub-mindmap-shell')
+        if (shellEl) {
+          activeMindMap = mountMindMapViewer(shellEl, mm.parsed.doc, () => state.theme === 'dark')
+        }
+      }
+      bindCommonEvents()
+      updateScrollUI()
+      return
+    }
+
     const rendered = renderMarkdown(content, {
       assets: state.share.assets,
       unlockToken,
     })
-    const updatedText = state.share.updatedAt ? `快照更新于 ${new Date(state.share.updatedAt).toLocaleString()}` : null
     app.innerHTML = `
       ${renderHeader(state.share.title, { showSiteMenu: false, showSearch: true, showBrandIcon: true, brandIconScope: 'share' })}
       <main class="pub-layout-single">
@@ -1537,22 +1592,28 @@ function render(): void {
     const siteDesc = (state.site.description || '').trim()
     const unlockToken = getStoredUnlockToken('site', state.siteSlug)
     const content = page?.content || ''
-    const rendered = page
-      ? renderMarkdown(content, {
-          currentRelPath: page.relPath,
-          assets: state.site.assets,
-          publishedPages: pages,
-          siteSlug: state.site.slug,
-          unlockToken,
-          accessKey: state.accessKey,
-        })
-      : { html: '<p>该站点暂未发布任何页面。</p>', outline: [] }
-
+    const isMindMap = Boolean(page && isMindMapEntry(page.relPath, content, false))
     const publishedText = page?.publishedAt ? `发布于 ${new Date(page.publishedAt).toLocaleString()}` : null
+
+    const mm = isMindMap ? renderMindMapShell(content) : null
+    const rendered = !isMindMap
+      ? page
+        ? renderMarkdown(content, {
+            currentRelPath: page.relPath,
+            assets: state.site.assets,
+            publishedPages: pages,
+            siteSlug: state.site.slug,
+            unlockToken,
+            accessKey: state.accessKey,
+          })
+        : { html: '<p>该站点暂未发布任何页面。</p>', outline: [] }
+      : null
+    const nodeCount = mm ? (mm.parsed.ok ? countMindMapNodes(mm.parsed.doc.root) : null) : undefined
+
     app.innerHTML = `
       ${renderHeader(state.site.title, { showSiteMenu: true, showSearch: true, description: siteDesc, showBrandLayout: true, showBrandIcon: true, brandIconScope: 'site' })}
       <div class="pub-sidebar-backdrop ${state.mobileNavOpen ? 'open' : ''}" id="pub-sidebar-backdrop"></div>
-      <div class="pub-layout-site">
+      <div class="pub-layout-site ${isMindMap ? 'is-mindmap' : ''}">
         <aside class="pub-sidebar ${state.mobileNavOpen ? 'open' : ''}" id="pub-sidebar" aria-label="已发布目录">
           <div class="pub-sidebar-identity">
             <div class="pub-sidebar-brand-row">
@@ -1570,27 +1631,40 @@ function render(): void {
           ${siteDesc ? `<footer class="pub-sidebar-footer"><div class="pub-sidebar-footer-label">关于本站</div><p class="pub-sidebar-footer-desc">${escapeHtml(siteDesc)}</p></footer>` : ''}
         </aside>
         <main class="pub-article-wrap">
-          <article class="pub-article-inner">
-            ${renderMetaBar(publishedText, content)}
-            <div class="pub-prose" id="pub-prose">${rendered.html}</div>
+          <article class="pub-article-inner ${isMindMap ? 'is-mindmap' : ''}">
+            ${renderMetaBar(publishedText, content, nodeCount)}
+            ${mm ? mm.html : `<div class="pub-prose" id="pub-prose">${rendered!.html}</div>`}
             ${renderDisclaimerFooter(state.site)}
           </article>
         </main>
-        ${renderOutlineHtml(rendered.outline)}
+        ${isMindMap ? '' : renderOutlineHtml(rendered!.outline)}
       </div>
       ${renderCommonOverlays()}
     `
-    enhanceProse()
+    if (mm) {
+      if (mm.parsed.ok) {
+        const shellEl = document.getElementById('pub-mindmap-shell')
+        if (shellEl) {
+          activeMindMap = mountMindMapViewer(shellEl, mm.parsed.doc, () => state.theme === 'dark')
+        }
+      }
+    } else {
+      enhanceProse()
+    }
     bindCommonEvents()
     bindSiteEvents()
     updateScrollUI()
-    if (pendingSearchJump) {
-      const jump = pendingSearchJump
+    if (!isMindMap) {
+      if (pendingSearchJump) {
+        const jump = pendingSearchJump
+        pendingSearchJump = null
+        window.requestAnimationFrame(() => jumpToFirstProseMatch(jump.query, jump.heading))
+      } else if (window.location.hash.length > 1) {
+        const initialHash = window.location.hash.slice(1)
+        window.requestAnimationFrame(() => scrollToHeading(initialHash, { instant: true }))
+      }
+    } else {
       pendingSearchJump = null
-      window.requestAnimationFrame(() => jumpToFirstProseMatch(jump.query, jump.heading))
-    } else if (window.location.hash.length > 1) {
-      const initialHash = window.location.hash.slice(1)
-      window.requestAnimationFrame(() => scrollToHeading(initialHash, { instant: true }))
     }
   }
 }

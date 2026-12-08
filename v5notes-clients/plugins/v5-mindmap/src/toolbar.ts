@@ -1,4 +1,5 @@
 import { SUPPORTED_LAYOUTS, type MindMapLayout } from './serializer'
+import { SUPPORTED_THEMES, type MindMapThemeId } from './themeBridge'
 import type { MindMapExportFormat } from './exportHelper'
 
 export interface ToolbarActions {
@@ -9,6 +10,7 @@ export interface ToolbarActions {
   onRemoveNode: () => void
   onPickImage?: () => void
   onChangeLayout: (layout: MindMapLayout) => void
+  onChangeTheme: (theme: MindMapThemeId) => void
   onFitView: () => void
   onZoomIn: () => void
   onZoomOut: () => void
@@ -24,6 +26,7 @@ export interface ToolbarController {
   setSelectionState: (hasActiveNode: boolean, isRootOnly: boolean) => void
   setZoomPercent: (percent: number) => void
   setLayout: (layout: MindMapLayout) => void
+  setTheme: (theme: MindMapThemeId) => void
   closeMenus: () => void
   destroy: () => void
 }
@@ -36,6 +39,7 @@ const ICONS = {
   remove: '<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>',
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>',
   layout: '<svg viewBox="0 0 24 24"><rect x="3" y="9" width="6" height="6" rx="1.5"/><rect x="15" y="4" width="6" height="5" rx="1.5"/><rect x="15" y="15" width="6" height="5" rx="1.5"/><path d="M9 12h3m0-5.5V17.5m0-11h3m-3 11h3"/></svg>',
+  theme: '<svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>',
   fit: '<svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
   zoomOut: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></svg>',
   zoomIn: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg>',
@@ -164,6 +168,63 @@ export function createMindMapToolbar(actions: ToolbarActions): ToolbarController
   })
   layoutAnchor.append(layoutBtn, layoutMenu)
 
+  // 主题样式弹出菜单
+  const themeAnchor = document.createElement('div')
+  themeAnchor.className = 'v5mm-popover-anchor v5mm-edit-only'
+  const themeMenu = document.createElement('div')
+  themeMenu.className = 'v5mm-menu v5mm-theme-menu'
+  themeMenu.setAttribute('role', 'menu')
+  const themeButtons = new Map<MindMapThemeId, HTMLButtonElement>()
+  for (const item of SUPPORTED_THEMES) {
+    const opt = document.createElement('button')
+    opt.type = 'button'
+    opt.className = 'v5mm-menu-item v5mm-theme-item'
+    opt.setAttribute('role', 'menuitemradio')
+    opt.setAttribute('aria-checked', 'false')
+    opt.title = item.description
+
+    const swatch = document.createElement('span')
+    swatch.className = 'v5mm-theme-swatch'
+    swatch.setAttribute('aria-hidden', 'true')
+    for (const color of item.swatches) {
+      const dot = document.createElement('span')
+      dot.className = 'v5mm-theme-dot'
+      dot.style.backgroundColor = color
+      swatch.appendChild(dot)
+    }
+
+    const meta = document.createElement('span')
+    meta.className = 'v5mm-theme-meta'
+    const name = document.createElement('span')
+    name.className = 'v5mm-theme-name'
+    name.textContent = item.label
+    const desc = document.createElement('span')
+    desc.className = 'v5mm-theme-desc'
+    desc.textContent = item.description
+    meta.append(name, desc)
+
+    opt.append(swatch, meta)
+    opt.addEventListener('click', (event) => {
+      event.stopPropagation()
+      closeMenus()
+      actions.onChangeTheme(item.id)
+    })
+    themeButtons.set(item.id, opt)
+    themeMenu.appendChild(opt)
+  }
+  const themeBtn = createIconButton({
+    icon: ICONS.theme,
+    label: '切换主题样式',
+    title: '切换主题样式',
+    editOnly: true,
+    onClick: () => {
+      const open = themeMenu.getAttribute('data-open') === 'true'
+      closeMenus()
+      themeMenu.setAttribute('data-open', open ? 'false' : 'true')
+    },
+  })
+  themeAnchor.append(themeBtn, themeMenu)
+
   // 视图控制
   const fitBtn = createIconButton({
     icon: ICONS.fit,
@@ -258,6 +319,7 @@ export function createMindMapToolbar(actions: ToolbarActions): ToolbarController
     removeBtn,
     ...(imageBtn ? [imageBtn] : []),
     layoutAnchor,
+    themeAnchor,
     createSeparator(true),
     fitBtn,
     zoomOutBtn,
@@ -270,6 +332,7 @@ export function createMindMapToolbar(actions: ToolbarActions): ToolbarController
 
   function closeMenus() {
     layoutMenu.setAttribute('data-open', 'false')
+    themeMenu.setAttribute('data-open', 'false')
     exportMenu.setAttribute('data-open', 'false')
   }
 
@@ -298,6 +361,11 @@ export function createMindMapToolbar(actions: ToolbarActions): ToolbarController
     setLayout(layout) {
       for (const [id, btn] of layoutButtons.entries()) {
         btn.setAttribute('aria-checked', id === layout ? 'true' : 'false')
+      }
+    },
+    setTheme(theme) {
+      for (const [id, btn] of themeButtons.entries()) {
+        btn.setAttribute('aria-checked', id === theme ? 'true' : 'false')
       }
     },
     closeMenus,
