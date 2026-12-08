@@ -92,6 +92,11 @@ public final class VaultCatalogZipParser {
         bo.setDescription(textOrNull(root, "description"));
         bo.setAuthor(textOrNull(root, "author"));
         bo.setAuthorUrl(textOrNull(root, "authorUrl"));
+        String coverUrl = textOrNull(root, "coverUrl");
+        if (coverUrl == null || coverUrl.isBlank()) {
+            coverUrl = textOrNull(root, "cover");
+        }
+        bo.setCoverUrl(coverUrl);
         bo.setPermissions(readStringArray(root.get("permissions")));
         bo.setNetworkAllowlist(readStringArray(root.get("networkAllowlist")));
         bo.setTags(readStringArray(root.get("tags")));
@@ -107,6 +112,7 @@ public final class VaultCatalogZipParser {
         vo.setDescription(validated.description());
         vo.setAuthor(validated.author());
         vo.setAuthorUrl(validated.authorUrl());
+        vo.setCoverUrl(validated.coverUrl());
         vo.setPermissions(validated.permissions());
         vo.setNetworkAllowlist(validated.networkAllowlist());
         vo.setTags(validated.tags());

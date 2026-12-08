@@ -1667,8 +1667,9 @@ watch(publishDraft, () => {
               </div>
               <div class="p-body">
                 <div v-if="catalogRows.length" class="book-catalog-list">
-                  <div v-for="item in catalogRows" :key="item.id" class="book-catalog-row">
-                    <div>
+                  <div v-for="item in catalogRows" :key="item.id" class="book-catalog-row" :class="{ 'has-cover': Boolean(item.coverUrl) }">
+                    <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.name" class="book-catalog-cover" loading="lazy" />
+                    <div class="book-catalog-body">
                       <strong>{{ item.name }}</strong><span class="book-mono"> · {{ item.kind }} · {{ item.version }}</span>
                       <p>{{ item.description }}</p>
                       <div class="book-tags">
@@ -3121,6 +3122,9 @@ a.side-nav-item:visited { color: var(--muted); }
 .book-plugin-tab-host p { margin: 0 0 4px; font-size: 10px; line-height: 1.5; }
 .book-plugin-tab-host > :last-child { margin-bottom: 0; }
 .book-catalog-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, transparent); }
+.book-catalog-row.has-cover { grid-template-columns: 60px minmax(0, 1fr) auto; }
+.book-catalog-cover { width: 60px; height: 44px; border-radius: 6px; object-fit: cover; border: 1px solid color-mix(in srgb, var(--line) 85%, transparent); background: var(--surface); }
+.book-catalog-body { min-width: 0; }
 .book-catalog-row strong { font-size: 11px; font-weight: 600; }
 .book-catalog-row p { margin: 4px 0 0; font-size: 10px; line-height: 1.5; color: var(--muted); }
 .book-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }

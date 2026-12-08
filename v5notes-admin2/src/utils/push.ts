@@ -2,11 +2,18 @@ import { useIntervalFn } from '@vueuse/core';
 import { ElNotification } from 'element-plus';
 import type { MessageVO } from '@/api/system/message/types';
 import { createMessageTicket, getMessageBox } from '@/api/system/message';
+import router from '@/router';
 import { useNoticeStore } from '@/store/modules/notice';
 import { useUserStore } from '@/store/modules/user';
 import { getToken } from '@/utils/auth';
-import { isMessageRead } from '@/utils/message-read';
-import { parsePushMessage, resolveNoticeGroup, resolveNoticeTitle, shouldAppendNotice } from '@/utils/push-message';
+import { isMessageRead, markMessageRead } from '@/utils/message-read';
+import {
+  parsePushMessage,
+  resolveNoticeGroup,
+  resolveNoticeSeverity,
+  resolveNoticeTitle,
+  shouldAppendNotice
+} from '@/utils/push-message';
 import { openFetchSse } from '@/utils/sse';
 
 let closePushConnection: (() => void) | undefined;
@@ -26,6 +33,7 @@ const appendNotice = (raw: string) => {
   }
   const userId = useUserStore().userId;
   const title = resolveNoticeTitle(payload);
+  const severity = resolveNoticeSeverity(payload);
   useNoticeStore().addNotice({
     messageId: payload.messageId,
     title,
@@ -40,11 +48,21 @@ const appendNotice = (raw: string) => {
     timestamp: payload.timestamp ?? Date.now(),
     time: formatNoticeTime(payload.timestamp)
   });
-  ElNotification({
+  const notification = ElNotification({
     title,
     message: payload.message ?? '',
-    type: 'success',
-    duration: 3000
+    type: severity === 'danger' ? 'error' : severity === 'warning' ? 'warning' : 'success',
+    duration: severity === 'danger' ? 6000 : 4000,
+    onClick: () => {
+      if (payload.messageId !== undefined && payload.messageId !== null) {
+        markMessageRead(userId, payload.messageId);
+        useNoticeStore().markRead(payload.messageId);
+      }
+      if (payload.path) {
+        void router.push(payload.path);
+      }
+      notification.close();
+    }
   });
 };
 
@@ -62,7 +80,7 @@ const toNoticeItem = (item: MessageVO) => {
   const timestamp = item.createTime ? new Date(item.createTime).getTime() : Date.now();
   return {
     messageId: item.messageId,
-    title: item.title,
+    title: item.data?.bizType ? resolveNoticeTitle(item) : item.title,
     category: resolveNoticeGroup(item),
     type: item.type,
     source: item.source,

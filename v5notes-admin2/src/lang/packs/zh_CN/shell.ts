@@ -50,7 +50,12 @@ export default {
     unread: '未读',
     emptyNotice: '暂无通知公告消息',
     emptyWorkflow: '暂无工作流消息',
-    emptySystem: '暂无系统消息'
+    emptySystem: '暂无系统消息',
+    viewAction: '查看',
+    handleAction: '去处理',
+    markRead: '标记已读',
+    unreadTotal: '{count} 条未读',
+    closeBar: '关闭通知条'
   },
   errorPage: {
     oops404: '404错误!',

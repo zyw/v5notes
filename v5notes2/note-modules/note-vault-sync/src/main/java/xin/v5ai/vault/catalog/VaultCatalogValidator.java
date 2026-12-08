@@ -1,5 +1,7 @@
 package xin.v5ai.vault.catalog;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.bo.admin.VaultCatalogSaveBo;
@@ -92,6 +94,7 @@ public final class VaultCatalogValidator {
         String description,
         String author,
         String authorUrl,
+        String coverUrl,
         List<String> permissions,
         List<String> networkAllowlist,
         List<String> tags,
@@ -100,10 +103,96 @@ public final class VaultCatalogValidator {
     ) {
     }
 
+    public record ValidatedFiles(
+        Map<String, String> files,
+        List<String> warnings
+    ) {
+    }
+
     /**
-     * 校验扩展元数据、安全权限、标签及包内文件，返回规范化后的结果。
+     * 计算当前包内缺失的必要文件列表。
+     * plugin 必要文件：manifest.json、main.js
+     * theme 必要文件：manifest.json、theme.css
+     */
+    public static List<String> missingRequiredFiles(String kind, Map<String, String> files) {
+        String normalizedKind = trimToEmpty(kind).toLowerCase(Locale.ROOT);
+        Map<String, String> safeFiles = files == null ? Map.of() : files;
+        List<String> missing = new ArrayList<>();
+        if (trimToEmpty(safeFiles.get("manifest.json")).isEmpty()) {
+            missing.add("manifest.json");
+        }
+        if ("theme".equals(normalizedKind)) {
+            if (trimToEmpty(safeFiles.get("theme.css")).isEmpty()) {
+                missing.add("theme.css");
+            }
+        } else {
+            if (trimToEmpty(safeFiles.get("main.js")).isEmpty()) {
+                missing.add("main.js");
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * 校验扩展元数据、安全权限、标签及包内文件（要求包含入口文件），返回规范化后的结果。
      */
     public static ValidatedPackage validate(VaultCatalogSaveBo bo) {
+        return validate(bo, true, false, null);
+    }
+
+    /**
+     * 校验扩展基本信息（允许暂未上传包内文件，适合新增/编辑基本信息）。
+     */
+    public static ValidatedPackage validateBasicInfo(VaultCatalogSaveBo bo) {
+        return validate(bo, false, false, null);
+    }
+
+    /**
+     * 上架前全量校验：校验元数据、权限、以及所有必要文件（manifest.json + main.js/theme.css）。
+     */
+    public static ValidatedPackage validateForPublish(VaultCatalogSaveBo bo, JsonMapper jsonMapper) {
+        return validate(bo, true, true, jsonMapper);
+    }
+
+    /**
+     * 独立校验包内文件（用于编辑文件接口）。
+     */
+    public static ValidatedFiles validateFilesOnly(String kind,
+                                                   Map<String, String> rawFiles,
+                                                   boolean requireCompleteFiles,
+                                                   JsonMapper jsonMapper) {
+        String normalizedKind = trimToEmpty(kind).toLowerCase(Locale.ROOT);
+        if (!"plugin".equals(normalizedKind) && !"theme".equals(normalizedKind)) {
+            throw badRequest("扩展类型仅支持 plugin 或 theme");
+        }
+        Map<String, String> files = validateFiles(rawFiles, false);
+        List<String> warnings = new ArrayList<>();
+
+        String manifestRaw = files.get("manifest.json");
+        if (manifestRaw != null && !manifestRaw.isBlank()) {
+            validateManifestJson(manifestRaw, jsonMapper);
+        }
+
+        if ("theme".equals(normalizedKind)) {
+            String css = files.get("theme.css");
+            if (css != null && !css.isBlank()) {
+                warnings.addAll(validateThemeCss(css));
+            }
+        }
+
+        if (requireCompleteFiles) {
+            List<String> missing = missingRequiredFiles(normalizedKind, files);
+            if (!missing.isEmpty()) {
+                throw badRequest("缺少必要文件（" + String.join("、", missing) + "），无法上架，请先编辑文件信息");
+            }
+        }
+        return new ValidatedFiles(files, warnings);
+    }
+
+    private static ValidatedPackage validate(VaultCatalogSaveBo bo,
+                                             boolean requireEntryFile,
+                                             boolean requireManifestFile,
+                                             JsonMapper jsonMapper) {
         if (bo == null) {
             throw badRequest("扩展参数不能为空");
         }
@@ -130,6 +219,8 @@ public final class VaultCatalogValidator {
             throw badRequest("minAppVersion 必须符合 semver 格式");
         }
 
+        String coverUrl = validateCoverUrl(bo.getCoverUrl());
+
         List<String> tags = normalizeList(bo.getTags(), true);
         for (String tag : tags) {
             if (FORBIDDEN_TAGS.contains(tag)) {
@@ -148,18 +239,31 @@ public final class VaultCatalogValidator {
             validateAllowlist(allowlist);
         }
 
-        Map<String, String> files = validateFiles(bo.getFiles());
+        Map<String, String> files = validateFiles(bo.getFiles(), requireEntryFile);
         List<String> warnings = new ArrayList<>();
+
+        if (requireManifestFile) {
+            List<String> missing = missingRequiredFiles(kind, files);
+            if (!missing.isEmpty()) {
+                throw badRequest("缺少必要文件（" + String.join("、", missing) + "），无法上架，请先编辑文件信息");
+            }
+            validateManifestJson(files.get("manifest.json"), jsonMapper);
+        } else if (files.containsKey("manifest.json") && !trimToEmpty(files.get("manifest.json")).isEmpty()) {
+            validateManifestJson(files.get("manifest.json"), jsonMapper);
+        }
+
         if ("plugin".equals(kind)) {
-            if (!files.containsKey("main.js") || trimToEmpty(files.get("main.js")).isEmpty()) {
+            if (requireEntryFile && (!files.containsKey("main.js") || trimToEmpty(files.get("main.js")).isEmpty())) {
                 throw badRequest("功能插件必须包含非空的 main.js");
             }
         } else {
             String css = files.get("theme.css");
-            if (css == null || trimToEmpty(css).isEmpty()) {
+            if (requireEntryFile && (css == null || trimToEmpty(css).isEmpty())) {
                 throw badRequest("主题包必须包含非空的 theme.css");
             }
-            warnings.addAll(validateThemeCss(css));
+            if (css != null && !trimToEmpty(css).isEmpty()) {
+                warnings.addAll(validateThemeCss(css));
+            }
         }
 
         return new ValidatedPackage(
@@ -171,6 +275,7 @@ public final class VaultCatalogValidator {
             trimToNull(bo.getDescription()),
             trimToNull(bo.getAuthor()),
             trimToNull(bo.getAuthorUrl()),
+            coverUrl,
             permissions,
             allowlist,
             tags,
@@ -228,6 +333,34 @@ public final class VaultCatalogValidator {
         return warnings;
     }
 
+    private static String validateCoverUrl(String raw) {
+        String url = trimToNull(raw);
+        if (url == null) {
+            return null;
+        }
+        if (url.length() > 500) {
+            throw badRequest("封面图链接长度不能超过 500");
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("https://") && !lower.startsWith("http://") && !url.startsWith("/")) {
+            throw badRequest("封面图链接仅支持 http(s):// 或站内相对路径 /");
+        }
+        return url;
+    }
+
+    private static void validateManifestJson(String manifestRaw, JsonMapper jsonMapper) {
+        JsonMapper mapper = jsonMapper != null ? jsonMapper : JsonMapper.builder().build();
+        JsonNode root;
+        try {
+            root = mapper.readTree(manifestRaw);
+        } catch (Exception ex) {
+            throw badRequest("manifest.json 不是有效的 JSON");
+        }
+        if (root == null || !root.isObject()) {
+            throw badRequest("manifest.json 必须是 JSON 对象");
+        }
+    }
+
     private static void validatePermissions(String kind, List<String> permissions) {
         for (String perm : permissions) {
             if (FORBIDDEN_PERMISSIONS.contains(perm) || perm.startsWith("publish:")) {
@@ -258,9 +391,12 @@ public final class VaultCatalogValidator {
         }
     }
 
-    private static Map<String, String> validateFiles(Map<String, String> rawFiles) {
+    private static Map<String, String> validateFiles(Map<String, String> rawFiles, boolean requireNonEmpty) {
         if (rawFiles == null || rawFiles.isEmpty()) {
-            throw badRequest("包内文件不能为空");
+            if (requireNonEmpty) {
+                throw badRequest("包内文件不能为空");
+            }
+            return new LinkedHashMap<>();
         }
         if (rawFiles.size() > MAX_PACKAGE_ENTRIES) {
             throw badRequest("扩展包文件数量超过上限（" + MAX_PACKAGE_ENTRIES + "）");

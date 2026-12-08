@@ -16,11 +16,7 @@ import xin.v5ai.vault.domain.vo.VaultCatalogPackageVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.VaultCatalogItemMapper;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 /**
  * Official plugin/theme catalog exposed to Vault Client ({@code /vault/v1/catalog/*}).
@@ -157,6 +153,7 @@ public class VaultCatalogService {
         vo.setVersion(row.getVersion());
         vo.setDescription(row.getDescription());
         vo.setAuthor(row.getAuthor());
+        vo.setCoverUrl(row.getCoverUrl());
         vo.setMinAppVersion(row.getMinAppVersion());
         vo.setPermissions(readStringList(row.getPermissionsJson()));
         vo.setTags(readStringList(row.getTagsJson()));
@@ -236,6 +233,7 @@ public class VaultCatalogService {
         vo.setVersion(src.getVersion());
         vo.setDescription(src.getDescription());
         vo.setAuthor(src.getAuthor());
+        vo.setCoverUrl(src.getCoverUrl());
         vo.setMinAppVersion(src.getMinAppVersion());
         vo.setPermissions(new ArrayList<>(src.getPermissions()));
         vo.setTags(new ArrayList<>(src.getTags()));

@@ -16,6 +16,7 @@ import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.catalog.VaultCatalogValidator;
 import xin.v5ai.vault.catalog.VaultCatalogZipParser;
 import xin.v5ai.vault.domain.VaultCatalogItem;
+import xin.v5ai.vault.domain.bo.admin.VaultCatalogFilesBo;
 import xin.v5ai.vault.domain.bo.admin.VaultCatalogSaveBo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminCatalogDetailVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminCatalogItemVo;
@@ -25,12 +26,7 @@ import xin.v5ai.vault.mapper.VaultCatalogItemMapper;
 import xin.v5ai.vault.service.IVaultAdminCatalogService;
 
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 /**
  * 管理端 Vault 扩展与主题目录维护服务实现（P3）。
@@ -99,16 +95,18 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public VaultAdminCatalogDetailVo create(VaultCatalogSaveBo bo) {
-        VaultCatalogValidator.ValidatedPackage validated = VaultCatalogValidator.validate(bo);
+        VaultCatalogValidator.ValidatedPackage validated = VaultCatalogValidator.validateBasicInfo(bo);
         if (itemMapper.selectById(validated.id()) != null) {
             throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.CONFLICT_PATH_EXISTS,
                 "扩展 ID 已存在: " + validated.id());
         }
-        Map<String, String> syncedFiles = syncManifestJson(validated);
+        Map<String, String> filesToSave = validated.files().isEmpty()
+            ? new LinkedHashMap<>()
+            : syncManifestJson(validated, validated.files());
         Date now = new Date();
         VaultCatalogItem entity = new VaultCatalogItem();
         entity.setId(validated.id());
-        applyValidatedFields(entity, validated, syncedFiles, bo.getSortOrder());
+        applyValidatedFields(entity, validated, filesToSave, bo.getSortOrder());
         entity.setStatus(STATUS_DRAFT);
         entity.setCreateTime(now);
         entity.setUpdateTime(now);
@@ -121,12 +119,45 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
     public VaultAdminCatalogDetailVo update(String id, VaultCatalogSaveBo bo) {
         VaultCatalogItem existing = requireItem(id);
         bo.setId(existing.getId());
-        VaultCatalogValidator.ValidatedPackage validated = VaultCatalogValidator.validate(bo);
-        Map<String, String> syncedFiles = syncManifestJson(validated);
-        applyValidatedFields(existing, validated, syncedFiles, bo.getSortOrder());
+        VaultCatalogValidator.ValidatedPackage validated = VaultCatalogValidator.validateBasicInfo(bo);
+
+        Map<String, String> existingFiles = readFiles(existing.getFilesJson());
+        Map<String, String> filesToSave;
+        if (bo.getFiles() == null) {
+            // 基本信息独立编辑：保留现有包内文件；若已存在 manifest.json 则同步基础元数据，不凭空创建文件
+            filesToSave = existingFiles.containsKey("manifest.json")
+                ? syncManifestJson(validated, existingFiles)
+                : existingFiles;
+        } else if (validated.files().isEmpty()) {
+            filesToSave = new LinkedHashMap<>();
+        } else {
+            filesToSave = syncManifestJson(validated, validated.files());
+        }
+
+        if (STATUS_PUBLISHED.equals(existing.getStatus())) {
+            VaultCatalogSaveBo publishCheck = buildCheckBo(validated, filesToSave);
+            VaultCatalogValidator.validateForPublish(publishCheck, jsonMapper);
+        }
+
+        applyValidatedFields(existing, validated, filesToSave, bo.getSortOrder());
         existing.setUpdateTime(new Date());
         itemMapper.updateById(existing);
         return toDetailVo(existing, validated.warnings());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultAdminCatalogDetailVo updateFiles(String id, VaultCatalogFilesBo bo) {
+        VaultCatalogItem existing = requireItem(id);
+        Map<String, String> rawFiles = bo == null ? Map.of() : bo.getFiles();
+        boolean requireComplete = STATUS_PUBLISHED.equals(existing.getStatus());
+        VaultCatalogValidator.ValidatedFiles validatedFiles = VaultCatalogValidator.validateFilesOnly(
+            existing.getKind(), rawFiles, requireComplete, jsonMapper);
+
+        existing.setFilesJson(writeJson(validatedFiles.files()));
+        existing.setUpdateTime(new Date());
+        itemMapper.updateById(existing);
+        return toDetailVo(existing, validatedFiles.warnings());
     }
 
     @Override
@@ -139,7 +170,7 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
                 "状态仅支持 1(上架) 或 2(下架)");
         }
         if (STATUS_PUBLISHED.equals(nextStatus)) {
-            // Re-run security gate before publishing so legacy/draft rows can never bypass rules.
+            // 上架前全量安全门禁与必要文件检测（manifest.json + main.js / theme.css）
             VaultCatalogSaveBo check = new VaultCatalogSaveBo();
             check.setId(existing.getId());
             check.setName(existing.getName());
@@ -149,11 +180,12 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
             check.setDescription(existing.getDescription());
             check.setAuthor(existing.getAuthor());
             check.setAuthorUrl(existing.getAuthorUrl());
+            check.setCoverUrl(existing.getCoverUrl());
             check.setPermissions(readList(existing.getPermissionsJson()));
             check.setNetworkAllowlist(readList(existing.getAllowlistJson()));
             check.setTags(readList(existing.getTagsJson()));
             check.setFiles(readFiles(existing.getFilesJson()));
-            VaultCatalogValidator.validate(check);
+            VaultCatalogValidator.validateForPublish(check, jsonMapper);
         }
         existing.setStatus(nextStatus);
         existing.setUpdateTime(new Date());
@@ -193,6 +225,7 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
         entity.setDescription(v.description());
         entity.setAuthor(v.author());
         entity.setAuthorUrl(v.authorUrl());
+        entity.setCoverUrl(v.coverUrl());
         entity.setPermissionsJson(writeJson(v.permissions()));
         entity.setAllowlistJson(writeJson(v.networkAllowlist()));
         entity.setTagsJson(writeJson(v.tags()));
@@ -200,34 +233,82 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
         entity.setSortOrder(sortOrder == null ? 0 : sortOrder);
     }
 
+    private VaultCatalogSaveBo buildCheckBo(VaultCatalogValidator.ValidatedPackage v, Map<String, String> files) {
+        VaultCatalogSaveBo check = new VaultCatalogSaveBo();
+        check.setId(v.id());
+        check.setName(v.name());
+        check.setKind(v.kind());
+        check.setVersion(v.version());
+        check.setMinAppVersion(v.minAppVersion());
+        check.setDescription(v.description());
+        check.setAuthor(v.author());
+        check.setAuthorUrl(v.authorUrl());
+        check.setCoverUrl(v.coverUrl());
+        check.setPermissions(v.permissions());
+        check.setNetworkAllowlist(v.networkAllowlist());
+        check.setTags(v.tags());
+        check.setFiles(files);
+        return check;
+    }
+
     /**
-     * 保持包内 manifest.json 与持久化元数据同步。
+     * 保持包内 manifest.json 与持久化元数据同步（保留 manifest.json 中其他自定义字段）。
      */
-    private Map<String, String> syncManifestJson(VaultCatalogValidator.ValidatedPackage v) {
-        Map<String, String> files = new LinkedHashMap<>(v.files());
+    private Map<String, String> syncManifestJson(VaultCatalogValidator.ValidatedPackage v,
+                                                 Map<String, String> sourceFiles) {
+        Map<String, String> files = new LinkedHashMap<>(sourceFiles);
         Map<String, Object> manifest = new LinkedHashMap<>();
+        String existingManifest = files.get("manifest.json");
+        if (existingManifest != null && !existingManifest.isBlank()) {
+            try {
+                Map<String, Object> parsed = jsonMapper.readValue(existingManifest, new TypeReference<>() {
+                });
+                if (parsed != null) {
+                    manifest.putAll(parsed);
+                }
+            } catch (Exception ignored) {
+                // fallback to rebuilding manifest
+            }
+        }
         manifest.put("id", v.id());
         manifest.put("name", v.name());
         manifest.put("kind", v.kind());
         manifest.put("version", v.version());
         if (v.minAppVersion() != null) {
             manifest.put("minAppVersion", v.minAppVersion());
+        } else {
+            manifest.remove("minAppVersion");
         }
         if (v.description() != null) {
             manifest.put("description", v.description());
+        } else {
+            manifest.remove("description");
         }
         if (v.author() != null) {
             manifest.put("author", v.author());
+        } else {
+            manifest.remove("author");
         }
         if (v.authorUrl() != null) {
             manifest.put("authorUrl", v.authorUrl());
+        } else {
+            manifest.remove("authorUrl");
+        }
+        if (v.coverUrl() != null) {
+            manifest.put("coverUrl", v.coverUrl());
+        } else {
+            manifest.remove("coverUrl");
         }
         manifest.put("permissions", v.permissions());
         if (!v.networkAllowlist().isEmpty()) {
             manifest.put("networkAllowlist", v.networkAllowlist());
+        } else {
+            manifest.remove("networkAllowlist");
         }
         if (!v.tags().isEmpty()) {
             manifest.put("tags", v.tags());
+        } else {
+            manifest.remove("tags");
         }
         if ("plugin".equals(v.kind())) {
             manifest.put("main", "main.js");
@@ -259,6 +340,7 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
     }
 
     private void populateItemVo(VaultAdminCatalogItemVo vo, VaultCatalogItem item) {
+        Map<String, String> files = readFiles(item.getFilesJson());
         vo.setId(item.getId());
         vo.setName(item.getName());
         vo.setKind(item.getKind());
@@ -267,12 +349,14 @@ public class VaultAdminCatalogServiceImpl implements IVaultAdminCatalogService {
         vo.setDescription(item.getDescription());
         vo.setAuthor(item.getAuthor());
         vo.setAuthorUrl(item.getAuthorUrl());
+        vo.setCoverUrl(item.getCoverUrl());
         vo.setPermissions(readList(item.getPermissionsJson()));
         vo.setNetworkAllowlist(readList(item.getAllowlistJson()));
         vo.setTags(readList(item.getTagsJson()));
         vo.setStatus(item.getStatus());
         vo.setSortOrder(item.getSortOrder() == null ? 0 : item.getSortOrder());
-        vo.setFileCount(readFiles(item.getFilesJson()).size());
+        vo.setFileCount(files.size());
+        vo.setMissingRequiredFiles(VaultCatalogValidator.missingRequiredFiles(item.getKind(), files));
         vo.setPackagePath("/vault/v1/catalog/plugins/" + item.getId() + "/package");
         vo.setCreateTime(item.getCreateTime());
         vo.setUpdateTime(item.getUpdateTime());

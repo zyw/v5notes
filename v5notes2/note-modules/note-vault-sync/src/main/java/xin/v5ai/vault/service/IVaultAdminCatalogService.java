@@ -2,6 +2,7 @@ package xin.v5ai.vault.service;
 
 import xin.v5ai.common.core.domain.PageResult;
 import xin.v5ai.common.mybatis.core.page.PageQuery;
+import xin.v5ai.vault.domain.bo.admin.VaultCatalogFilesBo;
 import xin.v5ai.vault.domain.bo.admin.VaultCatalogSaveBo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminCatalogDetailVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminCatalogItemVo;
@@ -23,6 +24,8 @@ public interface IVaultAdminCatalogService {
     VaultAdminCatalogDetailVo create(VaultCatalogSaveBo bo);
 
     VaultAdminCatalogDetailVo update(String id, VaultCatalogSaveBo bo);
+
+    VaultAdminCatalogDetailVo updateFiles(String id, VaultCatalogFilesBo bo);
 
     void updateStatus(String id, String status);
 

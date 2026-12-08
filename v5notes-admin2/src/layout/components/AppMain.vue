@@ -77,9 +77,19 @@ function addIframe() {
   min-height: calc(100vh - 76px);
 }
 
+.app-main.with-fixed-header.with-top-notice {
+  padding-top: 118px;
+  min-height: calc(100vh - 118px);
+}
+
 .app-main.with-fixed-header.with-tags-view {
   min-height: calc(100vh - 111px);
   padding-top: 111px;
+}
+
+.app-main.with-fixed-header.with-tags-view.with-top-notice {
+  min-height: calc(100vh - 153px);
+  padding-top: 153px;
 }
 </style>
 <style lang="scss">

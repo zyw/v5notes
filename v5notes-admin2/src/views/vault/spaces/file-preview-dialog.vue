@@ -50,6 +50,9 @@
           />
         </div>
         <div v-else-if="isMarkdownContent" class="empty-state">{{ $t('vault.files.emptyBody') }}</div>
+        <div v-else-if="codeLanguage && content.body" class="code-preview-box">
+          <CodePreview :code="content.body" :file-name="content.path" :language="codeLanguage" />
+        </div>
         <pre v-else class="code-box">{{ content.body || $t('vault.files.emptyBody') }}</pre>
       </template>
     </div>
@@ -59,10 +62,12 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { V5Editor } from '@v5md/vue';
+import CodePreview from '@/components/CodePreview/index.vue';
 import MindMapPreview from '@/components/MindMapPreview/index.vue';
 import { downloadVaultAssetBlob, getVaultFileContent } from '@/api/vault/spaces';
 import type { VaultAdminFileContent } from '@/api/vault/spaces/types';
 import { useV5md } from '@/composables/useV5md';
+import { resolveCodeLanguage } from '@/utils/codeHighlight';
 import { isMindMapPath } from '@/utils/mindMap';
 
 const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
@@ -86,6 +91,10 @@ const isMindMapContent = computed(() => {
 const isMarkdownContent = computed(() => {
   if (!content.value || isMindMapContent.value) return false;
   return content.value.fileType === 'note' || /\.(md|markdown)$/i.test(content.value.path || '');
+});
+const codeLanguage = computed(() => {
+  if (!content.value || isMindMapContent.value || isMarkdownContent.value) return null;
+  return resolveCodeLanguage(content.value.path, undefined, content.value.mimeType);
 });
 
 const formatBytes = (value?: number) => {
@@ -173,6 +182,11 @@ watch(
     min-height: 0;
     padding: 16px 20px 28px;
   }
+}
+
+.code-preview-box {
+  max-height: 460px;
+  height: 460px;
 }
 
 .code-box {

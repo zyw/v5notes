@@ -1,22 +1,8 @@
 package xin.v5ai.vault.service;
 
 import xin.v5ai.vault.domain.VaultPublishAsset;
-import xin.v5ai.vault.domain.bo.VaultPublishSiteUpsertBo;
-import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
-import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
-import xin.v5ai.vault.domain.bo.VaultSitePublishBatchBo;
-import xin.v5ai.vault.domain.vo.VaultDomainResolveVo;
-import xin.v5ai.vault.domain.vo.VaultPublicPageVo;
-import xin.v5ai.vault.domain.vo.VaultPublicSearchHitVo;
-import xin.v5ai.vault.domain.vo.VaultPublicShareVo;
-import xin.v5ai.vault.domain.vo.VaultPublicSiteVo;
-import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
-import xin.v5ai.vault.domain.vo.VaultPublishFeaturesVo;
-import xin.v5ai.vault.domain.vo.VaultPublishReleaseVo;
-import xin.v5ai.vault.domain.vo.VaultPublishSiteVo;
-import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
-import xin.v5ai.vault.domain.vo.VaultShareVo;
-import xin.v5ai.vault.domain.vo.VaultSitePublishResultVo;
+import xin.v5ai.vault.domain.bo.*;
+import xin.v5ai.vault.domain.vo.*;
 
 import java.util.List;
 
@@ -80,5 +66,5 @@ public interface IVaultPublishService {
 
     VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId);
 
-    void submitPublicReport(xin.v5ai.vault.domain.bo.VaultPublicReportBo bo, String clientIp);
+    void submitPublicReport(VaultPublicReportBo bo, String clientIp);
 }

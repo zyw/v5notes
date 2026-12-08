@@ -71,6 +71,13 @@ export const resolveNoticeGroup = (payload: PushMessagePayload) => {
 };
 
 export const resolveNoticeTitle = (payload: PushMessagePayload) => {
+  const bizType = payload.data?.bizType;
+  if (bizType === 'vault_publish_report') {
+    return '内容举报通知';
+  }
+  if (bizType === 'vault_publish_review') {
+    return '发布审批通知';
+  }
   const group = resolveNoticeGroup(payload);
   if (group === NOTICE_GROUP.NOTICE) {
     return '通知公告消息';
@@ -79,4 +86,15 @@ export const resolveNoticeTitle = (payload: PushMessagePayload) => {
     return '工作流消息';
   }
   return '系统消息';
+};
+
+export const resolveNoticeSeverity = (payload: PushMessagePayload): 'danger' | 'warning' | 'info' => {
+  const bizType = payload.data?.bizType;
+  if (bizType === 'vault_publish_report') {
+    return 'danger';
+  }
+  if (bizType === 'vault_publish_review') {
+    return 'warning';
+  }
+  return 'info';
 };

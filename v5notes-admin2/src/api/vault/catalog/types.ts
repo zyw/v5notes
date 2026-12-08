@@ -18,12 +18,14 @@ export interface VaultAdminCatalogItem {
   description?: string;
   author?: string;
   authorUrl?: string;
+  coverUrl?: string;
   permissions: string[];
   networkAllowlist: string[];
   tags: string[];
   status: CatalogStatus | string;
   sortOrder: number;
   fileCount: number;
+  missingRequiredFiles?: string[];
   packagePath: string;
   createTime?: string;
   updateTime?: string;
@@ -43,6 +45,7 @@ export interface VaultCatalogZipPreview {
   description?: string;
   author?: string;
   authorUrl?: string;
+  coverUrl?: string;
   permissions: string[];
   networkAllowlist: string[];
   tags: string[];
@@ -59,9 +62,14 @@ export interface VaultCatalogSavePayload {
   description?: string;
   author?: string;
   authorUrl?: string;
+  coverUrl?: string;
   permissions: string[];
   networkAllowlist: string[];
   tags: string[];
-  files: Record<string, string>;
+  files?: Record<string, string>;
   sortOrder: number;
+}
+
+export interface VaultCatalogFilesPayload {
+  files: Record<string, string>;
 }

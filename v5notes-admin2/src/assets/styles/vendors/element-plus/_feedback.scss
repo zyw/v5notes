@@ -92,6 +92,13 @@
 
   .el-message-box__input {
     padding-top: 2px;
+
+    .el-textarea__inner {
+      min-height: 96px;
+      padding: 10px 12px;
+      line-height: 1.6;
+      resize: vertical;
+    }
   }
 }
 

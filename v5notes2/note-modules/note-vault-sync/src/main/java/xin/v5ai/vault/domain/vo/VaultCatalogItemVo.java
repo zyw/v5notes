@@ -18,6 +18,7 @@ public class VaultCatalogItemVo {
     private String version;
     private String description;
     private String author;
+    private String coverUrl;
     private String minAppVersion;
     private List<String> permissions = new ArrayList<>();
     private List<String> tags = new ArrayList<>();

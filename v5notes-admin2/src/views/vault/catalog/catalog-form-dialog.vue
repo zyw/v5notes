@@ -2,7 +2,7 @@
   <FormDrawer
     :model-value="modelValue"
     :title="isEdit ? $t('vault.catalog.editTitle') : $t('vault.catalog.addTitle')"
-    size="720px"
+    size="680px"
     :hint="$t('system.user.requiredHint')"
     :submitting="submitting"
     @update:model-value="emit('update:modelValue', $event)"
@@ -16,7 +16,10 @@
           <span class="catalog-hero__action">{{ isEdit ? $t('vault.catalog.editTitle') : $t('vault.catalog.addTitle') }}</span>
         </div>
         <div class="catalog-hero__profile">
-          <div class="catalog-hero__avatar">{{ avatarText }}</div>
+          <div class="catalog-hero__avatar" :class="{ 'has-cover': Boolean(form.coverUrl) }">
+            <img v-if="form.coverUrl" :src="form.coverUrl" alt="" />
+            <span v-else>{{ avatarText }}</span>
+          </div>
           <div class="catalog-hero__info">
             <div class="catalog-hero__name">{{ heroName }}</div>
             <div class="catalog-hero__meta">
@@ -24,16 +27,6 @@
               <span v-if="form.version">v{{ form.version }}</span>
             </div>
           </div>
-          <el-upload
-            class="catalog-hero__upload"
-            :show-file-list="false"
-            accept=".zip"
-            :http-request="handleZipUpload"
-          >
-            <el-button class="catalog-hero__zip-btn" icon="Upload" :loading="parsingZip">
-              {{ $t('vault.catalog.uploadZip') }}
-            </el-button>
-          </el-upload>
         </div>
       </div>
     </template>
@@ -49,6 +42,48 @@
       />
 
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="catalog-form">
+        <section class="form-section">
+          <h4>{{ $t('vault.catalog.cover') }}</h4>
+          <div class="cover-editor">
+            <div class="cover-preview">
+              <el-image
+                v-if="form.coverUrl"
+                :src="form.coverUrl"
+                :preview-src-list="[form.coverUrl]"
+                fit="cover"
+                preview-teleported
+                class="cover-preview__img"
+              />
+              <div v-else class="cover-preview__empty">
+                <el-icon :size="24"><Picture /></el-icon>
+                <span>{{ $t('vault.catalog.noCover') }}</span>
+              </div>
+            </div>
+            <div class="cover-controls">
+              <div class="cover-controls__actions">
+                <el-upload
+                  :show-file-list="false"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  :http-request="handleCoverUpload"
+                >
+                  <el-button type="primary" plain icon="Upload" :loading="uploadingCover">
+                    {{ $t('vault.catalog.uploadCover') }}
+                  </el-button>
+                </el-upload>
+                <el-button v-if="form.coverUrl" link type="danger" @click="form.coverUrl = ''">
+                  {{ $t('vault.catalog.removeCover') }}
+                </el-button>
+              </div>
+              <el-input
+                v-model="form.coverUrl"
+                :placeholder="$t('vault.catalog.coverUrlPh')"
+                clearable
+                maxlength="500"
+              />
+            </div>
+          </div>
+        </section>
+
         <section class="form-section">
           <h4>{{ $t('common.basicInfo') }}</h4>
           <el-row :gutter="18">
@@ -130,39 +165,6 @@
             </el-col>
           </el-row>
         </section>
-
-        <section class="form-section">
-          <div class="files-header">
-            <h4>{{ $t('vault.catalog.files') }}</h4>
-            <div class="files-add">
-              <el-input
-                v-model="newFileName"
-                size="small"
-                :placeholder="$t('vault.catalog.fileNamePh')"
-                style="width: 190px"
-                @keyup.enter="addFileTab"
-              />
-              <el-button size="small" icon="Plus" @click="addFileTab">{{ $t('vault.catalog.addFile') }}</el-button>
-            </div>
-          </div>
-
-          <el-tabs v-model="activeFile" type="card" class="files-tabs" @tab-remove="removeFileTab">
-            <el-tab-pane
-              v-for="name in fileNames"
-              :key="name"
-              :label="name"
-              :name="name"
-              :closable="name !== 'manifest.json'"
-            >
-              <el-input
-                v-model="form.files[name]"
-                type="textarea"
-                :rows="11"
-                class="code-textarea"
-              />
-            </el-tab-pane>
-          </el-tabs>
-        </section>
       </el-form>
     </div>
   </FormDrawer>
@@ -170,14 +172,15 @@
 
 <script setup lang="ts">
 import type { UploadRequestOptions } from 'element-plus';
+import { Picture } from '@element-plus/icons-vue';
 import { useI18n } from 'vue-i18n';
 import logoUrl from '@/assets/logo/logo.png';
 import FormDrawer from '@/components/FormDrawer/index.vue';
 import {
   createVaultCatalog,
   getVaultCatalogDetail,
-  parseVaultCatalogZip,
-  updateVaultCatalog
+  updateVaultCatalog,
+  uploadVaultCatalogCover
 } from '@/api/vault/catalog';
 import type { CatalogKind } from '@/api/vault/catalog/types';
 
@@ -197,6 +200,7 @@ const PLUGIN_PERMISSIONS = [
 ];
 
 const THEME_PERMISSIONS = ['ui:theme', 'ui:settings', 'ui:commands'];
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 const props = defineProps<{
   modelValue: boolean;
@@ -213,11 +217,9 @@ const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 
 const formRef = ref<ElFormInstance>();
 const loading = ref(false);
-const parsingZip = ref(false);
+const uploadingCover = ref(false);
 const submitting = ref(false);
 const warnings = ref<string[]>([]);
-const activeFile = ref('main.js');
-const newFileName = ref('');
 const tagsText = ref('');
 const allowlistText = ref('');
 
@@ -230,12 +232,9 @@ const createEmptyForm = () => ({
   description: '',
   author: 'v5notes',
   authorUrl: '',
+  coverUrl: '',
   permissions: ['ui:commands'] as string[],
-  sortOrder: 0,
-  files: {
-    'manifest.json': '{}',
-    'main.js': 'module.exports = class CustomPlugin extends Plugin {\n  async onload() {}\n}\n'
-  } as Record<string, string>
+  sortOrder: 0
 });
 
 const form = ref(createEmptyForm());
@@ -247,7 +246,6 @@ const avatarText = computed(() => {
   if (src) return src.slice(0, 1).toUpperCase();
   return form.value.kind === 'theme' ? 'T' : 'P';
 });
-const fileNames = computed(() => Object.keys(form.value.files));
 const availablePermissions = computed(() => (form.value.kind === 'theme' ? THEME_PERMISSIONS : PLUGIN_PERMISSIONS));
 
 const rules = computed(() => ({
@@ -269,66 +267,26 @@ const onKindChange = (kind: string) => {
   if (kind === 'theme') {
     form.value.permissions = form.value.permissions.filter((p) => THEME_PERMISSIONS.includes(p));
     if (form.value.permissions.length === 0) form.value.permissions = ['ui:theme'];
-    if (!form.value.files['theme.css']) {
-      form.value.files['theme.css'] = `:root[data-community-theme='${form.value.id || 'custom-theme'}'] {\n  --bg: #f5f7f4;\n  --panel: #ffffff;\n  --ink: #1f2a22;\n  --muted: #5c6b60;\n  --line: #d5e0d6;\n  --accent: #3d6b4f;\n}\n`;
-    }
-    activeFile.value = 'theme.css';
-  } else {
-    if (!form.value.files['main.js']) {
-      form.value.files['main.js'] = 'module.exports = class CustomPlugin extends Plugin {\n  async onload() {}\n}\n';
-    }
-    activeFile.value = 'main.js';
   }
 };
 
-const addFileTab = () => {
-  const name = newFileName.value.trim();
-  if (!name || name === '.' || name === '..' || name.startsWith('.') || name.includes('/') || name.includes('\\')) {
-    proxy?.$modal.msgWarning(t('vault.catalog.invalidFileName'));
+const handleCoverUpload = async (options: UploadRequestOptions) => {
+  const file = options.file as File;
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    proxy?.$modal.msgError(t('vault.catalog.coverInvalidType'));
     return;
   }
-  if (form.value.files[name] !== undefined) {
-    proxy?.$modal.msgWarning(t('vault.catalog.fileExists'));
-    activeFile.value = name;
+  if (file.size > 5 * 1024 * 1024) {
+    proxy?.$modal.msgError(t('vault.catalog.coverSizeExceeded'));
     return;
   }
-  form.value.files[name] = '';
-  activeFile.value = name;
-  newFileName.value = '';
-};
-
-const removeFileTab = (name: string | number) => {
-  const key = String(name);
-  if (key === 'manifest.json') return;
-  delete form.value.files[key];
-  const rest = Object.keys(form.value.files);
-  activeFile.value = rest[0] || '';
-};
-
-const handleZipUpload = async (options: UploadRequestOptions) => {
-  parsingZip.value = true;
+  uploadingCover.value = true;
   try {
-    const res = await parseVaultCatalogZip(options.file as File);
-    const d = res.data;
-    if (!isEdit.value) {
-      form.value.id = d.id;
-    }
-    form.value.name = d.name;
-    form.value.kind = (d.kind === 'theme' ? 'theme' : 'plugin') as CatalogKind;
-    form.value.version = d.version;
-    form.value.minAppVersion = d.minAppVersion || '0.1.0';
-    form.value.description = d.description || '';
-    form.value.author = d.author || '';
-    form.value.authorUrl = d.authorUrl || '';
-    form.value.permissions = [...(d.permissions || [])];
-    tagsText.value = (d.tags || []).join(', ');
-    allowlistText.value = (d.networkAllowlist || []).join('\n');
-    form.value.files = d.files ? { ...d.files } : {};
-    warnings.value = d.warnings || [];
-    activeFile.value = form.value.files['main.js'] != null ? 'main.js' : form.value.files['theme.css'] != null ? 'theme.css' : 'manifest.json';
-    proxy?.$modal.msgSuccess(t('vault.catalog.zipParsed'));
+    const res = await uploadVaultCatalogCover(file);
+    form.value.coverUrl = res.data.url || '';
+    proxy?.$modal.msgSuccess(t('vault.catalog.coverUploadSuccess'));
   } finally {
-    parsingZip.value = false;
+    uploadingCover.value = false;
   }
 };
 
@@ -346,10 +304,10 @@ const submit = async () => {
       description: form.value.description.trim() || undefined,
       author: form.value.author.trim() || undefined,
       authorUrl: form.value.authorUrl.trim() || undefined,
+      coverUrl: form.value.coverUrl.trim() || undefined,
       permissions: form.value.permissions,
       networkAllowlist: form.value.permissions.includes('network:safe') ? splitTokens(allowlistText.value) : [],
       tags: splitTokens(tagsText.value),
-      files: form.value.files,
       sortOrder: form.value.sortOrder
     };
     if (isEdit.value && props.editingId) {
@@ -370,12 +328,10 @@ watch(
   async ([open, editingId]) => {
     if (!open) return;
     warnings.value = [];
-    newFileName.value = '';
     if (!editingId) {
       form.value = createEmptyForm();
       tagsText.value = '';
       allowlistText.value = '';
-      activeFile.value = 'main.js';
       return;
     }
     loading.value = true;
@@ -391,14 +347,13 @@ watch(
         description: d.description || '',
         author: d.author || '',
         authorUrl: d.authorUrl || '',
+        coverUrl: d.coverUrl || '',
         permissions: [...(d.permissions || [])],
-        sortOrder: d.sortOrder ?? 0,
-        files: d.files ? { ...d.files } : {}
+        sortOrder: d.sortOrder ?? 0
       };
       tagsText.value = (d.tags || []).join(', ');
       allowlistText.value = (d.networkAllowlist || []).join('\n');
       warnings.value = d.warnings || [];
-      activeFile.value = form.value.files['main.js'] != null ? 'main.js' : form.value.files['theme.css'] != null ? 'theme.css' : Object.keys(form.value.files)[0] || '';
     } finally {
       loading.value = false;
     }
@@ -474,10 +429,21 @@ watch(
   display: grid;
   place-items: center;
   border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.16);
   font-size: 24px;
   font-weight: 700;
+  overflow: hidden;
+
+  &.has-cover {
+    background: rgba(0, 0, 0, 0.2);
+  }
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
 }
 
 .catalog-hero__info {
@@ -513,29 +479,56 @@ watch(
   font-weight: 700;
 }
 
-.catalog-hero__upload {
-  flex: none;
-}
-
-.catalog-hero__zip-btn {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  border-radius: 10px;
-  font-weight: 600;
-
-  &:hover,
-  &:focus {
-    border-color: rgba(255, 255, 255, 0.45);
-    background: rgba(255, 255, 255, 0.22);
-    color: #fff;
-  }
-}
-
 .catalog-drawer-content {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.cover-editor {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.cover-preview {
+  width: 108px;
+  height: 72px;
+  flex: none;
+  border-radius: 12px;
+  border: 1px dashed #cfd8d3;
+  background: #f4f7f5;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.cover-preview__img {
+  width: 100%;
+  height: 100%;
+}
+
+.cover-preview__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: #8c9c94;
+  font-size: 11.5px;
+}
+
+.cover-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cover-controls__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .catalog-form {
@@ -587,37 +580,5 @@ watch(
     letter-spacing: 0.06em;
     color: #6b7d74;
   }
-}
-
-.files-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 13px;
-
-  h4 {
-    margin: 0;
-  }
-}
-
-.files-add {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.files-tabs {
-  :deep(.el-tabs__header) {
-    margin-bottom: 10px;
-  }
-}
-
-.code-textarea :deep(textarea) {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12.5px;
-  line-height: 1.55;
-  background: #fff;
-  border-radius: 10px;
 }
 </style>

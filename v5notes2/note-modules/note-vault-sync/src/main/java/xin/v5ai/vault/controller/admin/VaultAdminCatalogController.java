@@ -24,6 +24,7 @@ import xin.v5ai.common.mybatis.core.page.PageQuery;
 import xin.v5ai.common.redis.annotation.RepeatSubmit;
 import xin.v5ai.common.web.core.BaseController;
 import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.domain.bo.admin.VaultCatalogFilesBo;
 import xin.v5ai.vault.domain.bo.admin.VaultCatalogSaveBo;
 import xin.v5ai.vault.domain.bo.admin.VaultCatalogStatusBo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminCatalogDetailVo;
@@ -85,6 +86,14 @@ public class VaultAdminCatalogController extends BaseController {
     @PutMapping("/{id}")
     public R<VaultAdminCatalogDetailVo> update(@PathVariable String id, @Valid @RequestBody VaultCatalogSaveBo bo) {
         return R.ok(catalogService.update(id, bo));
+    }
+
+    @SaCheckPermission("vault:catalog:edit")
+    @Log(title = "Vault扩展包内文件", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PutMapping("/{id}/files")
+    public R<VaultAdminCatalogDetailVo> updateFiles(@PathVariable String id, @RequestBody VaultCatalogFilesBo bo) {
+        return R.ok(catalogService.updateFiles(id, bo));
     }
 
     @SaCheckPermission("vault:catalog:publish")

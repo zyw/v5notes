@@ -13,6 +13,7 @@ export interface CatalogItem {
   version: string
   description?: string
   author?: string
+  coverUrl?: string
   minAppVersion?: string
   permissions?: string[]
   tags?: string[]

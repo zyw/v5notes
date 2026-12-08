@@ -37,6 +37,8 @@ public class VaultCatalogItem implements Serializable {
 
     private String authorUrl;
 
+    private String coverUrl;
+
     private String permissionsJson;
 
     private String allowlistJson;

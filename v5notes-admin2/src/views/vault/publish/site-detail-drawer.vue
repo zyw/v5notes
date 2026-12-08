@@ -319,6 +319,7 @@ const handleRejectSite = async () => {
         cancelButtonText: t('common.cancel'),
         confirmButtonClass: 'el-button--danger',
         type: 'warning',
+        inputType: 'textarea',
         inputPlaceholder: t('vault.publish.rejectReasonPh'),
         inputValidator: (input) => (input?.trim() ? true : t('vault.publish.rejectReasonRequired'))
       }

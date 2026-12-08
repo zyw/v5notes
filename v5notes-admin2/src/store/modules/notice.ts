@@ -18,10 +18,14 @@ export interface NoticeItem {
 
 export const useNoticeStore = defineStore('notice', () => {
   const state = reactive({
-    notices: [] as NoticeItem[]
+    notices: [] as NoticeItem[],
+    topBannerDismissed: false
   });
 
-  const unreadCount = computed(() => state.notices.filter(item => !item.read).length);
+  const unreadNotices = computed(() => state.notices.filter(item => !item.read));
+  const unreadCount = computed(() => unreadNotices.value.length);
+  const latestUnreadNotice = computed(() => unreadNotices.value[0] ?? null);
+  const showTopBanner = computed(() => !state.topBannerDismissed && unreadNotices.value.length > 0);
 
   const buildNoticeKey = (notice: NoticeItem) => {
     if (notice.messageId !== undefined && notice.messageId !== null) {
@@ -37,6 +41,9 @@ export const useNoticeStore = defineStore('notice', () => {
   const setNotices = (notices: NoticeItem[]) => {
     state.notices = [...notices];
     sortNotices();
+    if (state.notices.some(item => !item.read)) {
+      state.topBannerDismissed = false;
+    }
   };
 
   const addNotice = (notice: NoticeItem) => {
@@ -51,6 +58,9 @@ export const useNoticeStore = defineStore('notice', () => {
       state.notices.unshift(notice);
     }
     sortNotices();
+    if (!notice.read) {
+      state.topBannerDismissed = false;
+    }
   };
 
   const markRead = (messageId?: string | number) => {
@@ -80,17 +90,26 @@ export const useNoticeStore = defineStore('notice', () => {
     );
   };
 
+  const dismissTopBanner = () => {
+    state.topBannerDismissed = true;
+  };
+
   const clearNotice = () => {
     state.notices = [];
+    state.topBannerDismissed = false;
   };
   return {
     state,
+    unreadNotices,
     unreadCount,
+    latestUnreadNotice,
+    showTopBanner,
     setNotices,
     addNotice,
     markRead,
     markReadBatch,
     readAll,
+    dismissTopBanner,
     clearNotice
   };
 });

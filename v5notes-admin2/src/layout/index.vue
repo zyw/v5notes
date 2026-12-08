@@ -6,8 +6,15 @@
       <div :class="{ 'fixed-header': fixedHeader }" class="layout-header">
         <navbar @set-layout="setLayout" />
         <tags-view v-if="needTagsView" />
+        <top-notice-bar />
       </div>
-      <app-main :class="{ 'with-fixed-header': fixedHeader, 'with-tags-view': needTagsView }" />
+      <app-main
+        :class="{
+          'with-fixed-header': fixedHeader,
+          'with-tags-view': needTagsView,
+          'with-top-notice': noticeStore.showTopBanner
+        }"
+      />
       <settings ref="settingRef" />
     </div>
   </div>
@@ -16,12 +23,14 @@
 <script setup lang="ts">
 import { NavTypeEnum } from '@/enums/NavTypeEnum';
 import { useAppStore } from '@/store/modules/app';
+import { useNoticeStore } from '@/store/modules/notice';
 import { useSettingsStore } from '@/store/modules/settings';
 import { initMessageBox, initPush } from '@/utils/push';
-import { AppMain, Navbar, Settings, TagsView } from './components';
+import { AppMain, Navbar, Settings, TagsView, TopNoticeBar } from './components';
 import SideBar from './components/Sidebar/index.vue';
 
 const settingsStore = useSettingsStore();
+const noticeStore = useNoticeStore();
 const theme = computed(() => settingsStore.theme);
 const sidebar = computed(() => useAppStore().sidebar);
 const device = computed(() => useAppStore().device);

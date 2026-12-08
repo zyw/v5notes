@@ -29,6 +29,8 @@ public class VaultCatalogZipPreviewVo {
 
     private String authorUrl;
 
+    private String coverUrl;
+
     private List<String> permissions = new ArrayList<>();
 
     private List<String> networkAllowlist = new ArrayList<>();

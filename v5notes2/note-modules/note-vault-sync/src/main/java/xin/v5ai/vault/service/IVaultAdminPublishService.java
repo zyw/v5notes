@@ -3,18 +3,12 @@ package xin.v5ai.vault.service;
 import xin.v5ai.common.core.domain.PageResult;
 import xin.v5ai.common.mybatis.core.page.PageQuery;
 import xin.v5ai.vault.domain.VaultPublishAsset;
-import xin.v5ai.vault.domain.bo.admin.VaultAdminPublishConfigBo;
+import xin.v5ai.vault.domain.bo.admin.*;
 import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishAssetVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishConfigVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminShareContentVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminShareVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageContentVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteReleaseVo;
-import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo;
+import xin.v5ai.vault.domain.vo.admin.*;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 管理端 Vault 发布与分享治理服务。
@@ -57,29 +51,26 @@ public interface IVaultAdminPublishService {
 
     VaultPublishAsset requirePublishAssetForAdminRead(Long assetId);
 
-    PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReviewItemVo> listReviews(String ownerType, String reviewStatus, String keyword, PageQuery pageQuery);
+    PageResult<VaultAdminReviewItemVo> listReviews(String ownerType, String reviewStatus, String keyword, PageQuery pageQuery);
 
     void approveReview(String ownerType, Long ownerId, Long reviewerId);
 
     void rejectReview(String ownerType, Long ownerId, String reason, Long reviewerId);
 
-    PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo> listReports(String status, String ownerType, String reasonType, String keyword, PageQuery pageQuery);
+    PageResult<VaultAdminReportVo> listReports(String status, String ownerType, String reasonType, String keyword, PageQuery pageQuery);
 
-    void handleReport(Long reportId, xin.v5ai.vault.domain.bo.admin.VaultAdminReportHandleBo bo, Long handlerId);
+    void handleReport(Long reportId, VaultAdminReportHandleBo bo, Long handlerId);
 
-    void updateUserPublishBan(Long userId, xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo bo, Long operatorId);
+    void updateUserPublishBan(Long userId, VaultAdminUserBanBo bo, Long operatorId);
 
-    PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo> listSensitiveWords(
+    PageResult<VaultAdminSensitiveWordVo> listSensitiveWords(
         String keyword, String action, String category, Boolean enabled, PageQuery pageQuery);
 
-    xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo createSensitiveWord(
-        xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo);
+    VaultAdminSensitiveWordVo createSensitiveWord(VaultAdminSensitiveWordBo bo);
 
-    java.util.Map<String, Object> batchImportSensitiveWords(
-        xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBatchBo bo);
+    Map<String, Object> batchImportSensitiveWords(VaultAdminSensitiveWordBatchBo bo);
 
-    xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo updateSensitiveWord(
-        Long wordId, xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo);
+    VaultAdminSensitiveWordVo updateSensitiveWord(Long wordId, VaultAdminSensitiveWordBo bo);
 
     void deleteSensitiveWord(Long wordId);
 }

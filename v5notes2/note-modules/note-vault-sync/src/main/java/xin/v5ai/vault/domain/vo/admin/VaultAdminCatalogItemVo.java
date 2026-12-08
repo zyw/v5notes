@@ -28,6 +28,8 @@ public class VaultAdminCatalogItemVo {
 
     private String authorUrl;
 
+    private String coverUrl;
+
     private List<String> permissions = new ArrayList<>();
 
     private List<String> networkAllowlist = new ArrayList<>();
@@ -39,6 +41,8 @@ public class VaultAdminCatalogItemVo {
     private int sortOrder;
 
     private int fileCount;
+
+    private List<String> missingRequiredFiles = new ArrayList<>();
 
     private String packagePath;
 

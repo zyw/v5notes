@@ -6,6 +6,7 @@ import type { LoginData, LoginResult } from '@/api/types';
 import type { RuoYiAjaxResult } from '@/utils/api-types';
 import { getInfo as getUserInfo, login as loginApi, logout as logoutApi } from '@/api/login';
 import defAva from '@/assets/images/profile.jpg';
+import { useNoticeStore } from '@/store/modules/notice';
 import {
   getToken,
   removeRefreshToken,
@@ -15,6 +16,7 @@ import {
   setToken,
   setTokenExpireAt
 } from '@/utils/auth';
+import { closePush } from '@/utils/push';
 
 export const useUserStore = defineStore('user', () => {
   const token = ref(getToken());
@@ -80,6 +82,8 @@ export const useUserStore = defineStore('user', () => {
   // 注销
   const logout = async (): Promise<void> => {
     await logoutApi();
+    closePush();
+    useNoticeStore().clearNotice();
     token.value = '';
     roles.value = [];
     permissions.value = [];

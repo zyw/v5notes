@@ -1,18 +1,7 @@
 package xin.v5ai.vault.service;
 
-import xin.v5ai.vault.domain.bo.VaultBindBo;
-import xin.v5ai.vault.domain.bo.VaultCreateBo;
-import xin.v5ai.vault.domain.bo.VaultFileDeleteBo;
-import xin.v5ai.vault.domain.bo.VaultFilePutBo;
-import xin.v5ai.vault.domain.bo.VaultRenameBo;
-import xin.v5ai.vault.domain.vo.VaultBindVo;
-import xin.v5ai.vault.domain.vo.VaultReplicaVo;
-import xin.v5ai.vault.domain.vo.VaultFileContentVo;
-import xin.v5ai.vault.domain.vo.VaultFileMetaVo;
-import xin.v5ai.vault.domain.vo.VaultFileVersionVo;
-import xin.v5ai.vault.domain.vo.VaultManifestVo;
-import xin.v5ai.vault.domain.vo.VaultQuotaVo;
-import xin.v5ai.vault.domain.vo.VaultSpaceVo;
+import xin.v5ai.vault.domain.bo.*;
+import xin.v5ai.vault.domain.vo.*;
 
 import java.util.List;
 

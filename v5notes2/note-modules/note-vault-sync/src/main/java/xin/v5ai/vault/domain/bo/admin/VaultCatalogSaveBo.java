@@ -1,13 +1,11 @@
 package xin.v5ai.vault.domain.bo.admin;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -46,14 +44,17 @@ public class VaultCatalogSaveBo {
     @Size(max = 255, message = "作者链接长度不能超过 255")
     private String authorUrl;
 
+    @Size(max = 500, message = "封面图链接长度不能超过 500")
+    private String coverUrl;
+
     private List<String> permissions = new ArrayList<>();
 
     private List<String> networkAllowlist = new ArrayList<>();
 
     private List<String> tags = new ArrayList<>();
 
-    @NotEmpty(message = "包内文件不能为空")
-    private Map<String, String> files = new LinkedHashMap<>();
+    /** 包内文件映射；基本信息单独新增/编辑时可为空，编辑文件通过独立接口提交 */
+    private Map<String, String> files;
 
     private Integer sortOrder = 0;
 }

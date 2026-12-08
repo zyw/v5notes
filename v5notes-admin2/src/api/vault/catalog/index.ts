@@ -1,4 +1,5 @@
 import type { PageResult } from '@/api/types';
+import type { FileUploadVO } from '@/api/basics/file/types';
 import type { AxiosPromise } from '@/utils/api-types';
 import request from '@/utils/request';
 import type {
@@ -37,6 +38,19 @@ export const parseVaultCatalogZip = (file: File): AxiosPromise<VaultCatalogZipPr
   });
 };
 
+export const uploadVaultCatalogCover = (file: File): AxiosPromise<FileUploadVO> => {
+  const formData = new FormData();
+  formData.append('file', file);
+  return request({
+    url: '/basics/admin/file/upload',
+    method: 'post',
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    },
+    data: formData
+  });
+};
+
 export const createVaultCatalog = (data: VaultCatalogSavePayload): AxiosPromise<VaultAdminCatalogDetail> => {
   return request({
     url: '/vault/admin/catalog',
@@ -50,6 +64,17 @@ export const updateVaultCatalog = (id: string, data: VaultCatalogSavePayload): A
     url: `/vault/admin/catalog/${encodeURIComponent(id)}`,
     method: 'put',
     data
+  });
+};
+
+export const updateVaultCatalogFiles = (
+  id: string,
+  files: Record<string, string>
+): AxiosPromise<VaultAdminCatalogDetail> => {
+  return request({
+    url: `/vault/admin/catalog/${encodeURIComponent(id)}/files`,
+    method: 'put',
+    data: { files }
   });
 };
 

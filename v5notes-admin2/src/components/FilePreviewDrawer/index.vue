@@ -54,7 +54,10 @@
       </template>
 
       <template v-else-if="!loading && kind === 'text'">
-        <div v-if="textContent.length" class="preview-text">
+        <div v-if="textContent.length && codeLanguage" class="preview-code">
+          <CodePreview :code="textContent" :file-name="props.fileName" :suffix="props.suffix" :mime-type="props.mimeType" :language="codeLanguage" />
+        </div>
+        <div v-else-if="textContent.length" class="preview-text">
           <pre class="preview-text__gutter" aria-hidden="true">{{ textGutter }}</pre>
           <pre class="preview-text__code">{{ textContent }}</pre>
         </div>
@@ -88,9 +91,11 @@ import officePreset from '@file-viewer/preset-office';
 import { archiveRenderer } from '@file-viewer/renderer-archive';
 import '@file-viewer/vue3/dist/file-viewer3.css';
 import { V5Editor } from '@v5md/vue';
+import CodePreview from '@/components/CodePreview/index.vue';
 import FormDrawer from '@/components/FormDrawer/index.vue';
 import MindMapPreview from '@/components/MindMapPreview/index.vue';
 import { useV5md } from '@/composables/useV5md';
+import { resolveCodeLanguage } from '@/utils/codeHighlight';
 import { globalHeaders } from '@/utils/request';
 import { normalizeSuffix, resolvePreviewKind, videoMimeFromSuffix, type FilePreviewKind } from '@/utils/filePreview';
 
@@ -141,6 +146,7 @@ const viewerOptions = {
 };
 
 const fileName = computed(() => props.fileName || t('file.preview.unnamed'));
+const codeLanguage = computed(() => resolveCodeLanguage(props.fileName, props.suffix, props.mimeType));
 const markdownPreviewKey = computed(() => `${props.fileId ?? ''}:${props.fetchUrl ?? ''}:${fileName.value}`);
 const title = computed(() => fileName.value);
 const subtitle = computed(() => {
@@ -416,6 +422,14 @@ watch(
   border: 1px solid var(--el-border-color-light);
   border-radius: 12px;
   overflow: hidden;
+}
+
+.preview-code {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 12px;
 }
 
 .preview-text {

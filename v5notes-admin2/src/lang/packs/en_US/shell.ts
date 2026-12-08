@@ -50,7 +50,12 @@ export default {
     unread: 'Unread',
     emptyNotice: 'No notices',
     emptyWorkflow: 'No workflow messages',
-    emptySystem: 'No system messages'
+    emptySystem: 'No system messages',
+    viewAction: 'View',
+    handleAction: 'Handle',
+    markRead: 'Mark read',
+    unreadTotal: '{count} unread',
+    closeBar: 'Dismiss notice bar'
   },
   errorPage: {
     oops404: '404',
