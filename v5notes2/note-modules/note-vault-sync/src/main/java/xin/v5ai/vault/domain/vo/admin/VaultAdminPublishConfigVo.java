@@ -26,6 +26,8 @@ public class VaultAdminPublishConfigVo {
 
     private long pendingReviewCount;
 
+    private long pendingReportCount;
+
     private long activeShareCount;
 
     private long revokedShareCount;

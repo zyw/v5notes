@@ -52,6 +52,9 @@ const existingShare = computed<VaultShareItem | null>(() => {
   return props.publish.sharesByPath.value[props.notePath] ?? null
 })
 
+const publishBanned = computed(() => Boolean(props.publish.features.value.publishBanned))
+const publishBanReason = computed(() => props.publish.features.value.publishBanReason || '你的发布与分享权限已被管理员禁用')
+
 const scannedDeps = computed(() => scanMarkdownDependencies(props.notePath, props.noteContent))
 
 const shareUrl = computed(() => {
@@ -331,6 +334,10 @@ onUnmounted(() => {
           </div>
 
           <template v-else>
+            <p v-if="publishBanned" class="share-feedback share-feedback--err" role="alert">
+              <span>{{ publishBanReason }}</span>
+            </p>
+
             <!-- 主开关状态卡 -->
             <section class="share-hero-card" :class="{ 'is-live': Boolean(existingShare) }">
               <div class="share-hero-main">
@@ -384,7 +391,7 @@ onUnmounted(() => {
                 role="switch"
                 :aria-checked="Boolean(existingShare)"
                 aria-label="开启单篇分享"
-                :disabled="busy"
+                :disabled="busy || (!existingShare && publishBanned)"
                 @click="toggleShare"
               >
                 <span />
@@ -461,7 +468,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="share-btn share-btn--amber"
-                  :disabled="busy"
+                  :disabled="busy || publishBanned"
                   @click="createOrUpdateShare(true)"
                 >
                   更新快照

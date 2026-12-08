@@ -10,6 +10,9 @@
         <span class="title-name">{{ currentSite.title }}</span>
         <el-tag size="small" type="info">{{ currentSite.publicUrl }}</el-tag>
         <el-tag size="small" type="info">{{ currentSite.nickName || currentSite.userName || currentSite.userId }}</el-tag>
+        <el-tag v-if="currentSite.userPublishBanned" size="small" type="danger">
+          {{ $t('vault.publish.userBannedTag') }}
+        </el-tag>
         <el-select
           v-if="canManage"
           :model-value="currentSite.visibility"

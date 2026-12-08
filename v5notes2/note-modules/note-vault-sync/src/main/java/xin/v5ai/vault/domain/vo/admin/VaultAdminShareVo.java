@@ -18,6 +18,8 @@ public class VaultAdminShareVo {
 
     private String nickName;
 
+    private boolean userPublishBanned;
+
     private String vaultId;
 
     private String vaultName;

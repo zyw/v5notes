@@ -186,6 +186,8 @@ function deriveDefaultSlug(rootPath: string | null | undefined, name: string | n
 
 const shareEnabled = computed(() => Boolean(props.publish?.features.value.shareEnabled))
 const sitePublishEnabled = computed(() => Boolean(props.publish?.features.value.sitePublishEnabled))
+const publishBanned = computed(() => Boolean(props.publish?.features.value.publishBanned))
+const publishBanReason = computed(() => props.publish?.features.value.publishBanReason || '你的发布与分享权限已被管理员禁用')
 const allSharesCount = computed(() => props.publish?.allShares.value.length ?? 0)
 const currentVaultSharesCount = computed(() => {
   if (!props.publish || !props.vault?.rootPath) return 0
@@ -1876,6 +1878,9 @@ watch(publishDraft, () => {
                 <p>请先登录 V5Notes 账号以启用站点发布。</p>
               </div>
               <template v-else>
+                <p v-if="publishBanned" class="book-small book-danger-text" role="alert" style="margin:0 0 10px;">
+                  {{ publishBanReason }}
+                </p>
                 <div v-if="activePublishSite?.reviewStatus === 'pending'" class="book-note" style="margin-bottom:10px;">
                   <p>站点变更已提交，等待管理员审批通过后即可公开访问。</p>
                 </div>
@@ -1927,14 +1932,14 @@ watch(publishDraft, () => {
                   >
                 </div>
                 <div class="book-inline pub-actions-bar">
-                  <button class="book-primary" type="button" :class="{ saved: publishSaved }" :disabled="publishBusy" @click="savePublishDraft">
+                  <button class="book-primary" type="button" :class="{ saved: publishSaved }" :disabled="publishBusy || publishBanned" @click="savePublishDraft">
                     <span class="book-primary-ico" aria-hidden="true">
                       <svg v-if="publishSaved" viewBox="0 0 16 16"><path d="m3.6 8.4 3 3 5.8-6.4"/></svg>
                       <svg v-else viewBox="0 0 16 16"><path d="M3.6 2.6h7.2l1.6 1.6v9.2H3.6z"/><path d="M5.6 2.6v3.4h4.6V2.6M5.6 10.2h4.8"/></svg>
                     </span>
                     {{ publishSaved ? '已保存' : '保存设置' }}
                   </button>
-                  <button type="button" class="pub-btn" :disabled="publishBusy" @click="openPublishChanges">
+                  <button type="button" class="pub-btn" :disabled="publishBusy || publishBanned" @click="openPublishChanges">
                     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 4.4h1.4M6.8 4.4h6M3.2 8h1.4M6.8 8h6M3.2 11.6h1.4M6.8 11.6h6"/></svg>
                     选择发布内容…
                   </button>

@@ -13,12 +13,16 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.vault.VaultErrorCodes;
+import org.redisson.api.RAtomicLong;
 import xin.v5ai.vault.domain.VaultPublishAsset;
 import xin.v5ai.vault.domain.VaultPublishDailyStat;
 import xin.v5ai.vault.domain.VaultPublishPage;
 import xin.v5ai.vault.domain.VaultPublishRelease;
+import xin.v5ai.vault.domain.VaultPublishReport;
 import xin.v5ai.vault.domain.VaultPublishSite;
 import xin.v5ai.vault.domain.VaultShareNote;
+import xin.v5ai.vault.domain.VaultUserQuota;
+import xin.v5ai.vault.domain.bo.VaultPublicReportBo;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetUploadBo;
 import xin.v5ai.vault.domain.bo.VaultPublishSiteUpsertBo;
 import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
@@ -44,8 +48,10 @@ import xin.v5ai.vault.mapper.VaultPublishAssetMapper;
 import xin.v5ai.vault.mapper.VaultPublishDailyStatMapper;
 import xin.v5ai.vault.mapper.VaultPublishPageMapper;
 import xin.v5ai.vault.mapper.VaultPublishReleaseMapper;
+import xin.v5ai.vault.mapper.VaultPublishReportMapper;
 import xin.v5ai.vault.mapper.VaultPublishSiteMapper;
 import xin.v5ai.vault.mapper.VaultShareNoteMapper;
+import xin.v5ai.vault.mapper.VaultUserQuotaMapper;
 import xin.v5ai.vault.service.IVaultPublishService;
 import xin.v5ai.vault.util.VaultDomainDnsVerifier;
 import xin.v5ai.vault.util.VaultUnlockRateLimiter;
@@ -55,12 +61,15 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -69,6 +78,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 @Service
@@ -107,6 +117,12 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     );
 
     private static final int MAX_RELEASES_PER_SITE = 20;
+    private static final int PUBLISH_RATE_LIMIT_PER_HOUR = 30;
+    private static final long PUBLISH_RATE_WINDOW_MS = 60L * 60L * 1000L;
+    private static final long DEFAULT_MAX_ACTIVE_SHARES = 200L;
+    private static final int REPORT_RATE_LIMIT_PER_WINDOW = 3;
+    private static final long REPORT_RATE_WINDOW_MS = 10L * 60L * 1000L;
+    private static final Set<String> ALLOWED_REPORT_REASONS = Set.of("illegal", "porn", "scam", "copyright", "other");
     private static final Pattern DOMAIN_PATTERN = Pattern.compile(
         "^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
     );
@@ -123,10 +139,14 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private final VaultAdminMapper adminMapper;
     private final JsonMapper jsonMapper;
     private final VaultDomainDnsVerifier dnsVerifier;
+    private final RedissonClient redissonClient;
     private final VaultUnlockRateLimiter unlockRateLimiter;
     private final byte[] unlockHmacSecret;
     private final VaultPublishReviewNotifier reviewNotifier;
     private final xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper;
+    private final VaultUserQuotaMapper userQuotaMapper;
+    private final VaultPublishReportMapper reportMapper;
+    private final ConcurrentHashMap<String, Deque<Long>> fallbackRateWindows = new ConcurrentHashMap<>();
 
     @Autowired
     public VaultPublishServiceImpl(
@@ -141,6 +161,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         ObjectProvider<RedissonClient> redissonClientProvider,
         ObjectProvider<VaultPublishReviewNotifier> reviewNotifierProvider,
         ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReviewLogMapper> reviewLogMapperProvider,
+        ObjectProvider<VaultUserQuotaMapper> userQuotaMapperProvider,
+        ObjectProvider<VaultPublishReportMapper> reportMapperProvider,
         @Value("${v5notes.vault.publish.unlock-secret:${sa-token.jwt-secret-key:}}") String configuredUnlockSecret
     ) {
         this(
@@ -158,7 +180,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             redissonClientProvider != null ? redissonClientProvider.getIfAvailable() : null,
             configuredUnlockSecret,
             reviewNotifierProvider != null ? reviewNotifierProvider.getIfAvailable() : null,
-            reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null
+            reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null,
+            userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null,
+            reportMapperProvider != null ? reportMapperProvider.getIfAvailable() : null
         );
     }
 
@@ -183,6 +207,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             adminMapper,
             jsonMapper,
             dnsVerifier,
+            null,
+            null,
             null,
             null,
             null,
@@ -216,6 +242,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             redissonClient,
             configuredUnlockSecret,
             null,
+            null,
+            null,
             null
         );
     }
@@ -235,6 +263,42 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultPublishReviewNotifier reviewNotifier,
         xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper
     ) {
+        this(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            jsonMapper,
+            dnsVerifier,
+            redissonClient,
+            configuredUnlockSecret,
+            reviewNotifier,
+            reviewLogMapper,
+            null,
+            null
+        );
+    }
+
+    public VaultPublishServiceImpl(
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        VaultAdminMapper adminMapper,
+        JsonMapper jsonMapper,
+        VaultDomainDnsVerifier dnsVerifier,
+        RedissonClient redissonClient,
+        String configuredUnlockSecret,
+        VaultPublishReviewNotifier reviewNotifier,
+        xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper,
+        VaultUserQuotaMapper userQuotaMapper,
+        VaultPublishReportMapper reportMapper
+    ) {
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
         this.publishPageMapper = publishPageMapper;
@@ -244,10 +308,13 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         this.adminMapper = adminMapper;
         this.jsonMapper = jsonMapper != null ? jsonMapper : JsonMapper.builder().build();
         this.dnsVerifier = dnsVerifier != null ? dnsVerifier : VaultDomainDnsVerifier.jndiDefault();
+        this.redissonClient = redissonClient;
         this.unlockRateLimiter = new VaultUnlockRateLimiter(redissonClient);
         this.unlockHmacSecret = resolveUnlockSecret(configuredUnlockSecret);
         this.reviewNotifier = reviewNotifier;
         this.reviewLogMapper = reviewLogMapper;
+        this.userQuotaMapper = userQuotaMapper;
+        this.reportMapper = reportMapper;
     }
 
     private static byte[] resolveUnlockSecret(String configuredSecret) {
@@ -266,11 +333,22 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     @Override
     public VaultPublishFeaturesVo getFeatures() {
+        return getFeatures(null);
+    }
+
+    @Override
+    public VaultPublishFeaturesVo getFeatures(Long userId) {
         Map<String, String> cfg = readPublishConfigMap();
         VaultPublishFeaturesVo vo = new VaultPublishFeaturesVo();
         vo.setShareEnabled(parseBool(cfg.get(KEY_SHARE_ENABLE), false));
         vo.setSitePublishEnabled(parseBool(cfg.get(KEY_SITE_PUBLISH_ENABLE), false));
         vo.setReviewRequired(parseBool(cfg.get(KEY_REVIEW_ENABLE), false));
+        VaultUserQuota ban = findActivePublishBan(userId);
+        if (ban != null) {
+            vo.setPublishBanned(true);
+            vo.setPublishBanReason(ban.getPublishBanReason());
+            vo.setPublishBanUntil(ban.getPublishBanUntil());
+        }
         return vo;
     }
 
@@ -291,6 +369,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     @Transactional(rollbackFor = Exception.class)
     public VaultShareVo upsertShare(Long userId, VaultShareUpsertBo bo) {
         requireShareEnabled();
+        assertUserCanPublish(userId);
+        enforcePublishRateLimit(userId);
         String key = normalizeVaultKey(bo.getLocalVaultKey());
         String vaultName = trimToNull(bo.getVaultName());
         String sourcePath = normalizeRelPath(bo.getSourcePath());
@@ -309,6 +389,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
         boolean reviewEnabled = isReviewEnabled();
         if (existing == null) {
+            enforceActiveShareQuota(userId);
             VaultShareNote entity = new VaultShareNote();
             entity.setUserId(userId);
             entity.setVaultId(vaultId);
@@ -460,6 +541,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     @Transactional(rollbackFor = Exception.class)
     public VaultPublishSiteVo upsertSite(Long userId, VaultPublishSiteUpsertBo bo) {
         requireSitePublishEnabled();
+        assertUserCanPublish(userId);
         String key = normalizeVaultKey(bo.getLocalVaultKey());
         String slug = normalizeAndValidateSlug(bo.getSlug());
         String visibility = normalizeVisibility(bo.getVisibility());
@@ -551,6 +633,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     @Transactional(rollbackFor = Exception.class)
     public VaultSitePublishResultVo publishSiteBatch(Long userId, Long siteId, VaultSitePublishBatchBo bo) {
         requireSitePublishEnabled();
+        assertUserCanPublish(userId);
+        enforcePublishRateLimit(userId);
         VaultPublishSite site = requireOwnedSite(userId, siteId);
         Date now = new Date();
         int removedCount = 0;
@@ -773,6 +857,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     @Transactional(rollbackFor = Exception.class)
     public VaultSitePublishResultVo rollbackSiteRelease(Long userId, Long siteId, Long releaseId) {
         requireSitePublishEnabled();
+        assertUserCanPublish(userId);
         VaultPublishSite site = requireOwnedSite(userId, siteId);
         VaultPublishRelease release = publishReleaseMapper.selectById(releaseId);
         if (release == null || !Objects.equals(release.getSiteId(), site.getId())) {
@@ -1300,6 +1385,153 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             asset.setContent(publishAssetMapper.selectContentById(asset.getId()));
         }
         return asset;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void submitPublicReport(VaultPublicReportBo bo, String clientIp) {
+        if (reportMapper == null) {
+            throw new VaultBusinessException(HttpStatus.ERROR, VaultErrorCodes.NOT_FOUND, "举报服务暂不可用");
+        }
+        String ownerType = bo.getOwnerType() == null ? "" : bo.getOwnerType().trim().toLowerCase(Locale.ROOT);
+        if (!OWNER_SHARE.equals(ownerType) && !OWNER_SITE.equals(ownerType)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "不支持的举报类型");
+        }
+        String reasonType = bo.getReasonType() == null ? "" : bo.getReasonType().trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_REPORT_REASONS.contains(reasonType)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "请选择有效的举报原因");
+        }
+        String targetKey = trimToNull(bo.getTargetKey());
+        if (targetKey == null) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "缺少举报目标标识");
+        }
+
+        Long ownerId;
+        String targetTitle;
+        String targetRef;
+        if (OWNER_SHARE.equals(ownerType)) {
+            VaultShareNote share = shareNoteMapper.selectOne(new LambdaQueryWrapper<VaultShareNote>()
+                .eq(VaultShareNote::getShareToken, targetKey)
+                .eq(VaultShareNote::getStatus, STATUS_ACTIVE)
+                .last("LIMIT 1"));
+            if (share == null) {
+                throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "举报的分享内容不存在或已下线");
+            }
+            ownerId = share.getId();
+            targetTitle = share.getTitle();
+            targetRef = share.getSourcePath();
+        } else {
+            VaultPublishSite site = publishSiteMapper.selectOne(new LambdaQueryWrapper<VaultPublishSite>()
+                .eq(VaultPublishSite::getSlug, targetKey.toLowerCase(Locale.ROOT))
+                .last("LIMIT 1"));
+            if (site == null || "private".equals(site.getVisibility())) {
+                throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "举报的站点不存在或未公开");
+            }
+            ownerId = site.getId();
+            targetTitle = site.getTitle();
+            targetRef = site.getSlug();
+        }
+
+        String normalizedIp = trimToNull(clientIp) == null ? "unknown" : clientIp.trim();
+        String rateKey = "vault:publish:report:rate:" + normalizedIp + ":" + ownerType + ":" + ownerId;
+        enforceSlidingWindowLimit(rateKey, REPORT_RATE_LIMIT_PER_WINDOW, REPORT_RATE_WINDOW_MS,
+            "提交举报过于频繁，请 10 分钟后再试");
+
+        Date now = new Date();
+        VaultPublishReport report = new VaultPublishReport();
+        report.setOwnerType(ownerType);
+        report.setOwnerId(ownerId);
+        report.setPagePath(trimToNull(bo.getPagePath()));
+        report.setReasonType(reasonType);
+        report.setDescription(trimToNull(bo.getDescription()));
+        report.setReporterIp(normalizedIp);
+        report.setStatus("pending");
+        report.setCreateTime(now);
+        reportMapper.insert(report);
+
+        if (reviewNotifier != null) {
+            reviewNotifier.notifyReport(new VaultPublishReviewNotifier.ReportNotifyPayload(
+                ownerType, ownerId, targetTitle, targetRef, report.getPagePath(),
+                reasonType, report.getDescription(), normalizedIp, now
+            ));
+        }
+    }
+
+    private VaultUserQuota findActivePublishBan(Long userId) {
+        if (userId == null || userQuotaMapper == null) {
+            return null;
+        }
+        VaultUserQuota quota = userQuotaMapper.selectById(userId);
+        if (quota == null || !Boolean.TRUE.equals(quota.getPublishBanned())) {
+            return null;
+        }
+        if (quota.getPublishBanUntil() != null && !quota.getPublishBanUntil().after(new Date())) {
+            return null;
+        }
+        return quota;
+    }
+
+    private void assertUserCanPublish(Long userId) {
+        VaultUserQuota ban = findActivePublishBan(userId);
+        if (ban == null) {
+            return;
+        }
+        String reason = trimToNull(ban.getPublishBanReason());
+        String msg = reason != null
+            ? "你的发布与分享权限已被管理员禁用：" + reason
+            : "你的发布与分享权限已被管理员禁用，请联系管理员处理";
+        throw new VaultBusinessException(HttpStatus.FORBIDDEN, VaultErrorCodes.PUBLISH_USER_BANNED, msg);
+    }
+
+    private void enforcePublishRateLimit(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        String key = "vault:publish:rate:user:" + userId;
+        enforceSlidingWindowLimit(key, PUBLISH_RATE_LIMIT_PER_HOUR, PUBLISH_RATE_WINDOW_MS,
+            "发布与分享操作过于频繁（每小时最多 " + PUBLISH_RATE_LIMIT_PER_HOUR + " 次），请稍后再试");
+    }
+
+    private void enforceActiveShareQuota(Long userId) {
+        Long count = shareNoteMapper.selectCount(new LambdaQueryWrapper<VaultShareNote>()
+            .eq(VaultShareNote::getUserId, userId)
+            .eq(VaultShareNote::getStatus, STATUS_ACTIVE)
+            .and(w -> w.isNull(VaultShareNote::getExpiresAt).or().ge(VaultShareNote::getExpiresAt, new Date())));
+        if (count != null && count >= DEFAULT_MAX_ACTIVE_SHARES) {
+            throw new VaultBusinessException(HttpStatus.FORBIDDEN, VaultErrorCodes.SHARE_QUOTA_EXCEEDED,
+                "有效单篇分享数量已达上限（" + DEFAULT_MAX_ACTIVE_SHARES + " 篇），请先撤销部分旧分享");
+        }
+    }
+
+    private void enforceSlidingWindowLimit(String key, int limit, long windowMs, String message) {
+        if (redissonClient != null) {
+            try {
+                RAtomicLong counter = redissonClient.getAtomicLong(key);
+                long current = counter.incrementAndGet();
+                if (current == 1L) {
+                    counter.expire(Duration.ofMillis(windowMs));
+                }
+                if (current > limit) {
+                    throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, message);
+                }
+                return;
+            } catch (VaultBusinessException ex) {
+                throw ex;
+            } catch (Exception ignored) {
+                // Redis 不可用时降级为进程内滑动窗口限流
+            }
+        }
+        long now = System.currentTimeMillis();
+        Deque<Long> deque = fallbackRateWindows.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (deque) {
+            while (!deque.isEmpty() && now - deque.peekFirst() > windowMs) {
+                deque.pollFirst();
+            }
+            if (deque.size() >= limit) {
+                throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, message);
+            }
+            deque.addLast(now);
+        }
     }
 
     private void requireShareEnabled() {

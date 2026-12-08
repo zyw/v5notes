@@ -34,6 +34,15 @@ public class VaultUserQuota implements Serializable {
 
     private String remark;
 
+    /** 0正常 1封禁 */
+    private String publishBanned;
+
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
+    private String publishBanReason;
+
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
+    private Date publishBanUntil;
+
     private Long createBy;
 
     private Date createTime;

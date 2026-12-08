@@ -10,4 +10,10 @@ public class VaultPublishFeaturesVo {
     private boolean sitePublishEnabled;
 
     private boolean reviewRequired;
+
+    private boolean publishBanned;
+
+    private String publishBanReason;
+
+    private java.util.Date publishBanUntil;
 }

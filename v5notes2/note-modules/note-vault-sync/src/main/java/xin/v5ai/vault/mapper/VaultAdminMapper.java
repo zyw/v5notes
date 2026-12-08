@@ -89,4 +89,11 @@ public interface VaultAdminMapper {
         @Param("ownerType") String ownerType,
         @Param("reviewStatus") String reviewStatus,
         @Param("keyword") String keyword);
+
+    Page<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo> selectReportPage(
+        Page<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo> page,
+        @Param("status") String status,
+        @Param("ownerType") String ownerType,
+        @Param("reasonType") String reasonType,
+        @Param("keyword") String keyword);
 }

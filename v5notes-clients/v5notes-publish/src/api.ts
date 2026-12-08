@@ -217,3 +217,20 @@ export function buildAssetUrl(urlPath: string, unlockToken?: string, accessKey?:
   const sep = baseUrl.includes('?') ? '&' : '?'
   return `${baseUrl}${sep}${params.join('&')}`
 }
+
+export type PublicReportReason = 'illegal' | 'porn' | 'scam' | 'copyright' | 'other'
+
+export interface PublicReportPayload {
+  ownerType: 'share' | 'site'
+  targetKey: string
+  pagePath?: string
+  reasonType: PublicReportReason
+  description?: string
+}
+
+export function submitPublicReport(payload: PublicReportPayload): Promise<void> {
+  return requestPublic<void>('/public/v1/reports', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}

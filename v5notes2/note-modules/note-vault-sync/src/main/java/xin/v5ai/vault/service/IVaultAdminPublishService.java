@@ -62,4 +62,10 @@ public interface IVaultAdminPublishService {
     void approveReview(String ownerType, Long ownerId, Long reviewerId);
 
     void rejectReview(String ownerType, Long ownerId, String reason, Long reviewerId);
+
+    PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo> listReports(String status, String ownerType, String reasonType, String keyword, PageQuery pageQuery);
+
+    void handleReport(Long reportId, xin.v5ai.vault.domain.bo.admin.VaultAdminReportHandleBo bo, Long handlerId);
+
+    void updateUserPublishBan(Long userId, xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo bo, Long operatorId);
 }

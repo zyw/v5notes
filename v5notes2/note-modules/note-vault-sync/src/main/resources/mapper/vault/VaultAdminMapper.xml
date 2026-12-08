@@ -402,7 +402,8 @@
             (
                 (SELECT COUNT(*) FROM vault_share_note WHERE status = '1' AND review_status = 'pending')
                 + (SELECT COUNT(*) FROM vault_publish_site WHERE del_flag = '0' AND visibility &lt;&gt; 'private' AND review_status = 'pending')
-            ) AS pendingReviewCount
+            ) AS pendingReviewCount,
+            (SELECT COUNT(*) FROM vault_publish_report WHERE status = 'pending') AS pendingReportCount
     </select>
 
     <select id="selectUserBasicById" resultType="java.util.HashMap">
@@ -422,6 +423,7 @@
             n.user_id AS userId,
             u.user_name AS userName,
             u.nick_name AS nickName,
+            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
             n.vault_id AS vaultId,
             vs.name AS vaultName,
             n.local_vault_key AS localVaultKey,
@@ -446,6 +448,7 @@
             n.update_time AS updateTime
         FROM vault_share_note n
         LEFT JOIN sys_user u ON u.user_id = n.user_id
+        LEFT JOIN vault_user_quota q ON q.user_id = n.user_id
         LEFT JOIN vault_space vs ON vs.id = n.vault_id AND vs.del_flag = '0'
         WHERE 1 = 1
         <if test="keyword != null and keyword != ''">
@@ -479,6 +482,7 @@
             s.user_id AS userId,
             u.user_name AS userName,
             u.nick_name AS nickName,
+            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
             s.vault_id AS vaultId,
             vs.name AS vaultName,
             s.local_vault_key AS localVaultKey,
@@ -508,6 +512,7 @@
             s.update_time AS updateTime
         FROM vault_publish_site s
         LEFT JOIN sys_user u ON u.user_id = s.user_id
+        LEFT JOIN vault_user_quota q ON q.user_id = s.user_id
         LEFT JOIN vault_space vs ON vs.id = s.vault_id AND vs.del_flag = '0'
         WHERE s.del_flag = '0'
         <if test="keyword != null and keyword != ''">
@@ -529,6 +534,7 @@
             s.user_id AS userId,
             u.user_name AS userName,
             u.nick_name AS nickName,
+            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
             s.vault_id AS vaultId,
             vs.name AS vaultName,
             s.local_vault_key AS localVaultKey,
@@ -558,6 +564,7 @@
             s.update_time AS updateTime
         FROM vault_publish_site s
         LEFT JOIN sys_user u ON u.user_id = s.user_id
+        LEFT JOIN vault_user_quota q ON q.user_id = s.user_id
         LEFT JOIN vault_space vs ON vs.id = s.vault_id AND vs.del_flag = '0'
         WHERE s.id = #{siteId} AND s.del_flag = '0'
     </select>
@@ -621,6 +628,58 @@
                  OR t.targetRef LIKE CONCAT('%', #{keyword}, '%'))
         </if>
         ORDER BY t.submittedAt DESC, t.ownerId DESC
+    </select>
+
+    <select id="selectReportPage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo">
+        SELECT
+            CAST(r.id AS CHAR) AS reportId,
+            r.owner_type AS ownerType,
+            CAST(r.owner_id AS CHAR) AS ownerId,
+            r.page_path AS pagePath,
+            COALESCE(n.title, s.title) AS targetTitle,
+            COALESCE(n.source_path, s.slug) AS targetRef,
+            CASE
+                WHEN r.owner_type = 'share' AND n.share_token IS NOT NULL THEN CONCAT('/s/', n.share_token)
+                WHEN r.owner_type = 'site' AND s.slug IS NOT NULL THEN CONCAT('/p/', s.slug)
+                ELSE NULL
+            END AS publicUrl,
+            CAST(COALESCE(n.user_id, s.user_id) AS CHAR) AS authorUserId,
+            u.user_name AS authorUserName,
+            u.nick_name AS authorNickName,
+            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS authorPublishBanned,
+            r.reason_type AS reasonType,
+            r.description AS description,
+            r.reporter_ip AS reporterIp,
+            r.status AS status,
+            r.handle_action AS handleAction,
+            r.handle_remark AS handleRemark,
+            r.handled_at AS handledAt,
+            r.create_time AS createTime
+        FROM vault_publish_report r
+        LEFT JOIN vault_share_note n ON r.owner_type = 'share' AND n.id = r.owner_id
+        LEFT JOIN vault_publish_site s ON r.owner_type = 'site' AND s.id = r.owner_id
+        LEFT JOIN sys_user u ON u.user_id = COALESCE(n.user_id, s.user_id)
+        LEFT JOIN vault_user_quota q ON q.user_id = COALESCE(n.user_id, s.user_id)
+        WHERE 1 = 1
+        <if test="status != null and status != ''">
+            AND r.status = #{status}
+        </if>
+        <if test="ownerType != null and ownerType != ''">
+            AND r.owner_type = #{ownerType}
+        </if>
+        <if test="reasonType != null and reasonType != ''">
+            AND r.reason_type = #{reasonType}
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (n.title LIKE CONCAT('%', #{keyword}, '%')
+                 OR s.title LIKE CONCAT('%', #{keyword}, '%')
+                 OR s.slug LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.user_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR u.nick_name LIKE CONCAT('%', #{keyword}, '%')
+                 OR r.description LIKE CONCAT('%', #{keyword}, '%')
+                 OR r.reporter_ip LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END ASC, r.create_time DESC, r.id DESC
     </select>
 
 </mapper>

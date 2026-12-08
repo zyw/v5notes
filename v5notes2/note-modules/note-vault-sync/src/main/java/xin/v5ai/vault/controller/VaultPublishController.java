@@ -46,7 +46,7 @@ public class VaultPublishController extends BaseController {
 
     @GetMapping("/publish/features")
     public R<VaultPublishFeaturesVo> features() {
-        return R.ok(publishService.getFeatures());
+        return R.ok(publishService.getFeatures(LoginHelper.getUserId()));
     }
 
     @GetMapping("/shares")

@@ -70,6 +70,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultPublishServiceImpl.REVIEW_APPROVED,
         VaultPublishServiceImpl.REVIEW_REJECTED
     );
+    private static final Set<String> ALLOWED_REPORT_STATUS = Set.of("pending", "resolved", "ignored");
+    private static final Set<String> ALLOWED_REPORT_REASONS = Set.of("illegal", "porn", "scam", "copyright", "other");
+    private static final Set<String> ALLOWED_REPORT_ACTIONS = Set.of("ignore", "takedown", "takedown_and_ban");
 
     private final VaultAdminMapper adminMapper;
     private final VaultShareNoteMapper shareNoteMapper;
@@ -80,6 +83,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private final VaultPublishDailyStatMapper publishDailyStatMapper;
     private final JsonMapper jsonMapper;
     private final xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper;
+    private final xin.v5ai.vault.mapper.VaultPublishReportMapper reportMapper;
+    private final xin.v5ai.vault.mapper.VaultUserQuotaMapper userQuotaMapper;
 
     @Autowired
     public VaultAdminPublishServiceImpl(
@@ -91,7 +96,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultPublishReleaseMapper publishReleaseMapper,
         VaultPublishDailyStatMapper publishDailyStatMapper,
         ObjectProvider<JsonMapper> jsonMapperProvider,
-        ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReviewLogMapper> reviewLogMapperProvider
+        ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReviewLogMapper> reviewLogMapperProvider,
+        ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReportMapper> reportMapperProvider,
+        ObjectProvider<xin.v5ai.vault.mapper.VaultUserQuotaMapper> userQuotaMapperProvider
     ) {
         this(
             adminMapper,
@@ -104,7 +111,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             jsonMapperProvider != null && jsonMapperProvider.getIfAvailable() != null
                 ? jsonMapperProvider.getIfAvailable()
                 : JsonMapper.builder().build(),
-            reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null
+            reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null,
+            reportMapperProvider != null ? reportMapperProvider.getIfAvailable() : null,
+            userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null
         );
     }
 
@@ -126,6 +135,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishReleaseMapper,
             publishDailyStatMapper,
             JsonMapper.builder().build(),
+            null,
+            null,
             null
         );
     }
@@ -149,6 +160,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishReleaseMapper,
             publishDailyStatMapper,
             jsonMapper,
+            null,
+            null,
             null
         );
     }
@@ -164,6 +177,34 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         JsonMapper jsonMapper,
         xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper
     ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            jsonMapper,
+            reviewLogMapper,
+            null,
+            null
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        JsonMapper jsonMapper,
+        xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper,
+        xin.v5ai.vault.mapper.VaultPublishReportMapper reportMapper,
+        xin.v5ai.vault.mapper.VaultUserQuotaMapper userQuotaMapper
+    ) {
         this.adminMapper = adminMapper;
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
@@ -173,6 +214,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         this.publishDailyStatMapper = publishDailyStatMapper;
         this.jsonMapper = jsonMapper != null ? jsonMapper : JsonMapper.builder().build();
         this.reviewLogMapper = reviewLogMapper;
+        this.reportMapper = reportMapper;
+        this.userQuotaMapper = userQuotaMapper;
     }
 
     @Override
@@ -191,6 +234,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             VaultPublishServiceImpl.DEFAULT_ALLOWED_ASSET_MIMES));
         vo.setSensitiveWordEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE), false));
         vo.setPendingReviewCount(toLong(counts, "pendingReviewCount"));
+        vo.setPendingReportCount(toLong(counts, "pendingReportCount"));
         vo.setActiveShareCount(toLong(counts, "activeShareCount"));
         vo.setRevokedShareCount(toLong(counts, "revokedShareCount"));
         vo.setSiteCount(toLong(counts, "siteCount"));
@@ -707,6 +751,166 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerType 无效");
         }
         return lower;
+    }
+
+    @Override
+    public PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo> listReports(
+        String status, String ownerType, String reasonType, String keyword, PageQuery pageQuery) {
+        String normalizedStatus = normalizeFilter(status, ALLOWED_REPORT_STATUS, "status 无效");
+        String normalizedType = normalizeFilter(ownerType, ALLOWED_OWNER_TYPES, "ownerType 无效");
+        String normalizedReason = normalizeFilter(reasonType, ALLOWED_REPORT_REASONS, "reasonType 无效");
+        Page<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo> page = adminMapper.selectReportPage(
+            pageQuery.build(),
+            normalizedStatus,
+            normalizedType,
+            normalizedReason,
+            blankToNull(keyword)
+        );
+        return PageResult.build(page.getRecords(), page.getTotal());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void handleReport(Long reportId, xin.v5ai.vault.domain.bo.admin.VaultAdminReportHandleBo bo, Long handlerId) {
+        if (reportMapper == null) {
+            throw new VaultBusinessException(HttpStatus.ERROR, VaultErrorCodes.NOT_FOUND, "举报模块未初始化");
+        }
+        xin.v5ai.vault.domain.VaultPublishReport report = reportMapper.selectById(reportId);
+        if (report == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "举报记录不存在");
+        }
+        String action = blankToNull(bo.getAction());
+        if (action == null || !ALLOWED_REPORT_ACTIONS.contains(action.toLowerCase(Locale.ROOT))) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "处置动作无效");
+        }
+        String normalizedAction = action.toLowerCase(Locale.ROOT);
+        String remark = blankToNull(bo.getRemark());
+        Date now = new Date();
+
+        if ("ignore".equals(normalizedAction)) {
+            report.setStatus("ignored");
+            report.setHandleAction("ignore");
+            report.setHandleRemark(remark);
+            report.setHandledBy(handlerId);
+            report.setHandledAt(now);
+            reportMapper.updateById(report);
+            return;
+        }
+
+        String takedownReason = remark != null ? remark : "因用户举报被管理员下架";
+        Long authorUserId = null;
+        if (OWNER_SHARE.equals(report.getOwnerType())) {
+            VaultShareNote share = shareNoteMapper.selectById(report.getOwnerId());
+            if (share != null) {
+                authorUserId = share.getUserId();
+                share.setStatus(STATUS_REVOKED);
+                share.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
+                share.setReviewRemark(takedownReason);
+                share.setReviewedBy(handlerId);
+                share.setReviewedAt(now);
+                share.setUpdateTime(now);
+                shareNoteMapper.updateById(share);
+                publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+                    .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
+                    .eq(VaultPublishAsset::getOwnerId, share.getId()));
+            }
+        } else if (OWNER_SITE.equals(report.getOwnerType())) {
+            VaultPublishSite site = publishSiteMapper.selectById(report.getOwnerId());
+            if (site != null) {
+                authorUserId = site.getUserId();
+                site.setVisibility("private");
+                site.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
+                site.setReviewRemark(takedownReason);
+                site.setReviewedBy(handlerId);
+                site.setReviewedAt(now);
+                site.setUpdateTime(now);
+                publishSiteMapper.updateById(site);
+            }
+        }
+        recordReviewLog(report.getOwnerType(), report.getOwnerId(), "reject", handlerId, takedownReason, now);
+
+        report.setStatus("resolved");
+        report.setHandleAction(normalizedAction);
+        report.setHandleRemark(remark);
+        report.setHandledBy(handlerId);
+        report.setHandledAt(now);
+        reportMapper.updateById(report);
+
+        reportMapper.update(null, new LambdaUpdateWrapper<xin.v5ai.vault.domain.VaultPublishReport>()
+            .eq(xin.v5ai.vault.domain.VaultPublishReport::getOwnerType, report.getOwnerType())
+            .eq(xin.v5ai.vault.domain.VaultPublishReport::getOwnerId, report.getOwnerId())
+            .eq(xin.v5ai.vault.domain.VaultPublishReport::getStatus, "pending")
+            .set(xin.v5ai.vault.domain.VaultPublishReport::getStatus, "resolved")
+            .set(xin.v5ai.vault.domain.VaultPublishReport::getHandleAction, normalizedAction)
+            .set(xin.v5ai.vault.domain.VaultPublishReport::getHandleRemark, remark)
+            .set(xin.v5ai.vault.domain.VaultPublishReport::getHandledBy, handlerId)
+            .set(xin.v5ai.vault.domain.VaultPublishReport::getHandledAt, now));
+
+        if ("takedown_and_ban".equals(normalizedAction) && authorUserId != null) {
+            xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo banBo = new xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo();
+            banBo.setBanned(true);
+            banBo.setReason(blankToNull(bo.getBanReason()) != null ? blankToNull(bo.getBanReason()) : takedownReason);
+            banBo.setTakedownExisting(Boolean.TRUE.equals(bo.getTakedownAllOfUser()));
+            updateUserPublishBan(authorUserId, banBo, handlerId);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateUserPublishBan(Long userId, xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo bo, Long operatorId) {
+        if (userQuotaMapper == null) {
+            throw new VaultBusinessException(HttpStatus.ERROR, VaultErrorCodes.NOT_FOUND, "用户配额模块未初始化");
+        }
+        if (adminMapper.existsUserById(userId) <= 0) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "目标用户不存在");
+        }
+        boolean banned = Boolean.TRUE.equals(bo.getBanned());
+        String reason = banned ? blankToNull(bo.getReason()) : null;
+        Date banUntil = banned ? bo.getBanUntil() : null;
+        Date now = new Date();
+
+        xin.v5ai.vault.domain.VaultUserQuota quota = userQuotaMapper.selectById(userId);
+        if (quota == null) {
+            quota = new xin.v5ai.vault.domain.VaultUserQuota();
+            quota.setUserId(userId);
+            quota.setPublishBanned(banned ? "1" : "0");
+            quota.setPublishBanReason(reason);
+            quota.setPublishBanUntil(banUntil);
+            quota.setCreateBy(operatorId);
+            quota.setCreateTime(now);
+            quota.setUpdateBy(operatorId);
+            quota.setUpdateTime(now);
+            userQuotaMapper.insert(quota);
+        } else {
+            quota.setPublishBanned(banned ? "1" : "0");
+            quota.setPublishBanReason(reason);
+            quota.setPublishBanUntil(banUntil);
+            quota.setUpdateBy(operatorId);
+            quota.setUpdateTime(now);
+            userQuotaMapper.updateById(quota);
+        }
+
+        if (banned && Boolean.TRUE.equals(bo.getTakedownExisting())) {
+            List<VaultShareNote> activeShares = shareNoteMapper.selectList(new LambdaQueryWrapper<VaultShareNote>()
+                .eq(VaultShareNote::getUserId, userId)
+                .eq(VaultShareNote::getStatus, "1"));
+            if (activeShares != null) {
+                for (VaultShareNote share : activeShares) {
+                    share.setStatus(STATUS_REVOKED);
+                    share.setUpdateTime(now);
+                    shareNoteMapper.updateById(share);
+                    publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+                        .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
+                        .eq(VaultPublishAsset::getOwnerId, share.getId()));
+                }
+            }
+            publishSiteMapper.update(null, new LambdaUpdateWrapper<VaultPublishSite>()
+                .eq(VaultPublishSite::getUserId, userId)
+                .eq(VaultPublishSite::getDelFlag, "0")
+                .ne(VaultPublishSite::getVisibility, "private")
+                .set(VaultPublishSite::getVisibility, "private")
+                .set(VaultPublishSite::getUpdateTime, now));
+        }
     }
 
     private VaultShareNote requireShare(Long shareId) {

@@ -242,6 +242,39 @@ public class VaultAdminPublishController extends BaseController {
         return R.ok();
     }
 
+    @SaCheckPermission("vault:publish:list")
+    @GetMapping("/reports")
+    public R<PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo>> reports(
+        @RequestParam(required = false) String status,
+        @RequestParam(required = false) String ownerType,
+        @RequestParam(required = false) String reasonType,
+        @RequestParam(required = false) String keyword,
+        PageQuery pageQuery) {
+        return R.ok(adminPublishService.listReports(status, ownerType, reasonType, keyword, pageQuery));
+    }
+
+    @SaCheckPermission("vault:publish:report")
+    @Log(title = "Vault内容举报处置", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PostMapping("/reports/{reportId}/handle")
+    public R<Void> handleReport(@PathVariable String reportId,
+                                @Valid @RequestBody xin.v5ai.vault.domain.bo.admin.VaultAdminReportHandleBo bo) {
+        adminPublishService.handleReport(parseId(reportId, "reportId"), bo,
+            xin.v5ai.common.satoken.utils.LoginHelper.getUserId());
+        return R.ok();
+    }
+
+    @SaCheckPermission("vault:publish:manage")
+    @Log(title = "Vault用户发布封禁管理", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PutMapping("/users/{userId}/ban")
+    public R<Void> updateUserBan(@PathVariable String userId,
+                                 @Valid @RequestBody xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo bo) {
+        adminPublishService.updateUserPublishBan(parseId(userId, "userId"), bo,
+            xin.v5ai.common.satoken.utils.LoginHelper.getUserId());
+        return R.ok();
+    }
+
     private static Long parseId(String raw, String label) {
         try {
             return Long.parseLong(raw.trim());

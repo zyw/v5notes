@@ -6,8 +6,12 @@ import type {
   VaultAdminPublishAssetQuery,
   VaultAdminPublishConfig,
   VaultAdminPublishConfigForm,
+  VaultAdminReport,
+  VaultAdminReportHandleForm,
+  VaultAdminReportQuery,
   VaultAdminReviewItem,
   VaultAdminReviewQuery,
+  VaultAdminUserBanForm,
   VaultAdminShare,
   VaultAdminShareContent,
   VaultAdminShareQuery,
@@ -177,5 +181,29 @@ export const rejectVaultReview = (ownerType: 'share' | 'site', ownerId: string, 
     url: `/vault/admin/publish/reviews/${ownerType}/${ownerId}/reject`,
     method: 'post',
     data: { reason }
+  });
+};
+
+export const listVaultReports = (query?: VaultAdminReportQuery): AxiosPromise<PageResult<VaultAdminReport>> => {
+  return request({
+    url: '/vault/admin/publish/reports',
+    method: 'get',
+    params: query
+  });
+};
+
+export const handleVaultReport = (reportId: string, data: VaultAdminReportHandleForm) => {
+  return request({
+    url: `/vault/admin/publish/reports/${reportId}/handle`,
+    method: 'post',
+    data
+  });
+};
+
+export const updateVaultUserBan = (userId: string, data: VaultAdminUserBanForm) => {
+  return request({
+    url: `/vault/admin/publish/users/${userId}/ban`,
+    method: 'put',
+    data
   });
 };

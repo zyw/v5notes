@@ -119,10 +119,13 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('vault.publish.owner')" min-width="155" :show-overflow-tooltip="true">
+            <el-table-column :label="$t('vault.publish.owner')" min-width="165" :show-overflow-tooltip="true">
               <template #default="{ row }">
                 <div class="stack-cell">
-                  <span class="primary-line">{{ row.nickName || row.userName || row.userId }}</span>
+                  <div class="owner-line">
+                    <span class="primary-line">{{ row.nickName || row.userName || row.userId }}</span>
+                    <el-tag v-if="row.userPublishBanned" size="small" type="danger">{{ $t('vault.publish.userBannedTag') }}</el-tag>
+                  </div>
                   <span class="sub-line">{{ row.vaultName || $t('vault.publish.localVaultOnly') }}</span>
                 </div>
               </template>
@@ -176,7 +179,7 @@
             <el-table-column :label="$t('vault.publish.lastSyncedAt')" width="165" align="center">
               <template #default="{ row }">{{ parseTime(row.lastSyncedAt) || '-' }}</template>
             </el-table-column>
-            <el-table-column :label="$t('common.operate')" width="126" align="center" class-name="small-padding fixed-width">
+            <el-table-column :label="$t('common.operate')" width="156" align="center" class-name="small-padding fixed-width">
               <template #default="{ row }">
                 <el-tooltip :content="$t('vault.publish.preview')" placement="top">
                   <el-button
@@ -196,6 +199,16 @@
                     icon="CircleClose"
                     :aria-label="$t('vault.publish.revoke')"
                     @click="handleRevokeShare(row)"
+                  />
+                </el-tooltip>
+                <el-tooltip :content="row.userPublishBanned ? $t('vault.publish.unbanUser') : $t('vault.publish.banUser')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:manage']"
+                    link
+                    :type="row.userPublishBanned ? 'success' : 'danger'"
+                    :icon="row.userPublishBanned ? 'Unlock' : 'Lock'"
+                    :aria-label="row.userPublishBanned ? $t('vault.publish.unbanUser') : $t('vault.publish.banUser')"
+                    @click="handleToggleUserBan(row.userId, row.nickName || row.userName || row.userId, Boolean(row.userPublishBanned))"
                   />
                 </el-tooltip>
                 <el-tooltip :content="$t('vault.publish.deleteShare')" placement="top">
@@ -285,10 +298,13 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('vault.publish.owner')" min-width="150" :show-overflow-tooltip="true">
+            <el-table-column :label="$t('vault.publish.owner')" min-width="165" :show-overflow-tooltip="true">
               <template #default="{ row }">
                 <div class="stack-cell">
-                  <span class="primary-line">{{ row.nickName || row.userName || row.userId }}</span>
+                  <div class="owner-line">
+                    <span class="primary-line">{{ row.nickName || row.userName || row.userId }}</span>
+                    <el-tag v-if="row.userPublishBanned" size="small" type="danger">{{ $t('vault.publish.userBannedTag') }}</el-tag>
+                  </div>
                   <span class="sub-line">{{ row.vaultName || $t('vault.publish.localVaultOnly') }}</span>
                 </div>
               </template>
@@ -328,7 +344,7 @@
             <el-table-column :label="$t('vault.publish.lastPublishAt')" width="165" align="center">
               <template #default="{ row }">{{ parseTime(row.lastPublishAt) || '-' }}</template>
             </el-table-column>
-            <el-table-column :label="$t('common.operate')" width="132" align="center" class-name="small-padding fixed-width">
+            <el-table-column :label="$t('common.operate')" width="162" align="center" class-name="small-padding fixed-width">
               <template #default="{ row }">
                 <el-tooltip :content="$t('vault.publish.detail')" placement="top">
                   <el-button
@@ -348,6 +364,16 @@
                     icon="Hide"
                     :aria-label="$t('vault.publish.makePrivate')"
                     @click="handleMakePrivate(row)"
+                  />
+                </el-tooltip>
+                <el-tooltip :content="row.userPublishBanned ? $t('vault.publish.unbanUser') : $t('vault.publish.banUser')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:manage']"
+                    link
+                    :type="row.userPublishBanned ? 'success' : 'danger'"
+                    :icon="row.userPublishBanned ? 'Unlock' : 'Lock'"
+                    :aria-label="row.userPublishBanned ? $t('vault.publish.unbanUser') : $t('vault.publish.banUser')"
+                    @click="handleToggleUserBan(row.userId, row.nickName || row.userName || row.userId, Boolean(row.userPublishBanned))"
                   />
                 </el-tooltip>
                 <el-tooltip :content="$t('vault.publish.deleteSite')" placement="top">
@@ -519,7 +545,170 @@
           />
         </el-tab-pane>
 
-        <!-- 4. 功能开关 -->
+        <!-- 4. 内容举报 -->
+        <el-tab-pane name="reports">
+          <template #label>
+            <span class="tab-badge-label">
+              {{ $t('vault.publish.tabReports') }}
+              <el-badge v-if="(config?.pendingReportCount || 0) > 0" :value="config?.pendingReportCount" :max="99" class="tab-badge" />
+            </span>
+          </template>
+
+          <el-form ref="reportQueryFormRef" :model="reportQuery" :inline="true" class="query-form">
+            <el-form-item :label="$t('vault.publish.shareKeyword')" prop="keyword">
+              <el-input
+                v-model="reportQuery.keyword"
+                :placeholder="$t('vault.publish.reportKeywordPh')"
+                clearable
+                style="width: 240px"
+                @keyup.enter="searchReports"
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.reportStatus')" prop="status">
+              <el-select
+                v-model="reportQuery.status"
+                :placeholder="$t('vault.publish.allStatus')"
+                clearable
+                style="width: 120px"
+                @change="searchReports"
+              >
+                <el-option :label="$t('vault.publish.reportPending')" value="pending" />
+                <el-option :label="$t('vault.publish.reportResolved')" value="resolved" />
+                <el-option :label="$t('vault.publish.reportIgnored')" value="ignored" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.reportReason')" prop="reasonType">
+              <el-select
+                v-model="reportQuery.reasonType"
+                :placeholder="$t('vault.publish.reportReasonAll')"
+                clearable
+                style="width: 130px"
+                @change="searchReports"
+              >
+                <el-option :label="$t('vault.publish.reasonIllegal')" value="illegal" />
+                <el-option :label="$t('vault.publish.reasonPorn')" value="porn" />
+                <el-option :label="$t('vault.publish.reasonScam')" value="scam" />
+                <el-option :label="$t('vault.publish.reasonCopyright')" value="copyright" />
+                <el-option :label="$t('vault.publish.reasonOther')" value="other" />
+              </el-select>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" icon="Search" @click="searchReports">{{ $t('common.search') }}</el-button>
+              <el-button icon="Refresh" @click="resetReports">{{ $t('common.reset') }}</el-button>
+            </el-form-item>
+          </el-form>
+
+          <error-state
+            v-if="reportErrorInfo"
+            :kind="reportErrorInfo.kind"
+            :title="reportErrorInfo.title"
+            :message="reportErrorInfo.message"
+            @retry="loadReports"
+          />
+          <el-table v-else v-loading="reportLoading && reports.length > 0" :data="reports" class="data-table">
+            <el-table-column :label="$t('vault.publish.reportTarget')" min-width="220" :show-overflow-tooltip="true">
+              <template #default="{ row }">
+                <div class="stack-cell">
+                  <div class="owner-line">
+                    <el-tag size="small" :type="row.ownerType === 'site' ? 'primary' : 'info'">
+                      {{ row.ownerType === 'site' ? $t('vault.publish.reviewTypeSite') : $t('vault.publish.reviewTypeShare') }}
+                    </el-tag>
+                    <span class="primary-line">{{ row.targetTitle || row.ownerId }}</span>
+                  </div>
+                  <span class="sub-line">{{ row.pagePath || row.targetRef || '-' }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.owner')" min-width="155" :show-overflow-tooltip="true">
+              <template #default="{ row }">
+                <div class="owner-line">
+                  <span class="primary-line">{{ row.authorNickName || row.authorUserName || row.authorUserId || '-' }}</span>
+                  <el-tag v-if="row.authorPublishBanned" size="small" type="danger">{{ $t('vault.publish.userBannedTag') }}</el-tag>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.reportReason')" width="110" align="center">
+              <template #default="{ row }">
+                <el-tag size="small" type="danger">{{ reportReasonLabel(row.reasonType) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.reportDetail')" min-width="210" :show-overflow-tooltip="true">
+              <template #default="{ row }">
+                <div class="stack-cell">
+                  <span class="primary-line">{{ row.description || '-' }}</span>
+                  <span class="sub-line">IP: {{ row.reporterIp || '-' }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.reportStatus')" width="100" align="center">
+              <template #default="{ row }">
+                <el-tag size="small" :type="reportStatusTag(row.status)">{{ reportStatusLabel(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.reportTime')" width="165" align="center">
+              <template #default="{ row }">{{ parseTime(row.createTime) || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('common.operate')" width="168" align="center" class-name="small-padding fixed-width">
+              <template #default="{ row }">
+                <el-tooltip :content="$t('vault.publish.preview')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:content']"
+                    link
+                    type="primary"
+                    icon="View"
+                    :aria-label="$t('vault.publish.preview')"
+                    @click="openReportTarget(row)"
+                  />
+                </el-tooltip>
+                <template v-if="row.status === 'pending'">
+                  <el-tooltip :content="$t('vault.publish.reportIgnore')" placement="top">
+                    <el-button
+                      v-hasPermi="['vault:publish:report']"
+                      link
+                      type="info"
+                      icon="Close"
+                      :aria-label="$t('vault.publish.reportIgnore')"
+                      @click="handleReportAction(row, 'ignore')"
+                    />
+                  </el-tooltip>
+                  <el-tooltip :content="$t('vault.publish.reportTakedown')" placement="top">
+                    <el-button
+                      v-hasPermi="['vault:publish:report']"
+                      link
+                      type="warning"
+                      icon="CircleClose"
+                      :aria-label="$t('vault.publish.reportTakedown')"
+                      @click="handleReportAction(row, 'takedown')"
+                    />
+                  </el-tooltip>
+                  <el-tooltip :content="$t('vault.publish.reportTakedownAndBan')" placement="top">
+                    <el-button
+                      v-hasPermi="['vault:publish:report']"
+                      link
+                      type="danger"
+                      icon="Lock"
+                      :aria-label="$t('vault.publish.reportTakedownAndBan')"
+                      @click="handleReportAction(row, 'takedown_and_ban')"
+                    />
+                  </el-tooltip>
+                </template>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <table-skeleton v-if="reportLoading" :rows="6" />
+              <div v-else class="empty-hint">{{ $t('common.noData') }}</div>
+            </template>
+          </el-table>
+          <pagination
+            v-show="reportTotal > 0 && !reportErrorInfo"
+            :total="reportTotal"
+            v-model:page="reportQuery.pageNum"
+            v-model:limit="reportQuery.pageSize"
+            @pagination="loadReports"
+          />
+        </el-tab-pane>
+
+        <!-- 5. 功能开关 -->
         <el-tab-pane :label="$t('vault.publish.tabConfig')" name="config">
           <el-form v-loading="configLoading" :model="configForm" label-width="220px" class="config-form">
             <el-form-item :label="$t('vault.publish.shareEnableLabel')">
@@ -589,6 +778,31 @@
       :page-id="previewPageId"
       @reviewed="onReviewed"
     />
+
+    <el-dialog v-model="banDialogOpen" :title="$t('vault.publish.banDialogTitle')" width="460px" destroy-on-close>
+      <el-form :model="banForm" label-position="top">
+        <el-form-item :label="$t('vault.publish.owner')">
+          <el-tag type="info">{{ banTargetName }}</el-tag>
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.banReasonLabel')" required>
+          <el-input
+            v-model="banForm.reason"
+            type="textarea"
+            :rows="3"
+            :placeholder="$t('vault.publish.banReasonPh')"
+            maxlength="500"
+            show-word-limit
+          />
+        </el-form-item>
+        <el-form-item>
+          <el-checkbox v-model="banForm.takedownExisting">{{ $t('vault.publish.banTakedownLabel') }}</el-checkbox>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="banDialogOpen = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="danger" :loading="banSubmitting" @click="submitUserBan">{{ $t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -603,23 +817,29 @@ import {
   deleteVaultSite,
   getVaultPublishConfig,
   getVaultSite,
+  handleVaultReport,
+  listVaultReports,
   listVaultReviews,
   listVaultShares,
   listVaultSites,
   rejectVaultReview,
   revokeVaultShare,
   updateVaultPublishConfig,
-  updateVaultSiteVisibility
+  updateVaultSiteVisibility,
+  updateVaultUserBan
 } from '@/api/vault/publish';
 import type {
   VaultAdminPublishConfig,
   VaultAdminPublishConfigForm,
+  VaultAdminReport,
+  VaultAdminReportQuery,
   VaultAdminReviewItem,
   VaultAdminReviewQuery,
   VaultAdminShare,
   VaultAdminShareQuery,
   VaultAdminSite,
-  VaultAdminSiteQuery
+  VaultAdminSiteQuery,
+  VaultReportHandleAction
 } from '@/api/vault/publish/types';
 import { classifyRequestError } from '@/utils/errorKind';
 import type { ErrorInfo } from '@/utils/errorKind';
@@ -631,7 +851,7 @@ const { t } = useI18n();
 const route = useRoute();
 const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 
-const activeTab = ref<'shares' | 'sites' | 'reviews' | 'config'>('shares');
+const activeTab = ref<'shares' | 'sites' | 'reviews' | 'reports' | 'config'>('shares');
 
 const configLoading = ref(false);
 const configSaving = ref(false);
@@ -658,6 +878,29 @@ const reviewQuery = ref<VaultAdminReviewQuery>({
   ownerType: undefined,
   reviewStatus: 'pending',
   keyword: undefined
+});
+
+const reportLoading = ref(false);
+const reportErrorInfo = ref<ErrorInfo | null>(null);
+const reports = ref<VaultAdminReport[]>([]);
+const reportTotal = ref(0);
+const reportQueryFormRef = ref<ElFormInstance>();
+const reportQuery = ref<VaultAdminReportQuery>({
+  pageNum: 1,
+  pageSize: 20,
+  status: 'pending',
+  ownerType: undefined,
+  reasonType: undefined,
+  keyword: undefined
+});
+
+const banDialogOpen = ref(false);
+const banSubmitting = ref(false);
+const banTargetUserId = ref('');
+const banTargetName = ref('');
+const banForm = ref({
+  reason: '',
+  takedownExisting: true
 });
 
 const shareLoading = ref(false);
@@ -921,7 +1164,135 @@ const handleRejectReview = async (raw: any) => {
   await Promise.all([loadReviews(), loadConfig()]);
 };
 
-const switchTab = (name: 'shares' | 'sites' | 'reviews' | 'config') => {
+const reportReasonLabel = (reason?: string) => {
+  if (reason === 'illegal') return t('vault.publish.reasonIllegal');
+  if (reason === 'porn') return t('vault.publish.reasonPorn');
+  if (reason === 'scam') return t('vault.publish.reasonScam');
+  if (reason === 'copyright') return t('vault.publish.reasonCopyright');
+  return t('vault.publish.reasonOther');
+};
+
+const reportStatusTag = (status?: string) => {
+  if (status === 'pending') return 'warning';
+  if (status === 'resolved') return 'success';
+  return 'info';
+};
+
+const reportStatusLabel = (status?: string) => {
+  if (status === 'pending') return t('vault.publish.reportPending');
+  if (status === 'resolved') return t('vault.publish.reportResolved');
+  return t('vault.publish.reportIgnored');
+};
+
+const loadReports = async () => {
+  reportLoading.value = true;
+  try {
+    const res = await listVaultReports(reportQuery.value);
+    reports.value = res.data.rows || [];
+    reportTotal.value = res.data.total || 0;
+    reportErrorInfo.value = null;
+  } catch (err) {
+    reportErrorInfo.value = classifyRequestError(err);
+  } finally {
+    reportLoading.value = false;
+  }
+};
+
+const searchReports = () => {
+  reportQuery.value.pageNum = 1;
+  loadReports();
+};
+
+const resetReports = () => {
+  reportQueryFormRef.value?.resetFields();
+  reportQuery.value.keyword = undefined;
+  reportQuery.value.status = 'pending';
+  reportQuery.value.reasonType = undefined;
+  searchReports();
+};
+
+const openReportTarget = async (raw: any) => {
+  const row = raw as VaultAdminReport;
+  if (row.ownerType === 'share') {
+    previewMode.value = 'share';
+    previewShareId.value = row.ownerId;
+    previewSiteId.value = undefined;
+    previewPageId.value = undefined;
+    previewOpen.value = true;
+  } else {
+    const res = await getVaultSite(row.ownerId);
+    activeSite.value = res.data;
+    drawerOpen.value = true;
+  }
+};
+
+const handleReportAction = async (raw: any, action: VaultReportHandleAction) => {
+  const row = raw as VaultAdminReport;
+  const msgKey =
+    action === 'ignore'
+      ? 'vault.publish.reportIgnoreConfirm'
+      : action === 'takedown'
+        ? 'vault.publish.reportTakedownConfirm'
+        : 'vault.publish.reportTakedownAndBanConfirm';
+  try {
+    await ElMessageBox.confirm(t(msgKey), t('common.warning'), {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      confirmButtonClass: action === 'ignore' ? undefined : 'el-button--danger',
+      type: action === 'ignore' ? 'info' : 'warning'
+    });
+  } catch {
+    return;
+  }
+  await handleVaultReport(row.reportId, { action });
+  proxy?.$modal.msgSuccess(t('vault.publish.reportHandledSuccess'));
+  await Promise.all([loadReports(), loadConfig()]);
+};
+
+const handleToggleUserBan = async (userId: string, displayName: string, currentlyBanned: boolean) => {
+  if (currentlyBanned) {
+    try {
+      await ElMessageBox.confirm(t('vault.publish.unbanConfirm', { name: displayName }), t('common.warning'), {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        type: 'info'
+      });
+    } catch {
+      return;
+    }
+    await updateVaultUserBan(userId, { banned: false });
+    proxy?.$modal.msgSuccess(t('vault.publish.unbanSuccess'));
+    await Promise.all([loadShares(), loadSites(), loadConfig()]);
+    return;
+  }
+  banTargetUserId.value = userId;
+  banTargetName.value = displayName;
+  banForm.value = { reason: '', takedownExisting: true };
+  banDialogOpen.value = true;
+};
+
+const submitUserBan = async () => {
+  const reason = banForm.value.reason.trim();
+  if (!reason) {
+    proxy?.$modal.msgWarning(t('vault.publish.banReasonRequired'));
+    return;
+  }
+  banSubmitting.value = true;
+  try {
+    await updateVaultUserBan(banTargetUserId.value, {
+      banned: true,
+      reason,
+      takedownExisting: banForm.value.takedownExisting
+    });
+    banDialogOpen.value = false;
+    proxy?.$modal.msgSuccess(t('vault.publish.banSuccess'));
+    await Promise.all([loadShares(), loadSites(), loadConfig()]);
+  } finally {
+    banSubmitting.value = false;
+  }
+};
+
+const switchTab = (name: 'shares' | 'sites' | 'reviews' | 'reports' | 'config') => {
   if (activeTab.value === name) return;
   activeTab.value = name;
   onTabChange(name);
@@ -931,6 +1302,7 @@ const onTabChange = (name: string | number) => {
   if (name === 'shares') loadShares();
   else if (name === 'sites') loadSites();
   else if (name === 'reviews') loadReviews();
+  else if (name === 'reports') loadReports();
   else if (name === 'config') loadConfig();
 };
 
@@ -1056,6 +1428,9 @@ onMounted(() => {
   if (tabParam === 'review' || tabParam === 'reviews') {
     activeTab.value = 'reviews';
     loadReviews();
+  } else if (tabParam === 'report' || tabParam === 'reports') {
+    activeTab.value = 'reports';
+    loadReports();
   } else if (tabParam === 'sites') {
     activeTab.value = 'sites';
     loadSites();
@@ -1169,6 +1544,13 @@ onMounted(() => {
   &.is-center {
     align-items: center;
   }
+}
+
+.owner-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .primary-line {

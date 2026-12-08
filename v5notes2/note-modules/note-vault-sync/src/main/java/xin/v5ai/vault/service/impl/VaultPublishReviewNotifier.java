@@ -33,6 +33,7 @@ public class VaultPublishReviewNotifier {
 
     private static final String CONFIG_PREFIX = "vault.";
     private static final String MAIL_COOLDOWN_KEY_PREFIX = "vault:publish:review:mail:";
+    private static final String REPORT_COOLDOWN_KEY_PREFIX = "vault:publish:report:mail:";
     private static final Duration MAIL_COOLDOWN_TTL = Duration.ofMinutes(5);
     private static final int MAX_EXCERPT_LEN = 200;
     private static final DateTimeFormatter TIME_FMT =
@@ -48,6 +49,19 @@ public class VaultPublishReviewNotifier {
         String changeSummary,
         String contentExcerpt,
         Date submittedAt
+    ) {
+    }
+
+    public record ReportNotifyPayload(
+        String ownerType,
+        Long ownerId,
+        String title,
+        String targetRef,
+        String pagePath,
+        String reasonType,
+        String description,
+        String reporterIp,
+        Date reportedAt
     ) {
     }
 
@@ -116,6 +130,78 @@ public class VaultPublishReviewNotifier {
         }
     }
 
+    @Async
+    public void notifyReport(ReportNotifyPayload payload) {
+        if (payload == null || payload.ownerId() == null) {
+            return;
+        }
+        try {
+            if (mailProperties == null || !Boolean.TRUE.equals(mailProperties.getEnabled())) {
+                return;
+            }
+            Map<String, String> cfg = readPublishConfigMap();
+            String recipients = resolveRecipients(cfg.get(VaultPublishServiceImpl.KEY_REVIEW_NOTIFY_ADMIN_EMAIL));
+            if (StringUtils.isBlank(recipients)) {
+                return;
+            }
+            if (!acquireCooldown(REPORT_COOLDOWN_KEY_PREFIX, payload.ownerType(), payload.ownerId())) {
+                return;
+            }
+            if (Boolean.TRUE.equals(mailProperties.getDryRun())) {
+                log.warn("mail.dry-run=true，跳过内容举报通知邮件。ownerType={}, ownerId={}, to={}",
+                    payload.ownerType(), payload.ownerId(), recipients);
+                return;
+            }
+            String typeLabel = "share".equals(payload.ownerType()) ? "单篇分享" : "发布站点";
+            String safeTitle = escapeHtml(StringUtils.blankToDefault(payload.title(), "未命名"));
+            String subject = "[V5Notes 内容举报] 收到新举报：" + typeLabel + "《" + StringUtils.blankToDefault(payload.title(), "未命名") + "》";
+            String timeStr = payload.reportedAt() == null ? "-" : TIME_FMT.format(payload.reportedAt().toInstant());
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2937;line-height:1.6;\">");
+            sb.append("<h3 style=\"margin:0 0 12px;color:#b91c1c;\">收到新的公开内容举报</h3>");
+            sb.append("<table style=\"border-collapse:collapse;width:100%;max-width:600px;font-size:14px;\">");
+            appendRow(sb, "内容类型", escapeHtml(typeLabel));
+            appendRow(sb, "标题", safeTitle);
+            appendRow(sb, "目标标识", escapeHtml(StringUtils.blankToDefault(payload.targetRef(), "-")));
+            if (StringUtils.isNotBlank(payload.pagePath())) {
+                appendRow(sb, "涉及页面", escapeHtml(payload.pagePath()));
+            }
+            appendRow(sb, "举报原因", escapeHtml(formatReasonLabel(payload.reasonType())));
+            if (StringUtils.isNotBlank(payload.description())) {
+                appendRow(sb, "补充说明", escapeHtml(payload.description()));
+            }
+            appendRow(sb, "举报来源 IP", escapeHtml(StringUtils.blankToDefault(payload.reporterIp(), "-")));
+            appendRow(sb, "举报时间", escapeHtml(timeStr));
+            sb.append("</table>");
+            String baseUrl = StringUtils.trim(cfg.get(VaultPublishServiceImpl.KEY_ADMIN_BASE_URL));
+            if (StringUtils.isNotBlank(baseUrl)) {
+                String normalizedBase = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+                String reportUrl = normalizedBase + "/vault/publish?tab=reports";
+                sb.append("<p style=\"margin-top:16px;\">");
+                sb.append("<a href=\"").append(escapeHtml(reportUrl))
+                    .append("\" style=\"display:inline-block;padding:8px 18px;background:#dc2626;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;\">前往后台处理举报</a>");
+                sb.append("</p>");
+            }
+            sb.append("</div>");
+            sendHtmlMail(recipients, subject, sb.toString());
+        } catch (Exception ex) {
+            log.warn("内容举报通知邮件发送失败 ownerType={}, ownerId={}, err={}",
+                payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
+        }
+    }
+
+    private static String formatReasonLabel(String reasonType) {
+        if (reasonType == null) return "其他";
+        return switch (reasonType) {
+            case "illegal" -> "违法违规";
+            case "porn" -> "色情低俗";
+            case "scam" -> "诈骗引流";
+            case "copyright" -> "侵权抄袭";
+            default -> "其他";
+        };
+    }
+
     protected void sendHtmlMail(String recipients, String subject, String html) {
         MailBuilder.of()
             .to(recipients)
@@ -138,15 +224,19 @@ public class VaultPublishReviewNotifier {
     }
 
     private boolean acquireCooldown(String ownerType, Long ownerId) {
+        return acquireCooldown(MAIL_COOLDOWN_KEY_PREFIX, ownerType, ownerId);
+    }
+
+    private boolean acquireCooldown(String prefix, String ownerType, Long ownerId) {
         if (redissonClient == null) {
             return true;
         }
         try {
-            String key = MAIL_COOLDOWN_KEY_PREFIX + ownerType + ":" + ownerId;
+            String key = prefix + ownerType + ":" + ownerId;
             RBucket<String> bucket = redissonClient.getBucket(key);
             return bucket.setIfAbsent("1", MAIL_COOLDOWN_TTL);
         } catch (Exception ex) {
-            log.warn("发布审批邮件冷却键操作异常，降级放行: {}", ex.getMessage());
+            log.warn("邮件冷却键操作异常，降级放行: {}", ex.getMessage());
             return true;
         }
     }

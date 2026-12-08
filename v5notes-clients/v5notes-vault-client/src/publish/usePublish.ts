@@ -63,6 +63,9 @@ export function usePublish(account: AccountHandle) {
     shareEnabled: false,
     sitePublishEnabled: false,
     reviewRequired: false,
+    publishBanned: false,
+    publishBanReason: null,
+    publishBanUntil: null,
   })
   const featuresProbed = ref(false)
   const loading = ref(false)
@@ -98,7 +101,14 @@ export function usePublish(account: AccountHandle) {
 
   async function probeFeatures(): Promise<PublishFeatures> {
     if (!account.loggedIn.value || !account.server.value.trim()) {
-      features.value = { shareEnabled: false, sitePublishEnabled: false, reviewRequired: false }
+      features.value = {
+        shareEnabled: false,
+        sitePublishEnabled: false,
+        reviewRequired: false,
+        publishBanned: false,
+        publishBanReason: null,
+        publishBanUntil: null,
+      }
       featuresProbed.value = false
       return features.value
     }
@@ -108,10 +118,20 @@ export function usePublish(account: AccountHandle) {
         shareEnabled: Boolean(next?.shareEnabled),
         sitePublishEnabled: Boolean(next?.sitePublishEnabled),
         reviewRequired: Boolean(next?.reviewRequired),
+        publishBanned: Boolean(next?.publishBanned),
+        publishBanReason: next?.publishBanReason ?? null,
+        publishBanUntil: next?.publishBanUntil ?? null,
       }
       featuresProbed.value = true
     } catch {
-      features.value = { shareEnabled: false, sitePublishEnabled: false, reviewRequired: false }
+      features.value = {
+        shareEnabled: false,
+        sitePublishEnabled: false,
+        reviewRequired: false,
+        publishBanned: false,
+        publishBanReason: null,
+        publishBanUntil: null,
+      }
       featuresProbed.value = false
     }
     return features.value
@@ -186,6 +206,8 @@ export function usePublish(account: AccountHandle) {
         features.value = { ...features.value, shareEnabled: false }
       } else if (error.businessCode === 'vault.publish.site-disabled') {
         features.value = { ...features.value, sitePublishEnabled: false }
+      } else if (error.businessCode === 'VAULT_PUBLISH_USER_BANNED') {
+        features.value = { ...features.value, publishBanned: true, publishBanReason: error.message }
       }
     }
   }

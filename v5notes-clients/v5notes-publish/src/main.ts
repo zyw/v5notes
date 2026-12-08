@@ -7,10 +7,12 @@ import {
   PublicApiError,
   resolveCustomDomain,
   searchPublicSite,
+  submitPublicReport,
   unlockPublicShare,
   unlockPublicSite,
   type PublicPageMeta,
   type PublicPagePayload,
+  type PublicReportReason,
   type PublicSearchHit,
   type PublicSharePayload,
   type PublicSitePayload,
@@ -746,6 +748,15 @@ function renderPasswordGate(title: string): string {
   `
 }
 
+function renderDisclaimerFooter(): string {
+  return `
+    <footer class="pub-article-footer">
+      <span>本文由用户自行发布，不代表 V5Notes 立场</span>
+      <button type="button" class="pub-report-trigger" id="pub-report-open">举报内容</button>
+    </footer>
+  `
+}
+
 function renderCommonOverlays(): string {
   return `
     <div class="pub-lightbox" id="pub-lightbox" role="dialog" aria-modal="true" aria-label="图片预览">
@@ -753,6 +764,27 @@ function renderCommonOverlays(): string {
         <img id="pub-lightbox-img" src="" alt="" />
         <div class="pub-lightbox-caption" id="pub-lightbox-caption"></div>
       </div>
+    </div>
+    <div class="pub-report-modal" id="pub-report-modal" role="dialog" aria-modal="true" aria-labelledby="pub-report-title">
+      <form class="pub-report-card" id="pub-report-form">
+        <div class="pub-report-head">
+          <h2 id="pub-report-title">举报违规内容</h2>
+          <button type="button" class="pub-report-close" id="pub-report-close" aria-label="关闭">${ICONS.close}</button>
+        </div>
+        <div class="pub-report-reasons" role="radiogroup" aria-label="举报原因">
+          <label class="pub-report-reason"><input type="radio" name="reasonType" value="illegal" checked />违法违规</label>
+          <label class="pub-report-reason"><input type="radio" name="reasonType" value="porn" />色情低俗</label>
+          <label class="pub-report-reason"><input type="radio" name="reasonType" value="scam" />诈骗引流</label>
+          <label class="pub-report-reason"><input type="radio" name="reasonType" value="copyright" />侵权抄袭</label>
+          <label class="pub-report-reason"><input type="radio" name="reasonType" value="other" />其他</label>
+        </div>
+        <textarea class="pub-report-textarea" id="pub-report-desc" maxlength="1000" placeholder="可选：补充具体违规位置或说明"></textarea>
+        <p class="pub-report-msg" id="pub-report-msg" role="status"></p>
+        <div class="pub-report-actions">
+          <button type="button" class="pub-icon-btn" id="pub-report-cancel">取消</button>
+          <button type="submit" class="pub-primary-btn" id="pub-report-submit">提交举报</button>
+        </div>
+      </form>
     </div>
     <button type="button" class="pub-back-top" id="pub-back-top" aria-label="返回顶部" title="返回顶部">
       ${ICONS.arrowUp}
@@ -1445,6 +1477,7 @@ function render(): void {
         <article class="pub-article-inner">
           ${renderMetaBar(updatedText, content)}
           <div class="pub-prose" id="pub-prose">${rendered.html}</div>
+          ${renderDisclaimerFooter()}
         </article>
         ${renderOutlineHtml(rendered.outline)}
       </main>
@@ -1510,6 +1543,7 @@ function render(): void {
           <article class="pub-article-inner">
             ${renderMetaBar(publishedText, content)}
             <div class="pub-prose" id="pub-prose">${rendered.html}</div>
+            ${renderDisclaimerFooter()}
           </article>
         </main>
         ${renderOutlineHtml(rendered.outline)}
@@ -1636,6 +1670,63 @@ function bindCommonEvents(): void {
   // Back to top
   document.getElementById('pub-back-top')?.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  })
+
+  // Content report modal
+  const reportModal = document.getElementById('pub-report-modal')
+  const reportForm = document.getElementById('pub-report-form') as HTMLFormElement | null
+  const reportDesc = document.getElementById('pub-report-desc') as HTMLTextAreaElement | null
+  const reportMsg = document.getElementById('pub-report-msg')
+  const reportSubmit = document.getElementById('pub-report-submit') as HTMLButtonElement | null
+  const closeReportModal = () => reportModal?.classList.remove('open')
+
+  document.getElementById('pub-report-open')?.addEventListener('click', () => {
+    if (reportMsg) {
+      reportMsg.textContent = ''
+      reportMsg.className = 'pub-report-msg'
+    }
+    if (reportDesc) reportDesc.value = ''
+    if (reportSubmit) reportSubmit.disabled = false
+    reportModal?.classList.add('open')
+  })
+  document.getElementById('pub-report-close')?.addEventListener('click', closeReportModal)
+  document.getElementById('pub-report-cancel')?.addEventListener('click', closeReportModal)
+  reportModal?.addEventListener('click', e => {
+    if (e.target === reportModal) closeReportModal()
+  })
+  reportForm?.addEventListener('submit', async e => {
+    e.preventDefault()
+    const checked = reportForm.querySelector<HTMLInputElement>('input[name="reasonType"]:checked')
+    const reasonType = (checked?.value || 'other') as PublicReportReason
+    const isSite = Boolean(state.site && !state.site.locked)
+    const ownerType: 'share' | 'site' = isSite ? 'site' : 'share'
+    const targetKey = isSite ? state.siteSlug : state.shareToken
+    if (!targetKey) return
+    if (reportSubmit) reportSubmit.disabled = true
+    if (reportMsg) {
+      reportMsg.textContent = ''
+      reportMsg.className = 'pub-report-msg'
+    }
+    try {
+      await submitPublicReport({
+        ownerType,
+        targetKey,
+        pagePath: isSite ? state.activePage?.relPath : undefined,
+        reasonType,
+        description: reportDesc?.value.trim() || undefined,
+      })
+      if (reportMsg) {
+        reportMsg.textContent = '举报已提交，感谢反馈，管理员将尽快核查处理。'
+        reportMsg.className = 'pub-report-msg is-ok'
+      }
+      window.setTimeout(closeReportModal, 1400)
+    } catch (err) {
+      if (reportSubmit) reportSubmit.disabled = false
+      if (reportMsg) {
+        reportMsg.textContent = err instanceof Error ? err.message : '提交失败，请稍后重试'
+        reportMsg.className = 'pub-report-msg is-err'
+      }
+    }
   })
 }
 

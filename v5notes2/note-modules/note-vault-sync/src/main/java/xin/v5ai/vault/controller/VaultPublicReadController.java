@@ -211,6 +211,13 @@ public class VaultPublicReadController {
         return builder.body(data);
     }
 
+    @PostMapping("/reports")
+    public R<Void> submitReport(@Valid @RequestBody xin.v5ai.vault.domain.bo.VaultPublicReportBo bo,
+                                HttpServletRequest request) {
+        publishService.submitPublicReport(bo, ServletUtils.getClientIP(request));
+        return R.ok();
+    }
+
     private static boolean isInlineSafeMime(String rawMime) {
         if (rawMime == null || rawMime.isBlank()) {
             return false;

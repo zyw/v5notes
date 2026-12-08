@@ -9,6 +9,9 @@ export interface PublishFeatures {
   shareEnabled: boolean
   sitePublishEnabled: boolean
   reviewRequired?: boolean
+  publishBanned?: boolean
+  publishBanReason?: string | null
+  publishBanUntil?: string | null
 }
 
 export type ShareExpiresIn = '7d' | '30d' | 'never'

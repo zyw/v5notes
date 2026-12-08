@@ -10,6 +10,7 @@ export interface VaultAdminPublishConfig {
   allowedAssetMimes: string;
   sensitiveWordEnabled: boolean;
   pendingReviewCount: number;
+  pendingReportCount: number;
   activeShareCount: number;
   revokedShareCount: number;
   siteCount: number;
@@ -47,6 +48,7 @@ export interface VaultAdminShare {
   userId: string;
   userName?: string;
   nickName?: string;
+  userPublishBanned?: boolean;
   vaultId?: string;
   vaultName?: string;
   localVaultKey: string;
@@ -98,6 +100,7 @@ export interface VaultAdminSite {
   userId: string;
   userName?: string;
   nickName?: string;
+  userPublishBanned?: boolean;
   vaultId?: string;
   vaultName?: string;
   localVaultKey: string;
@@ -214,4 +217,51 @@ export interface VaultAdminReviewQuery {
   ownerType?: string;
   reviewStatus?: string;
   keyword?: string;
+}
+
+export type VaultReportReason = 'illegal' | 'porn' | 'scam' | 'copyright' | 'other' | string;
+export type VaultReportStatus = 'pending' | 'resolved' | 'ignored' | string;
+export type VaultReportHandleAction = 'ignore' | 'takedown' | 'takedown_and_ban';
+
+export interface VaultAdminReport {
+  reportId: string;
+  ownerType: 'share' | 'site';
+  ownerId: string;
+  pagePath?: string;
+  targetTitle?: string;
+  targetRef?: string;
+  publicUrl?: string;
+  authorUserId?: string;
+  authorUserName?: string;
+  authorNickName?: string;
+  authorPublishBanned?: boolean;
+  reasonType: VaultReportReason;
+  description?: string;
+  reporterIp?: string;
+  status: VaultReportStatus;
+  handleAction?: string;
+  handleRemark?: string;
+  handledAt?: string;
+  createTime?: string;
+}
+
+export interface VaultAdminReportQuery {
+  pageNum: number;
+  pageSize: number;
+  status?: string;
+  ownerType?: string;
+  reasonType?: string;
+  keyword?: string;
+}
+
+export interface VaultAdminReportHandleForm {
+  action: VaultReportHandleAction;
+  remark?: string;
+}
+
+export interface VaultAdminUserBanForm {
+  banned: boolean;
+  reason?: string;
+  banUntil?: string;
+  takedownExisting?: boolean;
 }

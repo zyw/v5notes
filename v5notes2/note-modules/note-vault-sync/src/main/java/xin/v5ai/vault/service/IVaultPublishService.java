@@ -24,6 +24,10 @@ public interface IVaultPublishService {
 
     VaultPublishFeaturesVo getFeatures();
 
+    default VaultPublishFeaturesVo getFeatures(Long userId) {
+        return getFeatures();
+    }
+
     List<VaultShareVo> listShares(Long userId, String localVaultKey);
 
     VaultShareVo upsertShare(Long userId, VaultShareUpsertBo bo);
@@ -75,4 +79,6 @@ public interface IVaultPublishService {
     List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId);
 
     VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId);
+
+    void submitPublicReport(xin.v5ai.vault.domain.bo.VaultPublicReportBo bo, String clientIp);
 }
