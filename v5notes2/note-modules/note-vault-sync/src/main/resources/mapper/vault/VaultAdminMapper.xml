@@ -423,7 +423,7 @@
             n.user_id AS userId,
             u.user_name AS userName,
             u.nick_name AS nickName,
-            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
+            CASE WHEN COALESCE(q.publish_banned, '0') = '1' AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
             n.vault_id AS vaultId,
             vs.name AS vaultName,
             n.local_vault_key AS localVaultKey,
@@ -482,7 +482,7 @@
             s.user_id AS userId,
             u.user_name AS userName,
             u.nick_name AS nickName,
-            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
+            CASE WHEN COALESCE(q.publish_banned, '0') = '1' AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
             s.vault_id AS vaultId,
             vs.name AS vaultName,
             s.local_vault_key AS localVaultKey,
@@ -505,7 +505,7 @@
              FROM vault_publish_daily_stat d
              WHERE d.owner_type = 'site' AND d.owner_id = s.id) AS totalViews,
             s.custom_domain AS customDomain,
-            COALESCE(s.domain_verified, 0) AS domainVerified,
+            COALESCE(s.domain_verified, false) AS domainVerified,
             s.domain_verified_at AS domainVerifiedAt,
             s.last_publish_at AS lastPublishAt,
             s.create_time AS createTime,
@@ -534,7 +534,7 @@
             s.user_id AS userId,
             u.user_name AS userName,
             u.nick_name AS nickName,
-            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
+            CASE WHEN COALESCE(q.publish_banned, '0') = '1' AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS userPublishBanned,
             s.vault_id AS vaultId,
             vs.name AS vaultName,
             s.local_vault_key AS localVaultKey,
@@ -557,7 +557,7 @@
              FROM vault_publish_daily_stat d
              WHERE d.owner_type = 'site' AND d.owner_id = s.id) AS totalViews,
             s.custom_domain AS customDomain,
-            COALESCE(s.domain_verified, 0) AS domainVerified,
+            COALESCE(s.domain_verified, false) AS domainVerified,
             s.domain_verified_at AS domainVerifiedAt,
             s.last_publish_at AS lastPublishAt,
             s.create_time AS createTime,
@@ -574,8 +574,8 @@
         FROM (
             SELECT
                 'share' AS ownerType,
-                CAST(n.id AS CHAR) AS ownerId,
-                CAST(n.user_id AS CHAR) AS userId,
+                n.id AS ownerId,
+                n.user_id AS userId,
                 u.user_name AS userName,
                 u.nick_name AS nickName,
                 n.title AS title,
@@ -595,8 +595,8 @@
             UNION ALL
             SELECT
                 'site' AS ownerType,
-                CAST(s.id AS CHAR) AS ownerId,
-                CAST(s.user_id AS CHAR) AS userId,
+                s.id AS ownerId,
+                s.user_id AS userId,
                 u.user_name AS userName,
                 u.nick_name AS nickName,
                 s.title AS title,
@@ -632,9 +632,9 @@
 
     <select id="selectReportPage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminReportVo">
         SELECT
-            CAST(r.id AS CHAR) AS reportId,
+            r.id AS reportId,
             r.owner_type AS ownerType,
-            CAST(r.owner_id AS CHAR) AS ownerId,
+            r.owner_id AS ownerId,
             r.page_path AS pagePath,
             COALESCE(n.title, s.title) AS targetTitle,
             COALESCE(n.source_path, s.slug) AS targetRef,
@@ -643,10 +643,10 @@
                 WHEN r.owner_type = 'site' AND s.slug IS NOT NULL THEN CONCAT('/p/', s.slug)
                 ELSE NULL
             END AS publicUrl,
-            CAST(COALESCE(n.user_id, s.user_id) AS CHAR) AS authorUserId,
+            COALESCE(n.user_id, s.user_id) AS authorUserId,
             u.user_name AS authorUserName,
             u.nick_name AS authorNickName,
-            CASE WHEN COALESCE(q.publish_banned, 0) = 1 AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS authorPublishBanned,
+            CASE WHEN COALESCE(q.publish_banned, '0') = '1' AND (q.publish_ban_until IS NULL OR q.publish_ban_until &gt; CURRENT_TIMESTAMP) THEN 1 ELSE 0 END AS authorPublishBanned,
             r.reason_type AS reasonType,
             r.description AS description,
             r.reporter_ip AS reporterIp,
