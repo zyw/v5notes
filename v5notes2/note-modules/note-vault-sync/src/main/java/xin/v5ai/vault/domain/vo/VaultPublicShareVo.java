@@ -19,4 +19,8 @@ public class VaultPublicShareVo {
     private Date expiresAt;
 
     private List<VaultPublicAssetVo> assets;
+
+    private String disclaimerZh;
+
+    private String disclaimerEn;
 }

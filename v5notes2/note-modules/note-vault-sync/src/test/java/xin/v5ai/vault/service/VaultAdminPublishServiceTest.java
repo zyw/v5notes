@@ -100,6 +100,8 @@ class VaultAdminPublishServiceTest {
         assertTrue(initial.isShareEnabled());
         assertFalse(initial.isSitePublishEnabled());
         assertTrue(initial.isBlockPublicReadWhenDisabled());
+        assertEquals(VaultPublishServiceImpl.DEFAULT_DISCLAIMER_ZH, initial.getDisclaimerZh());
+        assertEquals(VaultPublishServiceImpl.DEFAULT_DISCLAIMER_EN, initial.getDisclaimerEn());
         assertEquals(4L, initial.getActiveShareCount());
         assertEquals(15L, initial.getTotalPublishedPages());
         assertEquals(20480L, initial.getTotalBytes());
@@ -108,12 +110,16 @@ class VaultAdminPublishServiceTest {
         bo.setShareEnabled(false);
         bo.setSitePublishEnabled(true);
         bo.setBlockPublicReadWhenDisabled(false);
+        bo.setDisclaimerZh("  自定义中文免责声明  ");
+        bo.setDisclaimerEn("  Custom English disclaimer  ");
 
         service.updateConfig(bo);
 
         verify(adminMapper).updateSysConfigValue(VaultPublishServiceImpl.KEY_SHARE_ENABLE, "false");
         verify(adminMapper).updateSysConfigValue(VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE, "true");
         verify(adminMapper).updateSysConfigValue(VaultPublishServiceImpl.KEY_BLOCK_PUBLIC_WHEN_DISABLED, "false");
+        verify(adminMapper).updateSysConfigValue(VaultPublishServiceImpl.KEY_DISCLAIMER_ZH, "自定义中文免责声明");
+        verify(adminMapper).updateSysConfigValue(VaultPublishServiceImpl.KEY_DISCLAIMER_EN, "Custom English disclaimer");
     }
 
     @Test

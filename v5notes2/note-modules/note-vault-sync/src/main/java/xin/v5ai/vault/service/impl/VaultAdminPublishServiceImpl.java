@@ -257,6 +257,10 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         vo.setAllowedAssetMimes(cfg.getOrDefault(VaultPublishServiceImpl.KEY_ALLOWED_ASSET_MIMES,
             VaultPublishServiceImpl.DEFAULT_ALLOWED_ASSET_MIMES));
         vo.setSensitiveWordEnabled(parseBool(cfg.get(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE), false));
+        vo.setDisclaimerZh(cfg.getOrDefault(VaultPublishServiceImpl.KEY_DISCLAIMER_ZH,
+            VaultPublishServiceImpl.DEFAULT_DISCLAIMER_ZH));
+        vo.setDisclaimerEn(cfg.getOrDefault(VaultPublishServiceImpl.KEY_DISCLAIMER_EN,
+            VaultPublishServiceImpl.DEFAULT_DISCLAIMER_EN));
         vo.setPendingReviewCount(toLong(counts, "pendingReviewCount"));
         vo.setPendingReportCount(toLong(counts, "pendingReportCount"));
         vo.setActiveShareCount(toLong(counts, "activeShareCount"));
@@ -306,6 +310,16 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE,
                 String.valueOf(Boolean.TRUE.equals(bo.getSensitiveWordEnabled())));
             evictSysConfigCache(VaultPublishServiceImpl.KEY_SENSITIVE_WORD_ENABLE);
+        }
+        if (bo.getDisclaimerZh() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_DISCLAIMER_ZH,
+                bo.getDisclaimerZh().trim());
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_DISCLAIMER_ZH);
+        }
+        if (bo.getDisclaimerEn() != null) {
+            adminMapper.updateSysConfigValue(VaultPublishServiceImpl.KEY_DISCLAIMER_EN,
+                bo.getDisclaimerEn().trim());
+            evictSysConfigCache(VaultPublishServiceImpl.KEY_DISCLAIMER_EN);
         }
         return getConfig();
     }

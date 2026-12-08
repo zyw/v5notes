@@ -888,6 +888,22 @@
             <el-form-item :label="$t('vault.publish.sensitiveWordEnableLabel')">
               <el-switch v-model="configForm.sensitiveWordEnabled" />
             </el-form-item>
+            <el-form-item :label="$t('vault.publish.disclaimerZhLabel')">
+              <el-input
+                v-model="configForm.disclaimerZh"
+                :placeholder="$t('vault.publish.disclaimerZhPh')"
+                maxlength="500"
+                clearable
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.disclaimerEnLabel')">
+              <el-input
+                v-model="configForm.disclaimerEn"
+                :placeholder="$t('vault.publish.disclaimerEnPh')"
+                maxlength="500"
+                clearable
+              />
+            </el-form-item>
             <el-form-item>
               <el-button
                 v-hasPermi="['vault:publish:config']"
@@ -1083,7 +1099,9 @@ const configForm = ref<VaultAdminPublishConfigForm>({
   reviewNotifyAdminEmail: '',
   adminBaseUrl: '',
   allowedAssetMimes: '',
-  sensitiveWordEnabled: false
+  sensitiveWordEnabled: false,
+  disclaimerZh: '',
+  disclaimerEn: ''
 });
 
 const reviewLoading = ref(false);
@@ -1262,7 +1280,9 @@ const loadConfig = async () => {
       reviewNotifyAdminEmail: res.data.reviewNotifyAdminEmail || '',
       adminBaseUrl: res.data.adminBaseUrl || '',
       allowedAssetMimes: res.data.allowedAssetMimes || '',
-      sensitiveWordEnabled: Boolean(res.data.sensitiveWordEnabled)
+      sensitiveWordEnabled: Boolean(res.data.sensitiveWordEnabled),
+      disclaimerZh: res.data.disclaimerZh ?? '',
+      disclaimerEn: res.data.disclaimerEn ?? ''
     };
   } finally {
     configLoading.value = false;

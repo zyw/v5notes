@@ -49,6 +49,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     public static final String KEY_ADMIN_BASE_URL = "vault.publish.adminBaseUrl";
     public static final String KEY_ALLOWED_ASSET_MIMES = "vault.publish.allowedAssetMimes";
     public static final String KEY_SENSITIVE_WORD_ENABLE = "vault.publish.sensitiveWord.enable";
+    public static final String KEY_DISCLAIMER_ZH = "vault.publish.disclaimer.zh";
+    public static final String KEY_DISCLAIMER_EN = "vault.publish.disclaimer.en";
+    public static final String DEFAULT_DISCLAIMER_ZH = "本文由用户自行发布，不代表 V5Notes 立场";
+    public static final String DEFAULT_DISCLAIMER_EN = "Published by the user. Views expressed do not represent V5Notes.";
     public static final String DEFAULT_ALLOWED_ASSET_MIMES =
         "image/png,image/jpeg,image/webp,image/gif,image/avif,application/pdf,audio/mpeg,audio/mp4,audio/ogg,audio/wav,video/mp4,video/webm";
     public static final String REVIEW_APPROVED = "approved";
@@ -1047,6 +1051,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
         vo.setContent(share.getContent());
         vo.setAssets(listPublicAssets(OWNER_SHARE, share.getId()));
+        Map<String, String> cfg = readPublishConfigMap();
+        vo.setDisclaimerZh(cfg.getOrDefault(KEY_DISCLAIMER_ZH, DEFAULT_DISCLAIMER_ZH));
+        vo.setDisclaimerEn(cfg.getOrDefault(KEY_DISCLAIMER_EN, DEFAULT_DISCLAIMER_EN));
         return vo;
     }
 
@@ -1100,6 +1107,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 : pages.stream().filter(p -> p.getRelPath().equals(targetPath)).findFirst().orElse(pages.get(0));
             vo.setHomePage(loadPublicPageVo(site.getId(), homeMeta.getRelPath()));
         }
+        Map<String, String> cfg = readPublishConfigMap();
+        vo.setDisclaimerZh(cfg.getOrDefault(KEY_DISCLAIMER_ZH, DEFAULT_DISCLAIMER_ZH));
+        vo.setDisclaimerEn(cfg.getOrDefault(KEY_DISCLAIMER_EN, DEFAULT_DISCLAIMER_EN));
         if (!isOwner) {
             recordDailyView(OWNER_SITE, site.getId());
         }

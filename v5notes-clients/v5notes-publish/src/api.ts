@@ -13,6 +13,8 @@ export interface PublicSharePayload {
   updatedAt: string | null
   expiresAt: string | null
   assets: PublicAsset[] | null
+  disclaimerZh?: string | null
+  disclaimerEn?: string | null
 }
 
 export interface PublicPageMeta {
@@ -55,6 +57,8 @@ export interface PublicSitePayload {
   pages: PublicPageMeta[] | null
   homePage: PublicPagePayload | null
   assets: PublicAsset[] | null
+  disclaimerZh?: string | null
+  disclaimerEn?: string | null
 }
 
 export class PublicApiError extends Error {

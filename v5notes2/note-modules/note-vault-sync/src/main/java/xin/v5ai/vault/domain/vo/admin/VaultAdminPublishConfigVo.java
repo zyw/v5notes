@@ -24,6 +24,10 @@ public class VaultAdminPublishConfigVo {
 
     private boolean sensitiveWordEnabled;
 
+    private String disclaimerZh;
+
+    private String disclaimerEn;
+
     private long pendingReviewCount;
 
     private long pendingReportCount;

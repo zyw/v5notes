@@ -9,6 +9,8 @@ export interface VaultAdminPublishConfig {
   adminBaseUrl: string;
   allowedAssetMimes: string;
   sensitiveWordEnabled: boolean;
+  disclaimerZh: string;
+  disclaimerEn: string;
   pendingReviewCount: number;
   pendingReportCount: number;
   activeShareCount: number;
@@ -30,6 +32,8 @@ export interface VaultAdminPublishConfigForm {
   adminBaseUrl: string;
   allowedAssetMimes: string;
   sensitiveWordEnabled: boolean;
+  disclaimerZh: string;
+  disclaimerEn: string;
 }
 
 export interface VaultAdminPublishAsset {

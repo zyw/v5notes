@@ -27,4 +27,8 @@ public class VaultAdminPublishConfigBo {
     private String allowedAssetMimes;
 
     private Boolean sensitiveWordEnabled;
+
+    private String disclaimerZh;
+
+    private String disclaimerEn;
 }

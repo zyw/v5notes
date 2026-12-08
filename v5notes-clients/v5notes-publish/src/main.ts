@@ -748,10 +748,40 @@ function renderPasswordGate(title: string): string {
   `
 }
 
-function renderDisclaimerFooter(): string {
+const DEFAULT_DISCLAIMER_ZH = '本文由用户自行发布，不代表 V5Notes 立场'
+const DEFAULT_DISCLAIMER_EN = 'Published by the user. Views expressed do not represent V5Notes.'
+
+function isChineseBrowserLocale(): boolean {
+  const langs = navigator.languages?.length ? navigator.languages : [navigator.language]
+  for (const raw of langs) {
+    if (!raw) continue
+    const lower = raw.trim().toLowerCase()
+    if (lower.startsWith('zh')) return true
+    if (lower) return false
+  }
+  return true
+}
+
+function resolveDisclaimerText(
+  source?: { disclaimerZh?: string | null; disclaimerEn?: string | null } | null,
+): string {
+  const hasServerFields = source != null && (source.disclaimerZh !== undefined || source.disclaimerEn !== undefined)
+  const zh = hasServerFields ? (source.disclaimerZh || '').trim() : DEFAULT_DISCLAIMER_ZH
+  const en = hasServerFields ? (source.disclaimerEn || '').trim() : DEFAULT_DISCLAIMER_EN
+  if (!zh && !en) return ''
+  return isChineseBrowserLocale() ? zh || en : en || zh
+}
+
+function renderDisclaimerFooter(
+  source?: { disclaimerZh?: string | null; disclaimerEn?: string | null } | null,
+): string {
+  const disclaimer = resolveDisclaimerText(source)
+  const disclaimerHtml = disclaimer
+    ? `<span>${escapeHtml(disclaimer)}</span>`
+    : '<span aria-hidden="true"></span>'
   return `
     <footer class="pub-article-footer">
-      <span>本文由用户自行发布，不代表 V5Notes 立场</span>
+      ${disclaimerHtml}
       <button type="button" class="pub-report-trigger" id="pub-report-open">举报内容</button>
     </footer>
   `
@@ -1477,7 +1507,7 @@ function render(): void {
         <article class="pub-article-inner">
           ${renderMetaBar(updatedText, content)}
           <div class="pub-prose" id="pub-prose">${rendered.html}</div>
-          ${renderDisclaimerFooter()}
+          ${renderDisclaimerFooter(state.share)}
         </article>
         ${renderOutlineHtml(rendered.outline)}
       </main>
@@ -1543,7 +1573,7 @@ function render(): void {
           <article class="pub-article-inner">
             ${renderMetaBar(publishedText, content)}
             <div class="pub-prose" id="pub-prose">${rendered.html}</div>
-            ${renderDisclaimerFooter()}
+            ${renderDisclaimerFooter(state.site)}
           </article>
         </main>
         ${renderOutlineHtml(rendered.outline)}

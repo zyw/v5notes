@@ -24,4 +24,8 @@ public class VaultPublicSiteVo {
     private VaultPublicPageVo homePage;
 
     private List<VaultPublicAssetVo> assets;
+
+    private String disclaimerZh;
+
+    private String disclaimerEn;
 }
