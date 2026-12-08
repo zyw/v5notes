@@ -144,9 +144,16 @@ describe('editor:extend markdown blocks', () => {
     const renderer = bridge.plugins[0].blocks![0]
     const hostEl = document.createElement('div')
     document.body.appendChild(hostEl)
+    const mockNode = {
+      type: 'code',
+      start: 0,
+      end: 25,
+      lang: 'mindmap',
+      children: [{ type: 'text', start: 11, end: 21, text: 'src=a.mind', children: [] }],
+    } as never
     const shell = renderer.render({
-      node: {} as never,
-      doc: '',
+      node: mockNode,
+      doc: '```mindmap\nsrc=a.mind\n```',
       source: 'src=a.mind',
       lang: 'mindmap',
       editable: false,

@@ -456,6 +456,7 @@ function looksLikeMindFileTarget(text: string): boolean {
   if (!clean || clean.includes('\n')) return false
   if (/^\[\[[^\]]+\.mind(?:\|[^\]]+)?\]\]$/i.test(clean)) return true
   const unquoted = clean.replace(/^["']|["']$/g, '')
+  if (/^(?:src|file|path)\s*=/i.test(unquoted)) return false
   return /\.mind$/i.test(unquoted) && !/^[#>\-*+]/.test(unquoted)
 }
 
@@ -518,16 +519,7 @@ export function parseMindMapBlockSource(source: string): ParsedMindMapBlock {
     }
   }
 
-  // 2. 单行裸 .mind 路径
-  if (looksLikeMindFileTarget(trimmed)) {
-    return {
-      kind: 'file',
-      target: trimmed,
-      height: DEFAULT_EMBED_HEIGHT,
-    }
-  }
-
-  // 3. 逐行提取前置指令（src/file/path/height/theme/layout）
+  // 2. 逐行提取前置指令（src/file/path/height/theme/layout），优先于裸路径匹配
   const lines = trimmed.split(/\r?\n/)
   const directives: Record<string, string> = {}
   let bodyStart = 0

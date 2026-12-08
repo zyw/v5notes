@@ -13,7 +13,7 @@ const MINDMAP_KIND = 'mindmap'
 const MINDMAP_PROVIDER_ID = 'v5-mindmap'
 
 const MINDMAP_TOOLBAR_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7.2 12h4.2c1.6 0 2-6 5.6-6M7.2 12h9.8M7.2 12h4.2c1.6 0 2 6 5.6 6"/></svg>'
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7.2 12h4.2c1.6 0 2-6 5.6-6M7.2 12h9.8M7.2 12h4.2c1.6 0 2 6 5.6 6"/></svg>'
 
 const INLINE_MINDMAP_TEMPLATE = [
   '```mindmap',

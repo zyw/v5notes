@@ -1,4 +1,11 @@
-import type { V5mdBlockRenderer, V5mdCommand, V5mdPlugin, V5mdSlashItem, V5mdToolbarItem } from '@v5md/view'
+import type {
+  BlockRenderContext,
+  V5mdBlockRenderer,
+  V5mdCommand,
+  V5mdPlugin,
+  V5mdSlashItem,
+  V5mdToolbarItem,
+} from '@v5md/view'
 import type {
   MarkdownBlockCommandContext,
   MarkdownBlockContext,
@@ -15,6 +22,8 @@ export interface MarkdownBlockBridgeOptions {
   openVaultFile: (relativePath: string) => Promise<void>
   listVaultFiles?: (extension?: string) => Promise<string[]>
   pickVaultFile?: (options?: VaultFilePickOptions) => Promise<string | null>
+  /** Optional factory (e.g. `@v5md/view`'s `createFencedWidgetShell`) to build the fenced block shell. */
+  createFencedShell?: (node: BlockRenderContext['node'], spec: { blockClass: string; previewClass: string }) => { root: HTMLElement }
 }
 
 interface MountedBlockRecord {
@@ -80,11 +89,18 @@ export function createMarkdownBlockBridge(
     const renderer: V5mdBlockRenderer = {
       id: rendererId,
       lang: [...block.lang],
-      render() {
+      render(ctx) {
+        if (options.createFencedShell) {
+          const { root } = options.createFencedShell(ctx.node, {
+            blockClass: `v5-md-block v5-md-block-${block.id}`,
+            previewClass: `v5-widget-preview v5-md-block-preview-${block.id}`,
+          })
+          return root
+        }
         const shell = document.createElement('div')
-        shell.className = 'v5-md-block-shell'
+        shell.className = `v5-md-block v5-md-block-${block.id}`
         const slot = document.createElement('div')
-        slot.className = 'v5-widget-preview'
+        slot.className = `v5-widget-preview v5-md-block-preview-${block.id}`
         slot.setAttribute('data-void', 'widget')
         shell.appendChild(slot)
         return shell

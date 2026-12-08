@@ -2,7 +2,7 @@
   "id": "v5-mindmap",
   "name": "思维导图",
   "kind": "plugin",
-  "version": "1.1.0",
+  "version": "1.2.2",
   "minAppVersion": "0.1.0",
   "description": "基于 SimpleMindMap 的思维导图编辑器（.mind）",
   "author": "v5notes",

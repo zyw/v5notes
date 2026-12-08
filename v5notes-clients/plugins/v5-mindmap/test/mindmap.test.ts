@@ -139,6 +139,13 @@ describe('serializer', () => {
       expect(bare.height).toBe('360px')
     }
 
+    const singleLineDirective = parseMindMapBlockSource('src=./第一个思维导图.mind')
+    expect(singleLineDirective.kind).toBe('file')
+    if (singleLineDirective.kind === 'file') {
+      expect(singleLineDirective.target).toBe('./第一个思维导图.mind')
+      expect(resolveVaultRelativePath('欢迎.md', singleLineDirective.target)).toBe('第一个思维导图.mind')
+    }
+
     const directive = parseMindMapBlockSource('src="架构/v5md 设计.mind"\nheight=480px\ntheme=rainbowCurve')
     expect(directive.kind).toBe('file')
     if (directive.kind === 'file') {

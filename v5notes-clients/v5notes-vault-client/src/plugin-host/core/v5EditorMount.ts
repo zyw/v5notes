@@ -1,7 +1,7 @@
 import { createApp, h, nextTick, ref, watch } from 'vue'
 import { createVideoPlugin, serializeVideoBlock, type VideoApi } from '@v5md/plugin-video'
 import { V5Editor } from '@v5md/vue'
-import type { Editor, V5mdPlugin, V5mdPluginHandle } from '@v5md/view'
+import { createFencedWidgetShell, type Editor, type V5mdPlugin, type V5mdPluginHandle } from '@v5md/view'
 import type {
   EditorFindOptions,
   EditorFindResult,
@@ -70,13 +70,16 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
       openVaultFile: (relativePath) => options.openVaultFile?.(relativePath) ?? Promise.resolve(),
       listVaultFiles: options.listVaultFiles,
       pickVaultFile: options.pickVaultFile,
+      createFencedShell: createFencedWidgetShell,
     })
 
   let blockBridge = buildBlockBridge()
+  let syncedBlocksRevision = markdownBlocksRevision.value
   let dynamicBlockHandles: V5mdPluginHandle<unknown>[] = []
 
-  const stopBlockWatch = watch(markdownBlocksRevision, () => {
+  function syncMarkdownBlockPlugins(): void {
     if (!editor) return
+    syncedBlocksRevision = markdownBlocksRevision.value
     for (const handle of dynamicBlockHandles) {
       try {
         handle.dispose()
@@ -101,6 +104,10 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
         console.error('[v5md] failed to install markdown block plugin', plugin.name, error)
       }
     }
+  }
+
+  const stopBlockWatch = watch(markdownBlocksRevision, () => {
+    syncMarkdownBlockPlugins()
   })
 
   const app = createApp({
@@ -130,6 +137,9 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
           },
           onReady: (instance: Editor) => {
             editor = instance
+            if (markdownBlocksRevision.value !== syncedBlocksRevision) {
+              syncMarkdownBlockPlugins()
+            }
             options.onReady?.()
           },
           onFindRequest: () => options.onFindRequest?.(),

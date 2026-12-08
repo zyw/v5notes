@@ -165,7 +165,34 @@ export async function mountEmbeddedMindMap(
   let mindMap: any = null
   let currentData: ResolvedEmbedData | null = null
   let currentCtx: MarkdownBlockContext = initialCtx
+  let pendingThemeHint: string | undefined = initialCtx.theme
+  let pendingSync = false
   let renderVersion = 0
+  let pendingRaf: number | null = null
+
+  function hasRenderableSize(): boolean {
+    if (destroyed || !canvasEl.isConnected) return false
+    const rect = canvasEl.getBoundingClientRect()
+    return rect.width > 0 && rect.height > 0
+  }
+
+  function safeResizeAndFit() {
+    if (destroyed || !mindMap || !hasRenderableSize()) return
+    try {
+      mindMap.resize()
+      mindMap.view.fit()
+    } catch {
+      /* ignore transient layout errors when container is hidden */
+    }
+  }
+
+  function scheduleFit() {
+    if (pendingRaf != null) cancelAnimationFrame(pendingRaf)
+    pendingRaf = requestAnimationFrame(() => {
+      pendingRaf = null
+      safeResizeAndFit()
+    })
+  }
 
   const getCssVars = () => {
     try {
@@ -227,12 +254,22 @@ export async function mountEmbeddedMindMap(
 
   function mountOrUpdateInstance(data: ResolvedEmbedData, themeHint?: string) {
     currentData = data
+    pendingThemeHint = themeHint
     rootEl.style.height = data.height
     badgeEl.textContent = data.label
     badgeEl.title = data.resolvedPath || data.label
     openBtn.style.display = data.resolvedPath ? '' : 'none'
     showStatus(null)
 
+    // 编辑器处于源码激活态（.v5-widget.v5-active）时预览槽 display: none（0×0），
+    // SimpleMindMap 构造与 resize 在 0×0 容器上会抛「容器元素el的宽高不能为0」；
+    // 延迟到容器恢复可见并获得非零尺寸时再挂载或同步。
+    if (!hasRenderableSize()) {
+      pendingSync = true
+      return
+    }
+
+    pendingSync = false
     const bundle = resolveThemeBundle(data.themeTemplate, themeHint)
 
     if (!mindMap) {
@@ -259,22 +296,20 @@ export async function mountEmbeddedMindMap(
         mouseScaleCenterUseMousePosition: true,
         initRootNodePosition: ['center', 'center'],
       })
-      requestAnimationFrame(() => {
-        if (destroyed || !mindMap) return
-        mindMap.resize()
-        mindMap.view.fit()
-      })
+      scheduleFit()
       return
     }
 
     mindMap.setLayout(data.layout)
     applyThemeToInstance(data, themeHint, false)
     mindMap.setData(data.root)
-    requestAnimationFrame(() => {
-      if (destroyed || !mindMap) return
-      mindMap.resize()
-      mindMap.view.fit()
-    })
+    scheduleFit()
+  }
+
+  function flushPendingRender() {
+    if (destroyed || !pendingSync || !currentData) return
+    if (!hasRenderableSize()) return
+    mountOrUpdateInstance(currentData, pendingThemeHint)
   }
 
   async function renderFromContext(ctx: MarkdownBlockContext) {
@@ -285,6 +320,7 @@ export async function mountEmbeddedMindMap(
     if (!outcome.ok) {
       rootEl.style.height = outcome.height
       currentData = null
+      pendingSync = false
       showStatus(outcome.message, { isError: true, pathHint: outcome.pathHint })
       return
     }
@@ -324,17 +360,37 @@ export async function mountEmbeddedMindMap(
   const resizeObserver =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
-          if (destroyed || !mindMap) return
+          if (destroyed) return
+          if (!hasRenderableSize()) return
+          if (pendingSync && currentData) {
+            flushPendingRender()
+            return
+          }
+          if (!mindMap) return
           if (resizeTimer) clearTimeout(resizeTimer)
           resizeTimer = setTimeout(() => {
-            if (!destroyed && mindMap) {
-              mindMap.resize()
-              mindMap.view.fit()
-            }
+            safeResizeAndFit()
           }, 80)
         })
       : null
   resizeObserver?.observe(canvasEl)
+
+  // 兼容 WKWebView：当外层 .v5-widget 退出激活态（移除 .v5-active，预览槽由 display:none 恢复可见）时，
+  // 立刻在下一帧检查并完成延迟挂载/同步，避免 ResizeObserver 遗漏或延迟。
+  let visibilityRaf: number | null = null
+  const widgetHost = rootEl.closest?.('.v5-widget') ?? null
+  const classObserver =
+    typeof MutationObserver !== 'undefined' && widgetHost
+      ? new MutationObserver(() => {
+          if (destroyed || !pendingSync) return
+          if (visibilityRaf != null) cancelAnimationFrame(visibilityRaf)
+          visibilityRaf = requestAnimationFrame(() => {
+            visibilityRaf = null
+            flushPendingRender()
+          })
+        })
+      : null
+  classObserver?.observe(widgetHost!, { attributes: true, attributeFilter: ['class'] })
 
   await renderFromContext(initialCtx)
 
@@ -345,11 +401,20 @@ export async function mountEmbeddedMindMap(
         nextCtx.source === currentCtx.source && nextCtx.notePath === currentCtx.notePath
       const themeChanged = nextCtx.theme !== currentCtx.theme
       currentCtx = nextCtx
-      if (sameSource && currentData && mindMap) {
+      if (sameSource && currentData) {
+        pendingThemeHint = nextCtx.theme
+        if (!hasRenderableSize()) {
+          if (!mindMap || themeChanged) pendingSync = true
+          return
+        }
+        if (!mindMap || pendingSync) {
+          flushPendingRender()
+          return
+        }
         if (themeChanged) {
           applyThemeToInstance(currentData, nextCtx.theme, currentData.themeTemplate === 'markmap')
         } else {
-          mindMap.resize()
+          safeResizeAndFit()
         }
         return
       }
@@ -359,8 +424,11 @@ export async function mountEmbeddedMindMap(
       if (destroyed) return
       destroyed = true
       renderVersion += 1
+      if (pendingRaf != null) cancelAnimationFrame(pendingRaf)
+      if (visibilityRaf != null) cancelAnimationFrame(visibilityRaf)
       if (resizeTimer) clearTimeout(resizeTimer)
       resizeObserver?.disconnect()
+      classObserver?.disconnect()
       canvasEl.removeEventListener('wheel', onWheelCapture, true)
       barEl.removeEventListener('mousedown', stopPointer)
       barEl.removeEventListener('click', stopPointer)
@@ -371,6 +439,7 @@ export async function mountEmbeddedMindMap(
       }
       mindMap = null
       currentData = null
+      pendingSync = false
       rootEl.remove()
       releaseStyles()
     },
