@@ -54,6 +54,13 @@ export async function installCatalogPackage(
   const dir = await extensionPath([baseDir, manifest.id])
   await store.mkdir(dir)
 
+  // 覆盖升级时清理旧版本遗留的多余文件，但保留插件全局配置 data.json。
+  const nextNames = new Set(Object.keys(pkg.files))
+  for (const entry of await store.readDir(dir)) {
+    if (entry.name === 'data.json' || nextNames.has(entry.name)) continue
+    await store.remove(dir + '/' + entry.name)
+  }
+
   for (const [name, content] of Object.entries(pkg.files)) {
     const text = content.endsWith('\n') ? content : content + '\n'
     await store.writeText(dir + '/' + name, text)

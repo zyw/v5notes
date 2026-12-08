@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
 import { createPluginHost, type PluginHostDeps, type VaultPluginPackage } from './PluginHost'
+import type { CommunityPluginsFile } from './communityPlugins'
 import { createMarkdownBlockBridge } from './core/markdownBlockBridge'
 
 function makeHostDeps(packages: VaultPluginPackage[], enabled: string[]): PluginHostDeps {
-  let community = { schemaVersion: 1 as const, enabled: [...enabled], userEnableSeen: {} }
+  let community: CommunityPluginsFile = { schemaVersion: 1, enabled: [...enabled], userEnableSeen: {} }
   return {
     vault: {
       list: async () => [],

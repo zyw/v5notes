@@ -32,6 +32,7 @@ import TOKENS_CSS from '../styles/tokens.css?raw'
 import type { OpenedVault } from '../vault/types'
 import type { ThemeInfo } from '@v5notes/vault-plugin-api'
 import type { HostEditorKind, HostSettingTab, PluginRuntimeInfo } from '../plugin-host'
+import { compareSemver } from '../plugin-host/manifest'
 import { docKindById } from '../vault/docKinds'
 import { loadSafeMode } from '../plugin-host/safeMode'
 import { importExtensionZip, listImportedExtensions, removeImportedExtension } from '../catalog'
@@ -675,6 +676,15 @@ function isPendingImport(item: CatalogItem): boolean {
  * 本条的安装状态：按它自己的 id 去真实的已装插件 / 主题列表里查。
  * 以前用一份被整张列表共享的 id 数组来判断，装一条就可能连带影响其它行。
  */
+function installedCatalogVersion(item: CatalogItem): string | null {
+  if (!item.id) return null
+  if (item.kind === 'plugin') {
+    return plugins.value.find((p) => p.id === item.id)?.version ?? null
+  }
+  const theme = themes.value.find((t) => t.id === item.id && !t.builtin)
+  return theme?.version ?? null
+}
+
 function isCatalogInstalled(item: CatalogItem): boolean {
   if (!item.id) return false
   if (item.kind === 'plugin') return plugins.value.some((p) => p.id === item.id)
@@ -684,13 +694,17 @@ function isCatalogInstalled(item: CatalogItem): boolean {
 }
 
 /**
- * 目录行的按钮：未装只有「安装」，装好后按钮消失（不再提供行内卸载）。
- * 卸载仍走各自的既有入口：主题卡的删除、已安装扩展里的插件卸载。
- * 导入的待装包保持原行为：始终只有「安装」，装完从待装区消失。
+ * 目录行的按钮：未装显示「安装」，已装但目录存在更高 SemVer 版本时显示「更新」，
+ * 已是最新则隐藏按钮（卸载仍走各自既有入口）。本机待装包若与已装同 id 则显示「更新」。
  */
-function catalogAction(item: CatalogItem): 'install' | 'none' {
-  if (isPendingImport(item)) return 'install'
-  return isCatalogInstalled(item) ? 'none' : 'install'
+function catalogAction(item: CatalogItem): 'install' | 'update' | 'none' {
+  const installedVer = installedCatalogVersion(item)
+  if (isPendingImport(item)) return installedVer ? 'update' : 'install'
+  if (!isCatalogInstalled(item)) return 'install'
+  if (installedVer && item.version && compareSemver(item.version, installedVer) > 0) {
+    return 'update'
+  }
+  return 'none'
 }
 
 async function loadCatalog() {
@@ -747,6 +761,7 @@ async function confirmUninstallTheme() {
 }
 
 async function installCatalog(item: CatalogItem) {
+  const isUpdate = catalogAction(item) === 'update'
   extensionBusy.value = true
   catalogMessage.value = ''
   try {
@@ -757,8 +772,9 @@ async function installCatalog(item: CatalogItem) {
       await installFromCatalog(item)
     }
     refreshExtensionState()
-    // 装好后这一行的按钮切到「卸载」，与其它行无关。
-    catalogMessage.value = `已安装 ${item.name}`
+    catalogMessage.value = isUpdate
+      ? `已更新 ${item.name} 至 v${item.version}`
+      : `已安装 ${item.name}`
   } catch (error) {
     catalogMessage.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -1596,6 +1612,7 @@ watch(publishDraft, () => {
                       </div>
                       <div class="book-plugin-meta">
                         <code>{{ p.id }}</code>
+                        <span v-if="p.version">v{{ p.version }}</span>
                         <span>{{ p.core ? '核心' : '本地' }}</span>
                       </div>
                       <div class="book-plugin-perms">
@@ -1672,7 +1689,7 @@ watch(publishDraft, () => {
                   <div v-for="item in catalogRows" :key="item.id" class="book-catalog-row" :class="{ 'has-cover': Boolean(item.coverUrl) }">
                     <img v-if="item.coverUrl" :src="item.coverUrl" :alt="item.name" class="book-catalog-cover" loading="lazy" />
                     <div class="book-catalog-body">
-                      <strong>{{ item.name }}</strong><span class="book-mono"> · {{ item.kind }} · {{ item.version }}</span>
+                      <strong>{{ item.name }}</strong><span class="book-mono"> · {{ item.kind }} · {{ catalogAction(item) === 'update' && installedCatalogVersion(item) ? `v${installedCatalogVersion(item)} → v${item.version}` : item.version }}</span>
                       <p>{{ item.description }}</p>
                       <div class="book-tags">
                         <span v-if="importedItems.some(i => i.id === item.id)" class="book-tag book-tag--local">本机</span>
@@ -1693,14 +1710,15 @@ watch(publishDraft, () => {
                         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2"/></svg>
                       </button>
                       <button
-                        v-if="catalogAction(item) === 'install'"
+                        v-if="catalogAction(item) === 'install' || catalogAction(item) === 'update'"
                         class="book-ghost book-ghost--sm"
+                        :class="{ 'is-update': catalogAction(item) === 'update' }"
                         type="button"
                         :disabled="extensionBusy || safeMode"
-                        :title="safeMode ? '安全模式下不可安装' : undefined"
+                        :title="safeMode ? '安全模式下不可安装或更新' : undefined"
                         @click="installCatalog(item)"
                       >
-                        安装
+                        {{ catalogAction(item) === 'update' ? '更新' : '安装' }}
                       </button>
                     </div>
                   </div>
@@ -3134,6 +3152,16 @@ a.side-nav-item:visited { color: var(--muted); }
 /* 本机导入的包：来源与种子条目不同，只在行上标出这一点。 */
 .book-tag--local { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); }
 .book-catalog-actions { display: flex; align-items: center; gap: 4px; }
+.book-ghost.is-update {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+  font-weight: 600;
+}
+.book-ghost.is-update:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
 /* 插件行右侧：卸载是次要动作，悬停/聚焦才出现，不抢禁用/启用。
    但一出现就是红底白图标——悬停到行上即可见，不必再移进图标。 */
 .book-row-actions { display: flex; align-items: center; gap: 4px; flex: none; }

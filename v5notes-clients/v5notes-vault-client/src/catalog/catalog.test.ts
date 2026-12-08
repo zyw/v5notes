@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { fetchCatalogList, fetchCatalogPackage } from './api'
 import { assertCatalogItemInstallable, hasPublishingTag } from './rejectPublishing'
 import { bundledCatalogList, bundledCatalogPackage } from './bundled'
+import { installCatalogPackage } from './install'
 import { CATALOG_PROTOCOL_VERSION } from './types'
 import { validateThemeCss } from '../theme-host/cssValidate'
-import { parseManifestJson } from '../plugin-host/manifest'
+import { compareSemver, parseManifestJson } from '../plugin-host/manifest'
+import { createMemoryAppStore, setAppStore } from '../extension/appStorage'
 
 describe('catalog reject publishing', () => {
   it('detects publishing tags', () => {
@@ -144,5 +146,56 @@ describe('fetchCatalogList', () => {
     })
     expect(source).toBe('bundled')
     expect(pkg.files['theme.css']).toContain('--accent')
+  })
+})
+
+describe('catalog upgrade & semver', () => {
+  it('compares semver versions accurately for upgrade detection', () => {
+    expect(compareSemver('1.1.0', '1.0.0')).toBeGreaterThan(0)
+    expect(compareSemver('1.10.0', '1.2.0')).toBeGreaterThan(0)
+    expect(compareSemver('1.0.0', '1.0.0')).toBe(0)
+    expect(compareSemver('1.0.0', '1.1.0')).toBeLessThan(0)
+  })
+
+  it('overwrites plugin files, removes stale files, and preserves data.json on upgrade', async () => {
+    const store = createMemoryAppStore({
+      '/app/extensions/plugins/v5-mindmap/manifest.json': JSON.stringify({
+        id: 'v5-mindmap',
+        name: '思维导图',
+        version: '1.0.0',
+        main: 'main.js',
+      }),
+      '/app/extensions/plugins/v5-mindmap/main.js': '// old v1.0.0',
+      '/app/extensions/plugins/v5-mindmap/legacy.css': '/* stale */',
+      '/app/extensions/plugins/v5-mindmap/data.json': '{"theme":"markmap"}',
+    })
+    setAppStore(store, '/app/extensions')
+    try {
+      const result = await installCatalogPackage(
+        {
+          catalogProtocolVersion: '1',
+          fileSyncResource: false,
+          id: 'v5-mindmap',
+          kind: 'plugin',
+          version: '1.1.0',
+          files: {
+            'manifest.json': JSON.stringify({
+              id: 'v5-mindmap',
+              name: '思维导图',
+              version: '1.1.0',
+              main: 'main.js',
+            }),
+            'main.js': '// new v1.1.0',
+          },
+        },
+        'server',
+      )
+      expect(result.version).toBe('1.1.0')
+      expect(await store.readText('/app/extensions/plugins/v5-mindmap/main.js')).toBe('// new v1.1.0\n')
+      expect(await store.readText('/app/extensions/plugins/v5-mindmap/legacy.css')).toBeNull()
+      expect(await store.readText('/app/extensions/plugins/v5-mindmap/data.json')).toBe('{"theme":"markmap"}')
+    } finally {
+      setAppStore(null)
+    }
   })
 })

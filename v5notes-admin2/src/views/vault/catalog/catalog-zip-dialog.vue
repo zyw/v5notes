@@ -3,7 +3,7 @@
     :model-value="modelValue"
     :title="$t('vault.catalog.importZipTitle')"
     size="860px"
-    :submit-text="$t('vault.catalog.importZipConfirm')"
+    :submit-text="existingItem ? $t('vault.catalog.importZipUpdateConfirm') : $t('vault.catalog.importZipConfirm')"
     :submitting="submitting"
     @update:model-value="emit('update:modelValue', $event)"
     @submit="submit"
@@ -62,6 +62,13 @@
       </el-upload>
 
       <template v-else>
+        <el-alert
+          v-if="existingItem"
+          :title="$t('vault.catalog.importZipUpdateTip', { id: existingItem.id, currentVersion: existingItem.version, nextVersion: preview.version })"
+          type="info"
+          show-icon
+          :closable="false"
+        />
         <el-alert
           v-for="(w, idx) in preview.warnings || []"
           :key="idx"
@@ -176,10 +183,12 @@ import CodePreview from '@/components/CodePreview/index.vue';
 import FormDrawer from '@/components/FormDrawer/index.vue';
 import {
   createVaultCatalog,
+  listVaultCatalog,
   parseVaultCatalogZip,
+  updateVaultCatalog,
   uploadVaultCatalogCover
 } from '@/api/vault/catalog';
-import type { VaultCatalogZipPreview } from '@/api/vault/catalog/types';
+import type { VaultAdminCatalogItem, VaultCatalogZipPreview } from '@/api/vault/catalog/types';
 
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
@@ -199,6 +208,7 @@ const parsingZip = ref(false);
 const uploadingCover = ref(false);
 const submitting = ref(false);
 const preview = ref<VaultCatalogZipPreview | null>(null);
+const existingItem = ref<VaultAdminCatalogItem | null>(null);
 const coverUrl = ref('');
 const activeFile = ref('');
 
@@ -222,7 +232,15 @@ const handleZipUpload = async (options: UploadRequestOptions) => {
   try {
     const res = await parseVaultCatalogZip(options.file as File);
     preview.value = res.data;
-    coverUrl.value = res.data.coverUrl || '';
+    let matched: VaultAdminCatalogItem | null = null;
+    try {
+      const listRes = await listVaultCatalog({ keyword: res.data.id, pageNum: 1, pageSize: 50 });
+      matched = (listRes.data?.rows || []).find((row) => row.id === res.data.id) || null;
+    } catch {
+      matched = null;
+    }
+    existingItem.value = matched;
+    coverUrl.value = res.data.coverUrl || matched?.coverUrl || '';
     const files = res.data.files || {};
     activeFile.value =
       files['main.js'] != null
@@ -264,7 +282,7 @@ const submit = async () => {
   submitting.value = true;
   try {
     const d = preview.value;
-    await createVaultCatalog({
+    const payload = {
       id: d.id,
       name: d.name,
       kind: d.kind,
@@ -278,9 +296,15 @@ const submit = async () => {
       networkAllowlist: d.networkAllowlist || [],
       tags: d.tags || [],
       files: d.files || {},
-      sortOrder: 0
-    });
-    proxy?.$modal.msgSuccess(t('vault.catalog.importZipSuccess'));
+      sortOrder: existingItem.value?.sortOrder ?? 0
+    };
+    if (existingItem.value) {
+      await updateVaultCatalog(d.id, payload);
+      proxy?.$modal.msgSuccess(t('vault.catalog.importZipUpdateSuccess'));
+    } else {
+      await createVaultCatalog(payload);
+      proxy?.$modal.msgSuccess(t('vault.catalog.importZipSuccess'));
+    }
     emit('update:modelValue', false);
     emit('saved');
   } finally {
@@ -293,6 +317,7 @@ watch(
   (open) => {
     if (open) {
       preview.value = null;
+      existingItem.value = null;
       coverUrl.value = '';
       activeFile.value = '';
     }
