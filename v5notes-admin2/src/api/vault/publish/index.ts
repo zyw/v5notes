@@ -11,6 +11,11 @@ import type {
   VaultAdminReportQuery,
   VaultAdminReviewItem,
   VaultAdminReviewQuery,
+  VaultAdminSensitiveWord,
+  VaultAdminSensitiveWordBatchForm,
+  VaultAdminSensitiveWordBatchResult,
+  VaultAdminSensitiveWordForm,
+  VaultAdminSensitiveWordQuery,
   VaultAdminUserBanForm,
   VaultAdminShare,
   VaultAdminShareContent,
@@ -205,5 +210,51 @@ export const updateVaultUserBan = (userId: string, data: VaultAdminUserBanForm) 
     url: `/vault/admin/publish/users/${userId}/ban`,
     method: 'put',
     data
+  });
+};
+
+export const listVaultSensitiveWords = (
+  query?: VaultAdminSensitiveWordQuery
+): AxiosPromise<PageResult<VaultAdminSensitiveWord>> => {
+  return request({
+    url: '/vault/admin/publish/sensitive-words',
+    method: 'get',
+    params: query
+  });
+};
+
+export const createVaultSensitiveWord = (data: VaultAdminSensitiveWordForm): AxiosPromise<VaultAdminSensitiveWord> => {
+  return request({
+    url: '/vault/admin/publish/sensitive-words',
+    method: 'post',
+    data
+  });
+};
+
+export const batchImportVaultSensitiveWords = (
+  data: VaultAdminSensitiveWordBatchForm
+): AxiosPromise<VaultAdminSensitiveWordBatchResult> => {
+  return request({
+    url: '/vault/admin/publish/sensitive-words/batch',
+    method: 'post',
+    data
+  });
+};
+
+export const updateVaultSensitiveWord = (
+  wordId: string,
+  data: VaultAdminSensitiveWordForm
+): AxiosPromise<VaultAdminSensitiveWord> => {
+  return request({
+    url: `/vault/admin/publish/sensitive-words/${wordId}`,
+    method: 'put',
+    data
+  });
+};
+
+export const deleteVaultSensitiveWord = (wordId: string) => {
+  return request({
+    url: `/vault/admin/publish/sensitive-words/${wordId}`,
+    method: 'delete'
   });
 };

@@ -73,6 +73,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private static final Set<String> ALLOWED_REPORT_STATUS = Set.of("pending", "resolved", "ignored");
     private static final Set<String> ALLOWED_REPORT_REASONS = Set.of("illegal", "porn", "scam", "copyright", "other");
     private static final Set<String> ALLOWED_REPORT_ACTIONS = Set.of("ignore", "takedown", "takedown_and_ban");
+    private static final Set<String> ALLOWED_WORD_ACTIONS = Set.of("block", "review");
+    private static final Set<String> ALLOWED_WORD_CATEGORIES = Set.of("illegal", "porn", "scam", "abuse", "general");
 
     private final VaultAdminMapper adminMapper;
     private final VaultShareNoteMapper shareNoteMapper;
@@ -85,6 +87,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private final xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper;
     private final xin.v5ai.vault.mapper.VaultPublishReportMapper reportMapper;
     private final xin.v5ai.vault.mapper.VaultUserQuotaMapper userQuotaMapper;
+    private final xin.v5ai.vault.mapper.VaultSensitiveWordMapper sensitiveWordMapper;
+    private final xin.v5ai.vault.moderation.VaultContentModerationService moderationService;
 
     @Autowired
     public VaultAdminPublishServiceImpl(
@@ -98,7 +102,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         ObjectProvider<JsonMapper> jsonMapperProvider,
         ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReviewLogMapper> reviewLogMapperProvider,
         ObjectProvider<xin.v5ai.vault.mapper.VaultPublishReportMapper> reportMapperProvider,
-        ObjectProvider<xin.v5ai.vault.mapper.VaultUserQuotaMapper> userQuotaMapperProvider
+        ObjectProvider<xin.v5ai.vault.mapper.VaultUserQuotaMapper> userQuotaMapperProvider,
+        ObjectProvider<xin.v5ai.vault.mapper.VaultSensitiveWordMapper> sensitiveWordMapperProvider,
+        ObjectProvider<xin.v5ai.vault.moderation.VaultContentModerationService> moderationServiceProvider
     ) {
         this(
             adminMapper,
@@ -113,7 +119,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
                 : JsonMapper.builder().build(),
             reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null,
             reportMapperProvider != null ? reportMapperProvider.getIfAvailable() : null,
-            userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null
+            userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null,
+            sensitiveWordMapperProvider != null ? sensitiveWordMapperProvider.getIfAvailable() : null,
+            moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null
         );
     }
 
@@ -135,6 +143,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishReleaseMapper,
             publishDailyStatMapper,
             JsonMapper.builder().build(),
+            null,
+            null,
             null,
             null,
             null
@@ -160,6 +170,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishReleaseMapper,
             publishDailyStatMapper,
             jsonMapper,
+            null,
+            null,
             null,
             null,
             null
@@ -188,6 +200,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             jsonMapper,
             reviewLogMapper,
             null,
+            null,
+            null,
             null
         );
     }
@@ -205,6 +219,38 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         xin.v5ai.vault.mapper.VaultPublishReportMapper reportMapper,
         xin.v5ai.vault.mapper.VaultUserQuotaMapper userQuotaMapper
     ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            jsonMapper,
+            reviewLogMapper,
+            reportMapper,
+            userQuotaMapper,
+            null,
+            null
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        JsonMapper jsonMapper,
+        xin.v5ai.vault.mapper.VaultPublishReviewLogMapper reviewLogMapper,
+        xin.v5ai.vault.mapper.VaultPublishReportMapper reportMapper,
+        xin.v5ai.vault.mapper.VaultUserQuotaMapper userQuotaMapper,
+        xin.v5ai.vault.mapper.VaultSensitiveWordMapper sensitiveWordMapper,
+        xin.v5ai.vault.moderation.VaultContentModerationService moderationService
+    ) {
         this.adminMapper = adminMapper;
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
@@ -216,6 +262,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         this.reviewLogMapper = reviewLogMapper;
         this.reportMapper = reportMapper;
         this.userQuotaMapper = userQuotaMapper;
+        this.sensitiveWordMapper = sensitiveWordMapper;
+        this.moderationService = moderationService;
     }
 
     @Override
@@ -911,6 +959,241 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
                 .set(VaultPublishSite::getVisibility, "private")
                 .set(VaultPublishSite::getUpdateTime, now));
         }
+    }
+
+    @Override
+    public PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo> listSensitiveWords(
+        String keyword, String action, String category, Boolean enabled, PageQuery pageQuery) {
+        if (sensitiveWordMapper == null) {
+            return PageResult.build(List.of(), 0L);
+        }
+        String normalizedAction = normalizeFilter(action, ALLOWED_WORD_ACTIONS, "action 无效");
+        String normalizedCategory = normalizeFilter(category, ALLOWED_WORD_CATEGORIES, "category 无效");
+        String kw = blankToNull(keyword);
+        LambdaQueryWrapper<xin.v5ai.vault.domain.VaultSensitiveWord> wrapper =
+            new LambdaQueryWrapper<xin.v5ai.vault.domain.VaultSensitiveWord>();
+        if (kw != null) {
+            wrapper.and(w -> w.like(xin.v5ai.vault.domain.VaultSensitiveWord::getWord, kw)
+                .or().like(xin.v5ai.vault.domain.VaultSensitiveWord::getRemark, kw));
+        }
+        if (normalizedAction != null) {
+            wrapper.eq(xin.v5ai.vault.domain.VaultSensitiveWord::getAction, normalizedAction);
+        }
+        if (normalizedCategory != null) {
+            wrapper.eq(xin.v5ai.vault.domain.VaultSensitiveWord::getCategory, normalizedCategory);
+        }
+        if (enabled != null) {
+            wrapper.eq(xin.v5ai.vault.domain.VaultSensitiveWord::getEnabled, enabled ? "1" : "0");
+        }
+        wrapper.orderByDesc(xin.v5ai.vault.domain.VaultSensitiveWord::getUpdateTime)
+            .orderByDesc(xin.v5ai.vault.domain.VaultSensitiveWord::getId);
+        Page<xin.v5ai.vault.domain.VaultSensitiveWord> page = sensitiveWordMapper.selectPage(pageQuery.build(), wrapper);
+        List<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo> records = page.getRecords().stream()
+            .map(VaultAdminPublishServiceImpl::toSensitiveWordVo)
+            .toList();
+        return PageResult.build(records, page.getTotal());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo createSensitiveWord(
+        xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo) {
+        requireSensitiveWordMapper();
+        String word = normalizeSensitiveWord(bo.getWord());
+        String action = normalizeWordAction(bo.getAction());
+        String category = normalizeWordCategory(bo.getCategory());
+        boolean enabled = bo.getEnabled() == null || Boolean.TRUE.equals(bo.getEnabled());
+
+        Long dup = sensitiveWordMapper.selectCount(new LambdaQueryWrapper<xin.v5ai.vault.domain.VaultSensitiveWord>()
+            .eq(xin.v5ai.vault.domain.VaultSensitiveWord::getWord, word));
+        if (dup != null && dup > 0L) {
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.PATH_INVALID, "该敏感词已存在：" + word);
+        }
+
+        Date now = new Date();
+        xin.v5ai.vault.domain.VaultSensitiveWord entity = new xin.v5ai.vault.domain.VaultSensitiveWord();
+        entity.setWord(word);
+        entity.setAction(action);
+        entity.setCategory(category);
+        entity.setEnabled(enabled ? "1" : "0");
+        entity.setRemark(blankToNull(bo.getRemark()));
+        entity.setCreateTime(now);
+        entity.setUpdateTime(now);
+        sensitiveWordMapper.insert(entity);
+        reloadSensitiveWords();
+        return toSensitiveWordVo(entity);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> batchImportSensitiveWords(xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBatchBo bo) {
+        requireSensitiveWordMapper();
+        String action = normalizeWordAction(bo.getAction());
+        String category = normalizeWordCategory(bo.getCategory());
+        String rawText = bo.getWordsText() == null ? "" : bo.getWordsText();
+        String[] parts = rawText.split("[\\r\\n,，;；]+");
+
+        java.util.LinkedHashSet<String> candidates = new java.util.LinkedHashSet<>();
+        for (String part : parts) {
+            String trimmed = blankToNull(part);
+            if (trimmed == null) continue;
+            if (trimmed.length() > 128) {
+                trimmed = trimmed.substring(0, 128);
+            }
+            if (!xin.v5ai.vault.moderation.DfaSensitiveWordMatcher.normalizeWord(trimmed).isEmpty()) {
+                candidates.add(trimmed);
+            }
+        }
+        if (candidates.isEmpty()) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "未解析到有效的敏感词");
+        }
+
+        List<xin.v5ai.vault.domain.VaultSensitiveWord> existingRows = sensitiveWordMapper.selectList(
+            new LambdaQueryWrapper<xin.v5ai.vault.domain.VaultSensitiveWord>()
+                .in(xin.v5ai.vault.domain.VaultSensitiveWord::getWord, candidates));
+        java.util.Set<String> existingWords = new java.util.HashSet<>();
+        if (existingRows != null) {
+            for (xin.v5ai.vault.domain.VaultSensitiveWord row : existingRows) {
+                if (row.getWord() != null) {
+                    existingWords.add(row.getWord().toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+
+        Date now = new Date();
+        int insertedCount = 0;
+        int skippedCount = 0;
+        for (String word : candidates) {
+            if (existingWords.contains(word.toLowerCase(Locale.ROOT))) {
+                skippedCount++;
+                continue;
+            }
+            xin.v5ai.vault.domain.VaultSensitiveWord entity = new xin.v5ai.vault.domain.VaultSensitiveWord();
+            entity.setWord(word);
+            entity.setAction(action);
+            entity.setCategory(category);
+            entity.setEnabled("1");
+            entity.setCreateTime(now);
+            entity.setUpdateTime(now);
+            sensitiveWordMapper.insert(entity);
+            existingWords.add(word.toLowerCase(Locale.ROOT));
+            insertedCount++;
+        }
+
+        if (insertedCount > 0) {
+            reloadSensitiveWords();
+        }
+        Map<String, Object> result = new HashMap<>();
+        result.put("insertedCount", insertedCount);
+        result.put("skippedCount", skippedCount);
+        result.put("totalParsed", candidates.size());
+        return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo updateSensitiveWord(
+        Long wordId, xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo) {
+        requireSensitiveWordMapper();
+        xin.v5ai.vault.domain.VaultSensitiveWord entity = sensitiveWordMapper.selectById(wordId);
+        if (entity == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "敏感词记录不存在");
+        }
+        String word = normalizeSensitiveWord(bo.getWord());
+        if (!word.equalsIgnoreCase(entity.getWord())) {
+            Long dup = sensitiveWordMapper.selectCount(new LambdaQueryWrapper<xin.v5ai.vault.domain.VaultSensitiveWord>()
+                .eq(xin.v5ai.vault.domain.VaultSensitiveWord::getWord, word)
+                .ne(xin.v5ai.vault.domain.VaultSensitiveWord::getId, wordId));
+            if (dup != null && dup > 0L) {
+                throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.PATH_INVALID, "该敏感词已存在：" + word);
+            }
+        }
+        entity.setWord(word);
+        if (bo.getAction() != null && !bo.getAction().isBlank()) {
+            entity.setAction(normalizeWordAction(bo.getAction()));
+        }
+        if (bo.getCategory() != null && !bo.getCategory().isBlank()) {
+            entity.setCategory(normalizeWordCategory(bo.getCategory()));
+        }
+        if (bo.getEnabled() != null) {
+            entity.setEnabled(Boolean.TRUE.equals(bo.getEnabled()) ? "1" : "0");
+        }
+        entity.setRemark(blankToNull(bo.getRemark()));
+        entity.setUpdateTime(new Date());
+        sensitiveWordMapper.updateById(entity);
+        reloadSensitiveWords();
+        return toSensitiveWordVo(entity);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteSensitiveWord(Long wordId) {
+        requireSensitiveWordMapper();
+        xin.v5ai.vault.domain.VaultSensitiveWord entity = sensitiveWordMapper.selectById(wordId);
+        if (entity == null) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "敏感词记录不存在");
+        }
+        sensitiveWordMapper.deleteById(wordId);
+        reloadSensitiveWords();
+    }
+
+    private void requireSensitiveWordMapper() {
+        if (sensitiveWordMapper == null) {
+            throw new VaultBusinessException(HttpStatus.ERROR, VaultErrorCodes.NOT_FOUND, "敏感词模块未初始化");
+        }
+    }
+
+    private void reloadSensitiveWords() {
+        if (moderationService != null) {
+            moderationService.reloadLocalDictionary();
+        }
+    }
+
+    private static String normalizeSensitiveWord(String raw) {
+        String clean = blankToNull(raw);
+        if (clean == null || xin.v5ai.vault.moderation.DfaSensitiveWordMatcher.normalizeWord(clean).isEmpty()) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "敏感词不能为空或仅包含分隔符号");
+        }
+        return clean;
+    }
+
+    private static String normalizeWordAction(String raw) {
+        String clean = blankToNull(raw);
+        if (clean == null) {
+            return "block";
+        }
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (!ALLOWED_WORD_ACTIONS.contains(lower)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "处置方式仅支持 block / review");
+        }
+        return lower;
+    }
+
+    private static String normalizeWordCategory(String raw) {
+        String clean = blankToNull(raw);
+        if (clean == null) {
+            return "general";
+        }
+        String lower = clean.toLowerCase(Locale.ROOT);
+        if (!ALLOWED_WORD_CATEGORIES.contains(lower)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "敏感词分类无效");
+        }
+        return lower;
+    }
+
+    private static xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo toSensitiveWordVo(
+        xin.v5ai.vault.domain.VaultSensitiveWord row) {
+        xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo vo =
+            new xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo();
+        vo.setWordId(String.valueOf(row.getId()));
+        vo.setWord(row.getWord());
+        vo.setAction(row.getAction() == null ? "block" : row.getAction());
+        vo.setCategory(row.getCategory() == null ? "general" : row.getCategory());
+        vo.setEnabled("1".equals(row.getEnabled()));
+        vo.setRemark(row.getRemark());
+        vo.setCreateTime(row.getCreateTime());
+        vo.setUpdateTime(row.getUpdateTime());
+        return vo;
     }
 
     private VaultShareNote requireShare(Long shareId) {

@@ -708,7 +708,147 @@
           />
         </el-tab-pane>
 
-        <!-- 5. 功能开关 -->
+        <!-- 5. 敏感词库 -->
+        <el-tab-pane :label="$t('vault.publish.tabWords')" name="words">
+          <el-form ref="wordQueryFormRef" :model="wordQuery" :inline="true" class="query-form">
+            <el-form-item :label="$t('vault.publish.shareKeyword')" prop="keyword">
+              <el-input
+                v-model="wordQuery.keyword"
+                :placeholder="$t('vault.publish.wordKeywordPh')"
+                clearable
+                style="width: 210px"
+                @keyup.enter="searchWords"
+              />
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.wordAction')" prop="action">
+              <el-select
+                v-model="wordQuery.action"
+                :placeholder="$t('vault.publish.wordActionAll')"
+                clearable
+                style="width: 130px"
+                @change="searchWords"
+              >
+                <el-option :label="$t('vault.publish.wordActionBlock')" value="block" />
+                <el-option :label="$t('vault.publish.wordActionReview')" value="review" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.wordCategory')" prop="category">
+              <el-select
+                v-model="wordQuery.category"
+                :placeholder="$t('vault.publish.wordCategoryAll')"
+                clearable
+                style="width: 120px"
+                @change="searchWords"
+              >
+                <el-option :label="$t('vault.publish.wordCatIllegal')" value="illegal" />
+                <el-option :label="$t('vault.publish.wordCatPorn')" value="porn" />
+                <el-option :label="$t('vault.publish.wordCatScam')" value="scam" />
+                <el-option :label="$t('vault.publish.wordCatAbuse')" value="abuse" />
+                <el-option :label="$t('vault.publish.wordCatGeneral')" value="general" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="$t('vault.publish.wordEnabled')" prop="enabled">
+              <el-select
+                v-model="wordQuery.enabled"
+                :placeholder="$t('vault.publish.wordEnabledAll')"
+                clearable
+                style="width: 110px"
+                @change="searchWords"
+              >
+                <el-option :label="$t('vault.publish.wordEnabledYes')" :value="true" />
+                <el-option :label="$t('vault.publish.wordEnabledNo')" :value="false" />
+              </el-select>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" icon="Search" @click="searchWords">{{ $t('common.search') }}</el-button>
+              <el-button icon="Refresh" @click="resetWords">{{ $t('common.reset') }}</el-button>
+              <el-button v-hasPermi="['vault:publish:config']" type="primary" plain icon="Plus" @click="openWordDialog()">
+                {{ $t('vault.publish.wordAdd') }}
+              </el-button>
+              <el-button v-hasPermi="['vault:publish:config']" plain icon="Upload" @click="openBatchDialog">
+                {{ $t('vault.publish.wordBatchImport') }}
+              </el-button>
+            </el-form-item>
+          </el-form>
+
+          <error-state
+            v-if="wordErrorInfo"
+            :kind="wordErrorInfo.kind"
+            :title="wordErrorInfo.title"
+            :message="wordErrorInfo.message"
+            @retry="loadWords"
+          />
+          <el-table v-else v-loading="wordLoading && words.length > 0" :data="words" class="data-table">
+            <el-table-column :label="$t('vault.publish.wordText')" min-width="180" :show-overflow-tooltip="true">
+              <template #default="{ row }">
+                <span class="primary-line">{{ row.word }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.wordAction')" width="120" align="center">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.action === 'review' ? 'warning' : 'danger'">
+                  {{ row.action === 'review' ? $t('vault.publish.wordActionReview') : $t('vault.publish.wordActionBlock') }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.wordCategory')" width="110" align="center">
+              <template #default="{ row }">
+                <el-tag size="small" type="info">{{ wordCategoryLabel(row.category) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.wordEnabled')" width="100" align="center">
+              <template #default="{ row }">
+                <el-switch
+                  :model-value="row.enabled"
+                  @change="(val: string | number | boolean) => handleToggleWordEnabled(row, Boolean(val))"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.wordRemark')" min-width="180" :show-overflow-tooltip="true">
+              <template #default="{ row }">{{ row.remark || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.publish.lastSyncedAt')" width="165" align="center">
+              <template #default="{ row }">{{ parseTime(row.updateTime || row.createTime) || '-' }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('common.operate')" width="110" align="center" class-name="small-padding fixed-width">
+              <template #default="{ row }">
+                <el-tooltip :content="$t('common.edit')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:config']"
+                    link
+                    type="primary"
+                    icon="Edit"
+                    :aria-label="$t('common.edit')"
+                    @click="openWordDialog(row)"
+                  />
+                </el-tooltip>
+                <el-tooltip :content="$t('common.delete')" placement="top">
+                  <el-button
+                    v-hasPermi="['vault:publish:config']"
+                    link
+                    type="danger"
+                    icon="Delete"
+                    :aria-label="$t('common.delete')"
+                    @click="handleDeleteWord(row)"
+                  />
+                </el-tooltip>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <table-skeleton v-if="wordLoading" :rows="6" />
+              <div v-else class="empty-hint">{{ $t('common.noData') }}</div>
+            </template>
+          </el-table>
+          <pagination
+            v-show="wordTotal > 0 && !wordErrorInfo"
+            :total="wordTotal"
+            v-model:page="wordQuery.pageNum"
+            v-model:limit="wordQuery.pageSize"
+            @pagination="loadWords"
+          />
+        </el-tab-pane>
+
+        <!-- 6. 功能开关 -->
         <el-tab-pane :label="$t('vault.publish.tabConfig')" name="config">
           <el-form v-loading="configLoading" :model="configForm" label-width="220px" class="config-form">
             <el-form-item :label="$t('vault.publish.shareEnableLabel')">
@@ -803,6 +943,76 @@
         <el-button type="danger" :loading="banSubmitting" @click="submitUserBan">{{ $t('common.confirm') }}</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="wordDialogOpen"
+      :title="wordEditingId ? $t('vault.publish.wordEdit') : $t('vault.publish.wordAdd')"
+      width="460px"
+      destroy-on-close
+    >
+      <el-form :model="wordForm" label-position="top">
+        <el-form-item :label="$t('vault.publish.wordText')" required>
+          <el-input v-model="wordForm.word" :placeholder="$t('vault.publish.wordTextPh')" maxlength="128" />
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.wordAction')">
+          <el-radio-group v-model="wordForm.action">
+            <el-radio value="block">{{ $t('vault.publish.wordActionBlock') }}</el-radio>
+            <el-radio value="review">{{ $t('vault.publish.wordActionReview') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.wordCategory')">
+          <el-select v-model="wordForm.category" style="width: 100%">
+            <el-option :label="$t('vault.publish.wordCatIllegal')" value="illegal" />
+            <el-option :label="$t('vault.publish.wordCatPorn')" value="porn" />
+            <el-option :label="$t('vault.publish.wordCatScam')" value="scam" />
+            <el-option :label="$t('vault.publish.wordCatAbuse')" value="abuse" />
+            <el-option :label="$t('vault.publish.wordCatGeneral')" value="general" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.wordEnabled')">
+          <el-switch v-model="wordForm.enabled" />
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.wordRemark')">
+          <el-input v-model="wordForm.remark" :placeholder="$t('vault.publish.wordRemarkPh')" maxlength="255" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="wordDialogOpen = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="wordSubmitting" @click="submitWordForm">{{ $t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="batchDialogOpen" :title="$t('vault.publish.wordBatchImport')" width="500px" destroy-on-close>
+      <el-form :model="batchForm" label-position="top">
+        <el-form-item :label="$t('vault.publish.wordAction')">
+          <el-radio-group v-model="batchForm.action">
+            <el-radio value="block">{{ $t('vault.publish.wordActionBlock') }}</el-radio>
+            <el-radio value="review">{{ $t('vault.publish.wordActionReview') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.wordCategory')">
+          <el-select v-model="batchForm.category" style="width: 100%">
+            <el-option :label="$t('vault.publish.wordCatIllegal')" value="illegal" />
+            <el-option :label="$t('vault.publish.wordCatPorn')" value="porn" />
+            <el-option :label="$t('vault.publish.wordCatScam')" value="scam" />
+            <el-option :label="$t('vault.publish.wordCatAbuse')" value="abuse" />
+            <el-option :label="$t('vault.publish.wordCatGeneral')" value="general" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="$t('vault.publish.wordBatchLabel')" required>
+          <el-input
+            v-model="batchForm.wordsText"
+            type="textarea"
+            :rows="6"
+            :placeholder="$t('vault.publish.wordBatchPh')"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchDialogOpen = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="batchSubmitting" @click="submitBatchImport">{{ $t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -813,6 +1023,9 @@ import ErrorState from '@/components/ErrorState/ErrorState.vue';
 import TableSkeleton from '@/components/Skeleton/TableSkeleton.vue';
 import {
   approveVaultReview,
+  batchImportVaultSensitiveWords,
+  createVaultSensitiveWord,
+  deleteVaultSensitiveWord,
   deleteVaultShare,
   deleteVaultSite,
   getVaultPublishConfig,
@@ -820,11 +1033,13 @@ import {
   handleVaultReport,
   listVaultReports,
   listVaultReviews,
+  listVaultSensitiveWords,
   listVaultShares,
   listVaultSites,
   rejectVaultReview,
   revokeVaultShare,
   updateVaultPublishConfig,
+  updateVaultSensitiveWord,
   updateVaultSiteVisibility,
   updateVaultUserBan
 } from '@/api/vault/publish';
@@ -835,6 +1050,10 @@ import type {
   VaultAdminReportQuery,
   VaultAdminReviewItem,
   VaultAdminReviewQuery,
+  VaultAdminSensitiveWord,
+  VaultAdminSensitiveWordBatchForm,
+  VaultAdminSensitiveWordForm,
+  VaultAdminSensitiveWordQuery,
   VaultAdminShare,
   VaultAdminShareQuery,
   VaultAdminSite,
@@ -851,7 +1070,7 @@ const { t } = useI18n();
 const route = useRoute();
 const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 
-const activeTab = ref<'shares' | 'sites' | 'reviews' | 'reports' | 'config'>('shares');
+const activeTab = ref<'shares' | 'sites' | 'reviews' | 'reports' | 'words' | 'config'>('shares');
 
 const configLoading = ref(false);
 const configSaving = ref(false);
@@ -892,6 +1111,39 @@ const reportQuery = ref<VaultAdminReportQuery>({
   ownerType: undefined,
   reasonType: undefined,
   keyword: undefined
+});
+
+const wordLoading = ref(false);
+const wordErrorInfo = ref<ErrorInfo | null>(null);
+const words = ref<VaultAdminSensitiveWord[]>([]);
+const wordTotal = ref(0);
+const wordQueryFormRef = ref<ElFormInstance>();
+const wordQuery = ref<VaultAdminSensitiveWordQuery>({
+  pageNum: 1,
+  pageSize: 20,
+  keyword: undefined,
+  action: undefined,
+  category: undefined,
+  enabled: undefined
+});
+
+const wordDialogOpen = ref(false);
+const wordSubmitting = ref(false);
+const wordEditingId = ref<string | null>(null);
+const wordForm = ref<VaultAdminSensitiveWordForm>({
+  word: '',
+  action: 'block',
+  category: 'general',
+  enabled: true,
+  remark: ''
+});
+
+const batchDialogOpen = ref(false);
+const batchSubmitting = ref(false);
+const batchForm = ref<VaultAdminSensitiveWordBatchForm>({
+  wordsText: '',
+  action: 'block',
+  category: 'general'
 });
 
 const banDialogOpen = ref(false);
@@ -1292,7 +1544,160 @@ const submitUserBan = async () => {
   }
 };
 
-const switchTab = (name: 'shares' | 'sites' | 'reviews' | 'reports' | 'config') => {
+const wordCategoryLabel = (cat?: string) => {
+  if (cat === 'illegal') return t('vault.publish.wordCatIllegal');
+  if (cat === 'porn') return t('vault.publish.wordCatPorn');
+  if (cat === 'scam') return t('vault.publish.wordCatScam');
+  if (cat === 'abuse') return t('vault.publish.wordCatAbuse');
+  return t('vault.publish.wordCatGeneral');
+};
+
+const loadWords = async () => {
+  wordLoading.value = true;
+  try {
+    const res = await listVaultSensitiveWords(wordQuery.value);
+    words.value = res.data.rows || [];
+    wordTotal.value = res.data.total || 0;
+    wordErrorInfo.value = null;
+  } catch (err) {
+    wordErrorInfo.value = classifyRequestError(err);
+  } finally {
+    wordLoading.value = false;
+  }
+};
+
+const searchWords = () => {
+  wordQuery.value.pageNum = 1;
+  loadWords();
+};
+
+const resetWords = () => {
+  wordQueryFormRef.value?.resetFields();
+  wordQuery.value.keyword = undefined;
+  wordQuery.value.action = undefined;
+  wordQuery.value.category = undefined;
+  wordQuery.value.enabled = undefined;
+  searchWords();
+};
+
+const openWordDialog = (raw?: any) => {
+  if (raw) {
+    const row = raw as VaultAdminSensitiveWord;
+    wordEditingId.value = row.wordId;
+    wordForm.value = {
+      word: row.word,
+      action: row.action || 'block',
+      category: row.category || 'general',
+      enabled: Boolean(row.enabled),
+      remark: row.remark || ''
+    };
+  } else {
+    wordEditingId.value = null;
+    wordForm.value = {
+      word: '',
+      action: 'block',
+      category: 'general',
+      enabled: true,
+      remark: ''
+    };
+  }
+  wordDialogOpen.value = true;
+};
+
+const submitWordForm = async () => {
+  const word = wordForm.value.word.trim();
+  if (!word) {
+    proxy?.$modal.msgWarning(t('vault.publish.wordRequired'));
+    return;
+  }
+  wordSubmitting.value = true;
+  try {
+    const payload: VaultAdminSensitiveWordForm = {
+      word,
+      action: wordForm.value.action,
+      category: wordForm.value.category,
+      enabled: wordForm.value.enabled,
+      remark: wordForm.value.remark?.trim() || undefined
+    };
+    if (wordEditingId.value) {
+      await updateVaultSensitiveWord(wordEditingId.value, payload);
+    } else {
+      await createVaultSensitiveWord(payload);
+    }
+    wordDialogOpen.value = false;
+    proxy?.$modal.msgSuccess(t('vault.publish.wordSaveSuccess'));
+    await loadWords();
+  } finally {
+    wordSubmitting.value = false;
+  }
+};
+
+const handleToggleWordEnabled = async (raw: any, nextEnabled: boolean) => {
+  const row = raw as VaultAdminSensitiveWord;
+  await updateVaultSensitiveWord(row.wordId, {
+    word: row.word,
+    action: row.action,
+    category: row.category,
+    enabled: nextEnabled,
+    remark: row.remark
+  });
+  row.enabled = nextEnabled;
+  proxy?.$modal.msgSuccess(t('vault.publish.wordSaveSuccess'));
+};
+
+const handleDeleteWord = async (raw: any) => {
+  const row = raw as VaultAdminSensitiveWord;
+  try {
+    await ElMessageBox.confirm(t('vault.publish.wordDeleteConfirm', { word: row.word }), t('common.warning'), {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      confirmButtonClass: 'el-button--danger',
+      type: 'warning'
+    });
+  } catch {
+    return;
+  }
+  await deleteVaultSensitiveWord(row.wordId);
+  proxy?.$modal.msgSuccess(t('vault.publish.wordDeleteSuccess'));
+  await loadWords();
+};
+
+const openBatchDialog = () => {
+  batchForm.value = {
+    wordsText: '',
+    action: 'block',
+    category: 'general'
+  };
+  batchDialogOpen.value = true;
+};
+
+const submitBatchImport = async () => {
+  const wordsText = batchForm.value.wordsText.trim();
+  if (!wordsText) {
+    proxy?.$modal.msgWarning(t('vault.publish.wordBatchRequired'));
+    return;
+  }
+  batchSubmitting.value = true;
+  try {
+    const res = await batchImportVaultSensitiveWords({
+      wordsText,
+      action: batchForm.value.action,
+      category: batchForm.value.category
+    });
+    batchDialogOpen.value = false;
+    proxy?.$modal.msgSuccess(
+      t('vault.publish.wordBatchSuccess', {
+        inserted: res.data?.insertedCount ?? 0,
+        skipped: res.data?.skippedCount ?? 0
+      })
+    );
+    await loadWords();
+  } finally {
+    batchSubmitting.value = false;
+  }
+};
+
+const switchTab = (name: 'shares' | 'sites' | 'reviews' | 'reports' | 'words' | 'config') => {
   if (activeTab.value === name) return;
   activeTab.value = name;
   onTabChange(name);
@@ -1303,6 +1708,7 @@ const onTabChange = (name: string | number) => {
   else if (name === 'sites') loadSites();
   else if (name === 'reviews') loadReviews();
   else if (name === 'reports') loadReports();
+  else if (name === 'words') loadWords();
   else if (name === 'config') loadConfig();
 };
 
@@ -1431,6 +1837,9 @@ onMounted(() => {
   } else if (tabParam === 'report' || tabParam === 'reports') {
     activeTab.value = 'reports';
     loadReports();
+  } else if (tabParam === 'word' || tabParam === 'words') {
+    activeTab.value = 'words';
+    loadWords();
   } else if (tabParam === 'sites') {
     activeTab.value = 'sites';
     loadSites();

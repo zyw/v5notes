@@ -265,3 +265,46 @@ export interface VaultAdminUserBanForm {
   banUntil?: string;
   takedownExisting?: boolean;
 }
+
+export type VaultSensitiveWordAction = 'block' | 'review' | string;
+export type VaultSensitiveWordCategory = 'illegal' | 'porn' | 'scam' | 'abuse' | 'general' | string;
+
+export interface VaultAdminSensitiveWord {
+  wordId: string;
+  word: string;
+  action: VaultSensitiveWordAction;
+  category: VaultSensitiveWordCategory;
+  enabled: boolean;
+  remark?: string;
+  createTime?: string;
+  updateTime?: string;
+}
+
+export interface VaultAdminSensitiveWordQuery {
+  pageNum: number;
+  pageSize: number;
+  keyword?: string;
+  action?: string;
+  category?: string;
+  enabled?: boolean;
+}
+
+export interface VaultAdminSensitiveWordForm {
+  word: string;
+  action: VaultSensitiveWordAction;
+  category: VaultSensitiveWordCategory;
+  enabled?: boolean;
+  remark?: string;
+}
+
+export interface VaultAdminSensitiveWordBatchForm {
+  wordsText: string;
+  action: VaultSensitiveWordAction;
+  category: VaultSensitiveWordCategory;
+}
+
+export interface VaultAdminSensitiveWordBatchResult {
+  insertedCount: number;
+  skippedCount: number;
+  totalParsed: number;
+}

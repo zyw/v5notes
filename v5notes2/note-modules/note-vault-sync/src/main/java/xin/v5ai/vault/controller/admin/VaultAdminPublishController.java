@@ -275,6 +275,54 @@ public class VaultAdminPublishController extends BaseController {
         return R.ok();
     }
 
+    @SaCheckPermission("vault:publish:list")
+    @GetMapping("/sensitive-words")
+    public R<PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo>> sensitiveWords(
+        @RequestParam(required = false) String keyword,
+        @RequestParam(required = false) String action,
+        @RequestParam(required = false) String category,
+        @RequestParam(required = false) Boolean enabled,
+        PageQuery pageQuery) {
+        return R.ok(adminPublishService.listSensitiveWords(keyword, action, category, enabled, pageQuery));
+    }
+
+    @SaCheckPermission("vault:publish:config")
+    @Log(title = "Vault敏感词新增", businessType = BusinessType.INSERT)
+    @RepeatSubmit()
+    @PostMapping("/sensitive-words")
+    public R<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo> createSensitiveWord(
+        @Valid @RequestBody xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo) {
+        return R.ok(adminPublishService.createSensitiveWord(bo));
+    }
+
+    @SaCheckPermission("vault:publish:config")
+    @Log(title = "Vault敏感词批量导入", businessType = BusinessType.IMPORT)
+    @RepeatSubmit()
+    @PostMapping("/sensitive-words/batch")
+    public R<java.util.Map<String, Object>> batchImportSensitiveWords(
+        @Valid @RequestBody xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBatchBo bo) {
+        return R.ok(adminPublishService.batchImportSensitiveWords(bo));
+    }
+
+    @SaCheckPermission("vault:publish:config")
+    @Log(title = "Vault敏感词编辑", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PutMapping("/sensitive-words/{wordId}")
+    public R<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo> updateSensitiveWord(
+        @PathVariable String wordId,
+        @Valid @RequestBody xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo) {
+        return R.ok(adminPublishService.updateSensitiveWord(parseId(wordId, "wordId"), bo));
+    }
+
+    @SaCheckPermission("vault:publish:config")
+    @Log(title = "Vault敏感词删除", businessType = BusinessType.DELETE)
+    @RepeatSubmit()
+    @DeleteMapping("/sensitive-words/{wordId}")
+    public R<Void> deleteSensitiveWord(@PathVariable String wordId) {
+        adminPublishService.deleteSensitiveWord(parseId(wordId, "wordId"));
+        return R.ok();
+    }
+
     private static Long parseId(String raw, String label) {
         try {
             return Long.parseLong(raw.trim());

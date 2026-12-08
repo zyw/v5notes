@@ -46,6 +46,7 @@ public final class VaultErrorCodes {
     public static final String PUBLISH_PENDING_REVIEW = "VAULT_PUBLISH_PENDING_REVIEW";
     public static final String PUBLISH_REJECTED = "VAULT_PUBLISH_REJECTED";
     public static final String PUBLISH_USER_BANNED = "VAULT_PUBLISH_USER_BANNED";
+    public static final String PUBLISH_CONTENT_BLOCKED = "VAULT_PUBLISH_CONTENT_BLOCKED";
     public static final String ASSET_MIME_NOT_ALLOWED = "vault.publish.asset-mime-not-allowed";
     public static final String SHARE_QUOTA_EXCEEDED = "vault.publish.share-quota-exceeded";
 

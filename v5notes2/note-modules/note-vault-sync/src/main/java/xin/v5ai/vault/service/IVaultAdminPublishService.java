@@ -68,4 +68,18 @@ public interface IVaultAdminPublishService {
     void handleReport(Long reportId, xin.v5ai.vault.domain.bo.admin.VaultAdminReportHandleBo bo, Long handlerId);
 
     void updateUserPublishBan(Long userId, xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo bo, Long operatorId);
+
+    PageResult<xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo> listSensitiveWords(
+        String keyword, String action, String category, Boolean enabled, PageQuery pageQuery);
+
+    xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo createSensitiveWord(
+        xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo);
+
+    java.util.Map<String, Object> batchImportSensitiveWords(
+        xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBatchBo bo);
+
+    xin.v5ai.vault.domain.vo.admin.VaultAdminSensitiveWordVo updateSensitiveWord(
+        Long wordId, xin.v5ai.vault.domain.bo.admin.VaultAdminSensitiveWordBo bo);
+
+    void deleteSensitiveWord(Long wordId);
 }
