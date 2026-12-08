@@ -88,6 +88,8 @@ export interface AiStoredMessage {
   id: string
   role: 'user' | 'assistant'
   content: string
+  thinking?: string
+  thinkingDurationMs?: number
   mode: AiGenerationMode
   createdAt: string
   attachments?: AiMessageAttachment[]

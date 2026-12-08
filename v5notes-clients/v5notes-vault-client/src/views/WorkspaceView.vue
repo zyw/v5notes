@@ -129,6 +129,7 @@ const emit = defineEmits<{
   'open-quick-switcher': []
   'open-global-search': [scope: 'all' | 'current']
   'open-login': []
+  'open-ai-settings': []
   'open-site-settings': []
   'open-share-manager': []
 }>()
@@ -456,6 +457,7 @@ const editorMountEl = ref<HTMLElement | null>(null)
 const editorSession = shallowRef<EditorSession | null>(null)
 let mountedEditorId: string | null = null
 let applyingFromEditor = false
+let findHandledByEditor = false
 const outlineOpen = ref(loadDefaultOutlineOpenPref())
 const outlineTab = ref<'outline' | 'find' | 'ai'>('outline')
 const pendingMcpApprovals = ref<McpApprovalRequest[]>([])
@@ -510,6 +512,7 @@ const newShortcut = computed(() => getFormattedShortcut('file.new'))
 const paletteShortcut = computed(() => getFormattedShortcut('palette.open'))
 const sidebarShortcut = computed(() => getFormattedShortcut('view.sidebar'))
 const outlineShortcut = computed(() => getFormattedShortcut('view.outline'))
+const aiShortcut = computed(() => getFormattedShortcut('view.ai'))
 const saveShortcutParts = computed(() => getFormattedShortcutParts('file.save'))
 const newShortcutParts = computed(() => getFormattedShortcutParts('file.new'))
 const newChooserShortcutParts = computed(() => getFormattedShortcutParts('file.newChooser'))
@@ -547,6 +550,7 @@ const commandActions: CommandActions = {
   toggleSidebar: () => { sidebarOpen.value = !sidebarOpen.value },
   toggleOutline: () => toggleOutlinePanel(),
   toggleFind: () => toggleFindPanel(),
+  toggleAi: () => toggleAiPanel(),
   toggleTrash: () => { sidebarOpen.value = true; void toggleTrashPanel() },
   openAttachments: () => { void openAttachmentDialog() },
   changeFontSize: delta => applyFontSize(fontSize.value + delta),
@@ -566,6 +570,10 @@ function runEditorCommand(command: EditorCommand): void {
   Promise.resolve()
     .then(() => command.run())
     .catch(error => { status.value = error instanceof Error ? error.message : String(error) })
+}
+
+function toggleRightSidebar(): void {
+  outlineOpen.value = !outlineOpen.value
 }
 
 function toggleOutlinePanel(): void {
@@ -1129,7 +1137,11 @@ async function ensureEditorMounted() {
     },
     listVaultFiles: (extension) => listVaultFilesByExtension(extension),
     pickVaultFile: (pickOptions) => openVaultFilePicker(pickOptions),
-    onFindRequest: () => openFind(),
+    onFindRequest: () => {
+      findHandledByEditor = true
+      queueMicrotask(() => { findHandledByEditor = false })
+      toggleFindPanel()
+    },
     onReady: () => refreshOutline(),
   })
   if (selectedPath.value !== path) {
@@ -2067,7 +2079,7 @@ function onKeydown(event: KeyboardEvent) {
     }
     if (matchesShortcut(event, getShortcutChord('view.find'))) {
       event.preventDefault()
-      openFind()
+      if (!findHandledByEditor) toggleFindPanel()
       return
     }
     if (matchesShortcut(event, getShortcutChord('view.outline'))) {
@@ -2921,9 +2933,9 @@ defineExpose({
               type="button"
               class="toolbar-icon outline-toggle"
               :aria-pressed="outlineOpen"
-              :title="(outlineOpen ? '隐藏大纲' : '显示大纲') + (outlineShortcut ? `（${outlineShortcut}）` : '')"
-              :aria-label="outlineOpen ? '隐藏大纲' : '显示大纲'"
-              @click="toggleOutlinePanel"
+              :title="(outlineOpen ? '隐藏右边栏' : '显示右边栏') + (outlineShortcut ? `（${outlineShortcut}）` : '')"
+              :aria-label="outlineOpen ? '隐藏右边栏' : '显示右边栏'"
+              @click="toggleRightSidebar"
             >
               <svg v-if="outlineOpen" viewBox="0 0 20 20" aria-hidden="true">
                 <rect class="panel-fill" x="12" y="4.2" width="4.8" height="11.6" rx="1.4" />
@@ -3082,6 +3094,7 @@ defineExpose({
               type="button"
               role="tab"
               :aria-selected="outlineTab === 'ai'"
+              :title="aiShortcut ? `AI 助手（${aiShortcut}）` : 'AI 助手'"
               @click="setOutlineTab('ai')"
             >
               <svg class="outline-tab-ic" viewBox="0 0 20 20" aria-hidden="true">
@@ -3216,7 +3229,7 @@ defineExpose({
               :vault-notes="vaultNotePaths"
               :read-note-text="readVaultNoteText"
               :pending-approvals="pendingMcpApprovals"
-              @open-settings="emit('settings')"
+              @open-settings="emit('open-ai-settings')"
               @insert-into-note="handleAiInsertIntoNote"
               @create-note-file="handleAiCreateNoteFile"
               @approval-handled="handleMcpApprovalDone"

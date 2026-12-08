@@ -42,6 +42,7 @@ export interface CommandActions {
   toggleSidebar: () => void
   toggleOutline: () => void
   toggleFind: () => void
+  toggleAi: () => void
   toggleTrash: () => void
   openAttachments: () => void
   changeFontSize: (delta: number) => void
@@ -195,6 +196,18 @@ export function buildEditorCommands(
       badge: context => (context.outlineOpen && context.outlineTab === 'find' ? '已显示' : undefined),
       available: context => context.hasNote,
       run: () => actions.toggleFind(),
+    },
+    {
+      id: 'view.ai',
+      group: 'view',
+      label: 'AI 助手',
+      hint: '基于当前笔记或知识库对话与生成',
+      shortcut: hintFor('view.ai'),
+      keywords: 'ai 助手 对话 问答 总结 润色 assistant chat',
+      badgeTone: 'state',
+      badge: context => (context.outlineOpen && context.outlineTab === 'ai' ? '已显示' : undefined),
+      available: () => true,
+      run: () => actions.toggleAi(),
     },
     {
       id: 'view.trash',

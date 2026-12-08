@@ -49,6 +49,7 @@ const ICONS: Record<string, string> = {
   'view.sidebar': '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M9.5 4.5v15"/>',
   'view.outline': '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M14.5 4.5v15"/><path d="M6 8.5h5.5M6 12h5.5M6 15.5h4"/>',
   'view.find': '<circle cx="10.8" cy="10.8" r="6.6"/><path d="m15.6 15.6 4 4"/>',
+  'view.ai': '<path d="M12 3.2 14.1 9 19.8 11.1 14.1 13.2 12 19 9.9 13.2 4.2 11.1 9.9 9Z"/><path d="M18.5 3.8v2.8M17.1 5.2h2.8"/>',
   'view.trash': '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 10.5v6M14 10.5v6"/>',
   'attach.open': '<rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m4.4 17.2 4.6-4.6 3.1 3.1L15.6 12l4 4.4"/>',
   'font.increase': '<path d="M3.5 19 9.4 5h1.6L17 19M6.1 13.6h8.2"/><path d="M18 9.5v6M15 12.5h6"/>',

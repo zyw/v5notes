@@ -762,7 +762,7 @@ async function openSettingsSection(targetScope: 'global' | 'vault', sectionId?: 
       return
     }
   }
-  if (targetScope === 'vault' && vault.value) {
+  if (!settingsVault.value && vault.value) {
     settingsVault.value = vault.value
   }
   page.value = 'settings'
@@ -1526,6 +1526,7 @@ onUnmounted(() => {
           @open-quick-switcher="quickSwitcherOpen = true"
           @open-global-search="openGlobalSearch"
           @open-login="openSettingsSection('global', 'g-account')"
+          @open-ai-settings="openSettingsSection('global', 'g-ai-panel')"
           @open-site-settings="openSettingsSection('vault', 'v-publish')"
           @open-share-manager="openSettingsSection('global', 'g-shares')"
         />

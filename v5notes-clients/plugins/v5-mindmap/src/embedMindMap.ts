@@ -13,7 +13,7 @@ import {
   readLiveCssVariables,
 } from './themeBridge'
 import { acquirePluginStyles } from './styles'
-import { ensureMindMapPlugins, resolveTreeImages } from './mountMindMap'
+import { ensureMindMapPlugins, fitMindMapToCanvas, resolveTreeImages } from './mountMindMap'
 
 interface ResolvedEmbedData {
   kind: 'file' | 'inline'
@@ -177,13 +177,8 @@ export async function mountEmbeddedMindMap(
   }
 
   function safeResizeAndFit() {
-    if (destroyed || !mindMap || !hasRenderableSize()) return
-    try {
-      mindMap.resize()
-      mindMap.view.fit()
-    } catch {
-      /* ignore transient layout errors when container is hidden */
-    }
+    if (destroyed || !mindMap) return
+    fitMindMapToCanvas(mindMap, canvasEl)
   }
 
   function scheduleFit() {
@@ -342,7 +337,7 @@ export async function mountEmbeddedMindMap(
   barEl.addEventListener('click', stopPointer)
 
   fitBtn.addEventListener('click', () => {
-    mindMap?.view?.fit?.()
+    safeResizeAndFit()
   })
   zoomOutBtn.addEventListener('click', () => {
     mindMap?.view?.narrow?.()

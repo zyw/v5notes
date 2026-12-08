@@ -70,6 +70,46 @@ export async function resolveTreeImages(
   return { data: nextData, children }
 }
 
+/**
+ * 安全执行导图「适应画布」：
+ * simple-mind-map 的 view.fit() 会用 draw.rbox() 减去缓存的 mindMap.elRect.left/top，
+ * 当外层文档滚动或侧栏调整改变容器视口位置但未触发 resize 时，elRect 会过期，
+ * 导致导图被平移出可视区域。适应前先刷新 elRect，并统一用视口坐标计算目标位置。
+ */
+export function fitMindMapToCanvas(mindMap: any, canvasEl: HTMLElement): boolean {
+  if (!mindMap || !canvasEl?.isConnected) return false
+  const canvasRect = canvasEl.getBoundingClientRect()
+  if (canvasRect.width <= 0 || canvasRect.height <= 0) return false
+  try {
+    if (typeof mindMap.resize === 'function') {
+      mindMap.resize()
+    } else if (typeof mindMap.getElRectInfo === 'function') {
+      mindMap.getElRectInfo()
+    }
+    if (
+      mindMap.view &&
+      typeof mindMap.view.scale === 'number' &&
+      (!Number.isFinite(mindMap.view.scale) || mindMap.view.scale <= 0)
+    ) {
+      mindMap.view.reset?.()
+    }
+    const drawNode = mindMap.draw?.node
+    if (drawNode && typeof drawNode.getBoundingClientRect === 'function') {
+      const box = drawNode.getBoundingClientRect()
+      if (box.width <= 0 || box.height <= 0) return false
+      mindMap.view?.fit?.(() => {
+        const rect = drawNode.getBoundingClientRect()
+        return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+      })
+    } else {
+      mindMap.view?.fit?.()
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** 根据大纲的深度优先索引在渲染树中定位对应节点实例。 */
 function findRenderedNodeByIndex(renderRoot: any, targetIndex: number): any | null {
   if (!renderRoot || targetIndex < 0) return null
@@ -282,7 +322,7 @@ export async function mountMindMapEditor(
       applyThemeBundle(normalized, currentDoc.theme.config, true)
       scheduleChange()
     },
-    onFitView: () => mindMap.view.fit(),
+    onFitView: () => fitMindMapToCanvas(mindMap, canvasEl),
     onZoomIn: () => mindMap.view.enlarge(),
     onZoomOut: () => mindMap.view.narrow(),
     onResetZoom: () => mindMap.view.setScale(1),
@@ -307,7 +347,7 @@ export async function mountMindMapEditor(
     applyingExternal = true
     try {
       mindMap.setData(fallback.root)
-      mindMap.view.fit()
+      fitMindMapToCanvas(mindMap, canvasEl)
     } finally {
       applyingExternal = false
     }
@@ -361,8 +401,7 @@ export async function mountMindMapEditor(
   // 首次渲染完成后自适应居中并通知宿主刷新大纲
   requestAnimationFrame(() => {
     if (destroyed) return
-    mindMap.resize()
-    mindMap.view.fit()
+    fitMindMapToCanvas(mindMap, canvasEl)
     options.onReady?.()
   })
 
@@ -396,7 +435,7 @@ export async function mountMindMapEditor(
       mindMap.setData(resolvedRoot)
       mindMap.clearHistory?.()
       toolbar.setHistoryState(false, false)
-      mindMap.view.fit()
+      fitMindMapToCanvas(mindMap, canvasEl)
     } finally {
       applyingExternal = false
     }

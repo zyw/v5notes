@@ -131,6 +131,121 @@ export function normalizeMindMapBlock(raw: string): {
   return { fenced, source, title }
 }
 
+/** Convert a normalized `.mind` document into inline `mindmap` block source for preview rendering. */
+export function mindMapDocumentToBlockSource(doc: MindMapDocument): string {
+  const lines: string[] = []
+  if (doc.layout && VALID_MINDMAP_LAYOUTS.has(doc.layout)) {
+    lines.push(`layout=${doc.layout}`)
+  }
+  if (doc.theme?.template && doc.theme.template !== 'default') {
+    lines.push(`theme=${doc.theme.template}`)
+  }
+  const walk = (node: MindMapNode, depth: number) => {
+    const text = (node.data?.text ?? '').replace(/\s+/g, ' ').trim() || '未命名节点'
+    if (depth === 0) {
+      lines.push(`# ${text}`)
+    } else if (depth === 1) {
+      lines.push(`## ${text}`)
+    } else {
+      lines.push(`${'  '.repeat(depth - 2)}- ${text}`)
+    }
+    for (const child of node.children ?? []) {
+      walk(child, depth + 1)
+    }
+  }
+  walk(doc.root, 0)
+  return lines.join('\n')
+}
+
+/** Extract renderable `mindmap` block source from a `mindmap-block` or `mindmap-file` artifact. */
+export function extractMindMapPreviewSource(artifact: ExtractedArtifact): string | null {
+  if (!artifact.valid) return null
+  if (artifact.kind === 'mindmap-block') {
+    const { source } = normalizeMindMapBlock(artifact.payload)
+    return source || null
+  }
+  if (artifact.kind === 'mindmap-file') {
+    try {
+      const { doc } = normalizeMindMapDocumentJson(artifact.payload)
+      return mindMapDocumentToBlockSource(doc)
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/** Lightweight parser for inline `mindmap` Markdown tree (used as fallback when plugin is unavailable). */
+export function parseMindMapOutlineTree(source: string): MindMapNode | null {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n')
+  const items: { level: number; text: string }[] = []
+  let lastHeadingLevel = 0
+  let listIndentUnit = 0
+  let inDirectives = true
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    if (inDirectives && /^(?:src|file|path|height|theme|layout)\s*=/i.test(trimmed)) {
+      continue
+    }
+    inDirectives = false
+
+    const headingMatch = /^(#{1,6})\s+(.+?)\s*$/.exec(trimmed)
+    if (headingMatch) {
+      const level = headingMatch[1].length
+      const text = headingMatch[2].replace(/\s+#+\s*$/, '').trim()
+      if (text) {
+        items.push({ level, text })
+        lastHeadingLevel = level
+      }
+      continue
+    }
+
+    const listMatch = /^([ \t]*)(?:[-*+]|\d+[.)])\s+(.+?)\s*$/.exec(rawLine)
+    if (listMatch) {
+      const indentLen = listMatch[1].replace(/\t/g, '  ').length
+      if (indentLen > 0 && (listIndentUnit === 0 || indentLen < listIndentUnit)) {
+        listIndentUnit = indentLen
+      }
+      const step = listIndentUnit > 0 ? listIndentUnit : 2
+      const listDepth = Math.floor(indentLen / step)
+      const level = (lastHeadingLevel > 0 ? lastHeadingLevel : 0) + 1 + listDepth
+      const text = listMatch[2].trim()
+      if (text) items.push({ level, text })
+      continue
+    }
+
+    if (items.length === 0) {
+      items.push({ level: 1, text: trimmed })
+      lastHeadingLevel = 1
+    }
+  }
+
+  if (!items.length) return null
+
+  const minLevel = Math.min(...items.map(i => i.level))
+  const topCount = items.filter(i => i.level === minLevel).length
+  const virtualRoot: MindMapNode = { data: { text: '思维导图' }, children: [] }
+  const stack: { level: number; node: MindMapNode }[] = [{ level: minLevel - 1, node: virtualRoot }]
+
+  for (const item of items) {
+    const node: MindMapNode = { data: { text: item.text }, children: [] }
+    while (stack.length > 1 && stack[stack.length - 1].level >= item.level) {
+      stack.pop()
+    }
+    const parent = stack[stack.length - 1].node
+    parent.children = parent.children ?? []
+    parent.children.push(node)
+    stack.push({ level: item.level, node })
+  }
+
+  if (topCount === 1 && virtualRoot.children?.length === 1) {
+    return virtualRoot.children[0]
+  }
+  return virtualRoot
+}
+
 /** Extract Mermaid source from AI output and return fenced + raw source. */
 export function extractMermaidSource(raw: string): {
   source: string

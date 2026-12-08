@@ -196,15 +196,172 @@ pub async fn fetch_provider_models(
     Ok(models)
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AiStreamResult {
+    pub full_text: String,
+    pub full_thinking: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiStreamEvent<'a> {
+    ThinkingDelta(&'a str),
+    TextDelta(&'a str),
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct SseDeltas {
+    thinking: Option<String>,
+    text: Option<String>,
+}
+
+const THINK_OPEN_TAG: &str = "<think>";
+const THINK_CLOSE_TAG: &str = "</think>";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ThinkTagState {
+    Initial,
+    InThink,
+    AfterThink,
+    Content,
+}
+
+/// Splits leading `<think>...</think>` blocks embedded inside text streams
+/// (used by local models such as Ollama DeepSeek-R1/Qwen3 or compatible gateways)
+/// into separate thinking and text deltas while handling arbitrary chunk splits.
+#[derive(Debug)]
+struct ThinkTagSplitter {
+    state: ThinkTagState,
+    pending: String,
+}
+
+impl ThinkTagSplitter {
+    fn new() -> Self {
+        Self {
+            state: ThinkTagState::Initial,
+            pending: String::new(),
+        }
+    }
+
+    fn disable(&mut self) {
+        if self.state == ThinkTagState::Initial && self.pending.is_empty() {
+            self.state = ThinkTagState::Content;
+        }
+    }
+
+    fn push<F>(&mut self, chunk: &str, emit: &mut F)
+    where
+        F: FnMut(AiStreamEvent<'_>),
+    {
+        if chunk.is_empty() {
+            return;
+        }
+        if self.state == ThinkTagState::Content {
+            emit(AiStreamEvent::TextDelta(chunk));
+            return;
+        }
+
+        self.pending.push_str(chunk);
+
+        loop {
+            match self.state {
+                ThinkTagState::Initial => {
+                    let trimmed = self.pending.trim_start();
+                    if trimmed.is_empty() {
+                        return;
+                    }
+                    if trimmed.starts_with(THINK_OPEN_TAG) {
+                        let rest = trimmed[THINK_OPEN_TAG.len()..].to_string();
+                        self.pending = rest;
+                        self.state = ThinkTagState::InThink;
+                        continue;
+                    }
+                    if THINK_OPEN_TAG.starts_with(trimmed) {
+                        return;
+                    }
+                    let out = std::mem::take(&mut self.pending);
+                    self.state = ThinkTagState::Content;
+                    emit(AiStreamEvent::TextDelta(&out));
+                    return;
+                }
+                ThinkTagState::InThink => {
+                    if let Some(close_idx) = self.pending.find(THINK_CLOSE_TAG) {
+                        let thinking_part = self.pending[..close_idx].to_string();
+                        let rest = self.pending[close_idx + THINK_CLOSE_TAG.len()..].to_string();
+                        self.pending = rest;
+                        self.state = ThinkTagState::AfterThink;
+                        if !thinking_part.is_empty() {
+                            emit(AiStreamEvent::ThinkingDelta(&thinking_part));
+                        }
+                        continue;
+                    }
+                    let keep = suffix_prefix_len(&self.pending, THINK_CLOSE_TAG);
+                    let emit_len = self.pending.len().saturating_sub(keep);
+                    if emit_len > 0 {
+                        let safe_part = self.pending[..emit_len].to_string();
+                        self.pending.drain(..emit_len);
+                        emit(AiStreamEvent::ThinkingDelta(&safe_part));
+                    }
+                    return;
+                }
+                ThinkTagState::AfterThink => {
+                    let trimmed = self.pending.trim_start_matches(['\r', '\n']);
+                    if trimmed.is_empty() {
+                        self.pending.clear();
+                        return;
+                    }
+                    let out = trimmed.to_string();
+                    self.pending.clear();
+                    self.state = ThinkTagState::Content;
+                    emit(AiStreamEvent::TextDelta(&out));
+                    return;
+                }
+                ThinkTagState::Content => {
+                    if !self.pending.is_empty() {
+                        let out = std::mem::take(&mut self.pending);
+                        emit(AiStreamEvent::TextDelta(&out));
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    fn finish<F>(&mut self, emit: &mut F)
+    where
+        F: FnMut(AiStreamEvent<'_>),
+    {
+        if self.pending.is_empty() {
+            return;
+        }
+        let remaining = std::mem::take(&mut self.pending);
+        match self.state {
+            ThinkTagState::InThink => emit(AiStreamEvent::ThinkingDelta(&remaining)),
+            ThinkTagState::Initial | ThinkTagState::AfterThink | ThinkTagState::Content => {
+                emit(AiStreamEvent::TextDelta(&remaining));
+            }
+        }
+    }
+}
+
+fn suffix_prefix_len(text: &str, needle: &str) -> usize {
+    let max_len = text.len().min(needle.len().saturating_sub(1));
+    for len in (1..=max_len).rev() {
+        if text.is_char_boundary(text.len() - len) && text.ends_with(&needle[..len]) {
+            return len;
+        }
+    }
+    0
+}
+
 pub async fn stream_chat_completion<F>(
     provider: &AiProviderConfig,
     api_key: Option<&str>,
     req: &AiChatStreamRequest,
     mut cancel_rx: oneshot::Receiver<()>,
-    mut on_delta: F,
-) -> Result<String, String>
+    mut on_event: F,
+) -> Result<AiStreamResult, String>
 where
-    F: FnMut(&str),
+    F: FnMut(AiStreamEvent<'_>),
 {
     let client = build_http_client(provider.proxy_url.as_deref())?;
     let base = provider.base_url.trim_end_matches('/');
@@ -378,6 +535,23 @@ where
     let mut stream = resp.bytes_stream();
     let mut buffer = String::new();
     let mut full_text = String::new();
+    let mut full_thinking = String::new();
+    let mut think_splitter = ThinkTagSplitter::new();
+
+    let mut dispatch_event = |event: AiStreamEvent<'_>| match event {
+        AiStreamEvent::ThinkingDelta(delta) => {
+            if !delta.is_empty() {
+                full_thinking.push_str(delta);
+                on_event(AiStreamEvent::ThinkingDelta(delta));
+            }
+        }
+        AiStreamEvent::TextDelta(delta) => {
+            if !delta.is_empty() {
+                full_text.push_str(delta);
+                on_event(AiStreamEvent::TextDelta(delta));
+            }
+        }
+    };
 
     loop {
         let next_chunk = tokio::select! {
@@ -404,51 +578,98 @@ where
             };
             let data = data.trim();
             if data == "[DONE]" {
-                return Ok(full_text);
+                think_splitter.finish(&mut dispatch_event);
+                return Ok(AiStreamResult {
+                    full_text,
+                    full_thinking,
+                });
             }
             if let Ok(val) = serde_json::from_str::<Value>(data) {
-                if let Some(delta) = extract_sse_delta(&val, is_anthropic, is_responses) {
+                let deltas = extract_sse_deltas(&val, is_anthropic, is_responses);
+                if let Some(thinking) = deltas.thinking {
+                    if !thinking.is_empty() {
+                        think_splitter.disable();
+                        dispatch_event(AiStreamEvent::ThinkingDelta(&thinking));
+                    }
+                }
+                if let Some(delta) = deltas.text {
                     if !delta.is_empty() {
-                        full_text.push_str(&delta);
-                        on_delta(&delta);
+                        think_splitter.push(&delta, &mut dispatch_event);
                     }
                 }
             }
         }
     }
 
-    Ok(full_text)
+    think_splitter.finish(&mut dispatch_event);
+    Ok(AiStreamResult {
+        full_text,
+        full_thinking,
+    })
 }
 
-fn extract_sse_delta(val: &Value, is_anthropic: bool, is_responses: bool) -> Option<String> {
+fn extract_sse_deltas(val: &Value, is_anthropic: bool, is_responses: bool) -> SseDeltas {
     if is_anthropic {
-        let kind = val.get("type").and_then(Value::as_str)?;
+        let Some(kind) = val.get("type").and_then(Value::as_str) else {
+            return SseDeltas::default();
+        };
         if kind == "content_block_delta" {
-            return val
-                .get("delta")
+            let delta = val.get("delta");
+            let thinking = delta
+                .and_then(|d| d.get("thinking"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let text = delta
                 .and_then(|d| d.get("text"))
                 .and_then(Value::as_str)
                 .map(str::to_string);
+            return SseDeltas { thinking, text };
         }
-        return None;
+        return SseDeltas::default();
     }
 
     if is_responses {
         let kind = val.get("type").and_then(Value::as_str).unwrap_or("");
         if kind == "response.output_text.delta" {
-            return val.get("delta").and_then(Value::as_str).map(str::to_string);
+            return SseDeltas {
+                thinking: None,
+                text: val.get("delta").and_then(Value::as_str).map(str::to_string),
+            };
         }
-        return None;
+        if kind == "response.reasoning_summary_text.delta"
+            || kind == "response.reasoning_text.delta"
+            || kind == "response.reasoning.delta"
+        {
+            return SseDeltas {
+                thinking: val.get("delta").and_then(Value::as_str).map(str::to_string),
+                text: None,
+            };
+        }
+        return SseDeltas::default();
     }
 
     // OpenAI Chat Completions format
-    val.get("choices")
+    let Some(delta) = val
+        .get("choices")
         .and_then(Value::as_array)
         .and_then(|arr| arr.first())
         .and_then(|choice| choice.get("delta"))
-        .and_then(|delta| delta.get("content"))
+    else {
+        return SseDeltas::default();
+    };
+
+    let thinking = delta
+        .get("reasoning_content")
+        .or_else(|| delta.get("reasoning"))
+        .or_else(|| delta.get("thinking"))
         .and_then(Value::as_str)
-        .map(str::to_string)
+        .map(str::to_string);
+    let text = delta
+        .get("content")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    SseDeltas { thinking, text }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -583,5 +804,127 @@ fn truncate_error(body: &str) -> String {
         clean.to_string()
     } else {
         format!("{}…", &clean[..300])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_anthropic_thinking_and_text_deltas() {
+        let thinking = json!({
+            "type": "content_block_delta",
+            "delta": { "type": "thinking_delta", "thinking": "先分析问题" }
+        });
+        assert_eq!(
+            extract_sse_deltas(&thinking, true, false),
+            SseDeltas {
+                thinking: Some("先分析问题".into()),
+                text: None,
+            }
+        );
+
+        let text = json!({
+            "type": "content_block_delta",
+            "delta": { "type": "text_delta", "text": "最终答案" }
+        });
+        assert_eq!(
+            extract_sse_deltas(&text, true, false),
+            SseDeltas {
+                thinking: None,
+                text: Some("最终答案".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn extracts_openai_responses_reasoning_and_text_deltas() {
+        let summary = json!({
+            "type": "response.reasoning_summary_text.delta",
+            "delta": "推理摘要"
+        });
+        assert_eq!(
+            extract_sse_deltas(&summary, false, true),
+            SseDeltas {
+                thinking: Some("推理摘要".into()),
+                text: None,
+            }
+        );
+
+        let text = json!({
+            "type": "response.output_text.delta",
+            "delta": "正文内容"
+        });
+        assert_eq!(
+            extract_sse_deltas(&text, false, true),
+            SseDeltas {
+                thinking: None,
+                text: Some("正文内容".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn extracts_chat_completions_reasoning_variants() {
+        let deepseek = json!({
+            "choices": [{ "delta": { "reasoning_content": "逐步推导" } }]
+        });
+        assert_eq!(
+            extract_sse_deltas(&deepseek, false, false),
+            SseDeltas {
+                thinking: Some("逐步推导".into()),
+                text: None,
+            }
+        );
+
+        let openrouter = json!({
+            "choices": [{ "delta": { "reasoning": "chain of thought", "content": "answer" } }]
+        });
+        assert_eq!(
+            extract_sse_deltas(&openrouter, false, false),
+            SseDeltas {
+                thinking: Some("chain of thought".into()),
+                text: Some("answer".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn splits_leading_think_tags_across_chunks() {
+        let mut splitter = ThinkTagSplitter::new();
+        let mut thinking = String::new();
+        let mut text = String::new();
+        let mut collect = |ev: AiStreamEvent<'_>| match ev {
+            AiStreamEvent::ThinkingDelta(d) => thinking.push_str(d),
+            AiStreamEvent::TextDelta(d) => text.push_str(d),
+        };
+
+        for chunk in ["\n<th", "ink>第一步", "思考</th", "ink>\n\n最终回复，包含 <think> 示例"] {
+            splitter.push(chunk, &mut collect);
+        }
+        splitter.finish(&mut collect);
+
+        assert_eq!(thinking, "第一步思考");
+        assert_eq!(text, "最终回复，包含 <think> 示例");
+    }
+
+    #[test]
+    fn passes_through_normal_text_without_think_tags() {
+        let mut splitter = ThinkTagSplitter::new();
+        let mut thinking = String::new();
+        let mut text = String::new();
+        let mut collect = |ev: AiStreamEvent<'_>| match ev {
+            AiStreamEvent::ThinkingDelta(d) => thinking.push_str(d),
+            AiStreamEvent::TextDelta(d) => text.push_str(d),
+        };
+
+        for chunk in ["<di", "v>hello</div>"] {
+            splitter.push(chunk, &mut collect);
+        }
+        splitter.finish(&mut collect);
+
+        assert!(thinking.is_empty());
+        assert_eq!(text, "<div>hello</div>");
     }
 }

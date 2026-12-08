@@ -311,4 +311,18 @@ describe('vault shortcuts & cross-platform behavior', () => {
     expect(getFormattedShortcut('app.globalSearch', 'win')).toBe('Ctrl+Shift+F')
     expect(findShortcutConflict('Mod+Shift+F', 'app.globalSearch')).toBeNull()
   })
+
+  it('registers AI assistant on Mod+J across macOS and Windows', () => {
+    expect(getShortcutChord('view.ai')).toBe('Mod+J')
+    expect(getFormattedShortcut('view.ai', 'mac')).toBe('⌘J')
+    expect(getFormattedShortcut('view.ai', 'win')).toBe('Ctrl+J')
+    expect(findShortcutConflict('Mod+J', 'view.ai')).toBeNull()
+
+    const macAi = keyEvent({ key: 'j', code: 'KeyJ', metaKey: true })
+    const winAi = keyEvent({ key: 'j', code: 'KeyJ', ctrlKey: true })
+    expect(matchesShortcut(macAi, getShortcutChord('view.ai'), 'mac')).toBe(true)
+    expect(matchesShortcut(winAi, getShortcutChord('view.ai'), 'win')).toBe(true)
+    expect(matchesShortcut(winAi, getShortcutChord('view.ai'), 'mac')).toBe(false)
+    expect(matchesShortcut(macAi, getShortcutChord('view.ai'), 'win')).toBe(false)
+  })
 })

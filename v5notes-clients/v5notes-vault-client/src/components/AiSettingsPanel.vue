@@ -19,6 +19,7 @@ import {
 } from '../ai'
 import AiImportDialog from './AiImportDialog.vue'
 import AiProviderDialog from './AiProviderDialog.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 
 type ModelFilterTab = 'all' | 'ok' | 'failed' | 'enabled'
 type ModelSortMode = 'default' | 'name' | 'latency' | 'enabled'
@@ -43,6 +44,8 @@ const newModelName = ref('')
 const notice = ref<string | null>(null)
 const confirmClearOpen = ref(false)
 const importDialogOpen = ref(false)
+const deletingProvider = ref<AiProviderPublic | null>(null)
+const deletingProviderBusy = ref(false)
 
 function showNotice(msg: string) {
   notice.value = msg
@@ -247,13 +250,23 @@ async function handleToggleProviderEnabled(provider: AiProviderPublic, enabled: 
   }
 }
 
-async function handleDeleteProvider(provider: AiProviderPublic) {
+function requestDeleteProvider(provider: AiProviderPublic) {
+  deletingProvider.value = provider
+}
+
+async function confirmDeleteProvider() {
+  const provider = deletingProvider.value
+  if (!provider || deletingProviderBusy.value) return
+  deletingProviderBusy.value = true
   try {
     await deleteAiProvider(provider.id)
+    deletingProvider.value = null
     await refresh()
     showNotice(`已移除服务商「${provider.name}」`)
   } catch (error) {
     showNotice(error instanceof Error ? error.message : String(error))
+  } finally {
+    deletingProviderBusy.value = false
   }
 }
 
@@ -515,7 +528,7 @@ function handleClearHistory() {
                 <span class="ai-slider" />
               </label>
               <button type="button" class="ai-btn soft compact" @click="openEdit(p)">编辑</button>
-              <button type="button" class="ai-btn soft compact" @click="handleDeleteProvider(p)">
+              <button type="button" class="ai-btn soft compact" @click="requestDeleteProvider(p)">
                 删除
               </button>
             </div>
@@ -925,6 +938,21 @@ function handleClearHistory() {
       :open="importDialogOpen"
       @close="importDialogOpen = false"
       @imported="handleImported"
+    />
+
+    <ConfirmDialog
+      :open="!!deletingProvider"
+      title="删除服务商"
+      :message="
+        deletingProvider
+          ? `确定要删除服务商「${deletingProvider.name}」吗？其保存在钥匙串中的 API 密钥和模型配置也会一并移除，此操作不可撤销。`
+          : ''
+      "
+      confirm-label="删除"
+      :danger="true"
+      :busy="deletingProviderBusy"
+      @cancel="deletingProvider = null"
+      @confirm="confirmDeleteProvider"
     />
   </section>
 </template>

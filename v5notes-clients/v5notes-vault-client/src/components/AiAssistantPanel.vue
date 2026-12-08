@@ -6,6 +6,7 @@ import {
   DEFAULT_AI_BEHAVIOR,
   extractArtifactFromResponse,
   extractMermaidSource,
+  extractMindMapPreviewSource,
   getAiBehaviorSettings,
   listAiProviders,
   loadAiHistory,
@@ -29,6 +30,7 @@ import {
   type McpApprovalRequest,
 } from '../mcp'
 import { renderMermaidToSvg } from '../plugin-host/core/mermaidBlock'
+import AiMindMapPreview from './AiMindMapPreview.vue'
 
 const props = defineProps<{
   vaultId: string
@@ -55,15 +57,48 @@ const messagesContainerRef = ref<HTMLDivElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const streaming = ref(false)
 const streamText = ref('')
+const streamThinking = ref('')
+const streamThinkingDone = ref(false)
+const streamThinkingExpanded = ref(true)
+const streamThinkingDurationMs = ref<number | null>(null)
 const renderedStreamHtml = computed(() => renderAiMarkdown(streamText.value))
+const renderedStreamThinkingHtml = computed(() => renderAiMarkdown(streamThinking.value))
+const expandedThinkingIds = ref<Record<string, boolean>>({})
+const copiedMessageId = ref<string | null>(null)
 const repairStatusText = ref<string | null>(null)
 const errorText = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const mermaidSvgMap = ref<Record<string, string>>({})
+const themeHint = ref(currentThemeHint())
 let activeController: AiStreamController | null = null
 let themeObserver: MutationObserver | null = null
 let mermaidPreviewSeq = 0
 let scrollRafId: number | null = null
+let copiedMessageTimer: ReturnType<typeof setTimeout> | null = null
+
+function toggleStreamThinking() {
+  streamThinkingExpanded.value = !streamThinkingExpanded.value
+}
+
+function isMessageThinkingExpanded(id: string): boolean {
+  return Boolean(expandedThinkingIds.value[id])
+}
+
+function toggleMessageThinking(id: string) {
+  expandedThinkingIds.value = {
+    ...expandedThinkingIds.value,
+    [id]: !expandedThinkingIds.value[id],
+  }
+}
+
+function formatThinkingDurationLabel(durationMs?: number | null): string {
+  if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return '思考过程'
+  }
+  if (durationMs < 1000) return '已思考 <1 秒'
+  const seconds = Math.max(1, Math.round(durationMs / 1000))
+  return `已思考 ${seconds} 秒`
+}
 
 function scrollMessagesToBottom() {
   const el = messagesContainerRef.value
@@ -86,6 +121,10 @@ function scheduleScrollToBottom() {
 function currentThemeHint(): string {
   if (typeof document === 'undefined') return 'default'
   return document.documentElement.dataset.colorMode || document.documentElement.dataset.theme || 'default'
+}
+
+function getMindMapPreviewSource(msg: AiStoredMessage): string | null {
+  return msg.artifact ? extractMindMapPreviewSource(msg.artifact) : null
 }
 
 async function renderMermaidPreviews(forceAll = false) {
@@ -390,6 +429,7 @@ onMounted(() => {
   window.addEventListener('resize', closeAllMenus)
   if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
     themeObserver = new MutationObserver(() => {
+      themeHint.value = currentThemeHint()
       void renderMermaidPreviews(true)
     })
     themeObserver.observe(document.documentElement, {
@@ -404,6 +444,7 @@ watch(
   nextId => {
     messages.value = loadAiHistory(nextId)
     mermaidSvgMap.value = {}
+    expandedThinkingIds.value = {}
     void renderMermaidPreviews(true)
     void nextTick(scrollMessagesToBottom)
     contextOverridePath.value = null
@@ -412,7 +453,7 @@ watch(
 )
 
 watch(
-  [() => messages.value.length, streamText, streaming, repairStatusText, errorText],
+  [() => messages.value.length, streamText, streamThinking, streaming, repairStatusText, errorText],
   () => {
     scheduleScrollToBottom()
   },
@@ -424,6 +465,10 @@ onBeforeUnmount(() => {
   if (scrollRafId !== null && typeof window !== 'undefined') {
     window.cancelAnimationFrame(scrollRafId)
     scrollRafId = null
+  }
+  if (copiedMessageTimer !== null) {
+    clearTimeout(copiedMessageTimer)
+    copiedMessageTimer = null
   }
   themeObserver?.disconnect()
   themeObserver = null
@@ -824,7 +869,19 @@ async function runGeneration(
 
   streaming.value = true
   streamText.value = ''
+  streamThinking.value = ''
+  streamThinkingDone.value = false
+  streamThinkingExpanded.value = true
+  streamThinkingDurationMs.value = null
   repairStatusText.value = null
+  let thinkingStartedAt: number | null = null
+
+  const markThinkingComplete = () => {
+    if (!streamThinking.value || streamThinkingDone.value) return
+    streamThinkingDone.value = true
+    streamThinkingDurationMs.value = thinkingStartedAt ? Date.now() - thinkingStartedAt : null
+    streamThinkingExpanded.value = false
+  }
 
   try {
     const controller = startAiChatStream({
@@ -833,12 +890,26 @@ async function runGeneration(
       systemPrompt: buildSystemPrompt(targetMode),
       messages: recentHistory,
       thinkingLevel: thinkingLevel.value,
+      onThinkingDelta(delta) {
+        if (!delta) return
+        if (thinkingStartedAt === null) {
+          thinkingStartedAt = Date.now()
+          streamThinkingExpanded.value = true
+        }
+        streamThinking.value += delta
+      },
       onDelta(delta) {
+        if (!delta) return
+        markThinkingComplete()
         streamText.value += delta
       },
     })
     activeController = controller
-    let finalText = await controller.promise
+    const streamResult = await controller.promise
+    markThinkingComplete()
+    let finalText = streamResult.text
+    let finalThinking = streamResult.thinking || streamThinking.value
+    let finalThinkingDurationMs = streamThinkingDurationMs.value
     let artifact = await extractArtifactFromResponse(targetMode, finalText)
 
     // Mermaid 语法校验失败时自动发起 1 次自修复重试
@@ -850,6 +921,11 @@ async function runGeneration(
       )
       repairStatusText.value = 'Mermaid 语法校验未通过，正在自动修复…'
       streamText.value = ''
+      streamThinking.value = ''
+      streamThinkingDone.value = false
+      streamThinkingExpanded.value = true
+      streamThinkingDurationMs.value = null
+      thinkingStartedAt = null
       try {
         const repairController = startAiChatStream({
           providerId: provider.id,
@@ -857,15 +933,29 @@ async function runGeneration(
           systemPrompt: buildSystemPrompt('mermaid'),
           messages: [{ role: 'user', content: repairPrompt }],
           thinkingLevel: thinkingLevel.value,
+          onThinkingDelta(delta) {
+            if (!delta) return
+            if (thinkingStartedAt === null) {
+              thinkingStartedAt = Date.now()
+              streamThinkingExpanded.value = true
+            }
+            streamThinking.value += delta
+          },
           onDelta(delta) {
+            if (!delta) return
+            markThinkingComplete()
             streamText.value += delta
           },
         })
         activeController = repairController
-        const repairedText = await repairController.promise
+        const repairedResult = await repairController.promise
+        markThinkingComplete()
+        const repairedText = repairedResult.text
         const repairedArtifact = await extractArtifactFromResponse('mermaid', repairedText)
         if (repairedArtifact) {
           finalText = repairedText
+          finalThinking = repairedResult.thinking || streamThinking.value
+          finalThinkingDurationMs = streamThinkingDurationMs.value
           artifact = repairedArtifact
           if (repairedArtifact.valid) {
             showNotice('Mermaid 语法已自动修复')
@@ -878,10 +968,14 @@ async function runGeneration(
       }
     }
 
+    const cleanedThinking = finalThinking.trim() ? finalThinking : undefined
     messages.value.push({
       id: `a_${Date.now()}`,
       role: 'assistant',
       content: finalText,
+      thinking: cleanedThinking,
+      thinkingDurationMs:
+        cleanedThinking && finalThinkingDurationMs != null ? finalThinkingDurationMs : undefined,
       mode: targetMode,
       createdAt: new Date().toISOString(),
       artifact,
@@ -895,6 +989,10 @@ async function runGeneration(
   } finally {
     streaming.value = false
     streamText.value = ''
+    streamThinking.value = ''
+    streamThinkingDone.value = false
+    streamThinkingExpanded.value = true
+    streamThinkingDurationMs.value = null
     repairStatusText.value = null
     activeController = null
   }
@@ -982,13 +1080,27 @@ function handleInsertArtifact(msg: AiStoredMessage) {
   showNotice('已插入当前笔记')
 }
 
-async function handleCopy(text: string) {
+async function handleCopy(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text)
     showNotice('已复制到剪贴板')
+    return true
   } catch {
     showNotice('复制失败')
+    return false
   }
+}
+
+async function handleCopyMessage(msg: AiStoredMessage) {
+  if (!msg.content) return
+  const ok = await handleCopy(msg.content)
+  if (!ok) return
+  copiedMessageId.value = msg.id
+  if (copiedMessageTimer !== null) clearTimeout(copiedMessageTimer)
+  copiedMessageTimer = setTimeout(() => {
+    if (copiedMessageId.value === msg.id) copiedMessageId.value = null
+    copiedMessageTimer = null
+  }, 1800)
 }
 
 function handleMessagesClick(ev: MouseEvent) {
@@ -1019,10 +1131,10 @@ async function handleApproval(id: string, approved: boolean) {
         </div>
         <p class="ai-approval-desc">{{ req.summary }}</p>
         <div class="ai-approval-actions">
-          <button type="button" class="ai-mini-btn danger" @click="handleApproval(req.id, false)">
+          <button type="button" class="ai-mini-btn is-danger" @click="handleApproval(req.id, false)">
             拒绝
           </button>
-          <button type="button" class="ai-mini-btn primary" @click="handleApproval(req.id, true)">
+          <button type="button" class="ai-mini-btn is-primary" @click="handleApproval(req.id, true)">
             批准执行
           </button>
         </div>
@@ -1061,6 +1173,27 @@ async function handleApproval(id: string, approved: boolean) {
             <span class="ai-msg-att-name">{{ att.name }}</span>
           </div>
         </div>
+        <div v-if="msg.role === 'assistant' && msg.thinking" class="ai-thinking" :class="{ expanded: isMessageThinkingExpanded(msg.id) }">
+          <button
+            type="button"
+            class="ai-thinking-toggle"
+            :aria-expanded="isMessageThinkingExpanded(msg.id)"
+            @click="toggleMessageThinking(msg.id)"
+          >
+            <svg class="ai-thinking-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2Z" />
+            </svg>
+            <span class="ai-thinking-label">{{ formatThinkingDurationLabel(msg.thinkingDurationMs) }}</span>
+            <svg class="ai-thinking-caret" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+            </svg>
+          </button>
+          <div
+            v-if="isMessageThinkingExpanded(msg.id)"
+            class="ai-thinking-body ai-md"
+            v-html="renderAiMarkdown(msg.thinking)"
+          />
+        </div>
         <div
           v-if="msg.role === 'assistant'"
           class="ai-msg-body ai-md"
@@ -1074,6 +1207,33 @@ async function handleApproval(id: string, approved: boolean) {
           aria-label="Mermaid 流程图预览"
           v-html="mermaidSvgMap[msg.id]"
         />
+
+        <AiMindMapPreview
+          v-if="getMindMapPreviewSource(msg)"
+          :source="getMindMapPreviewSource(msg)!"
+          :theme="themeHint"
+          :note-path="activeNotePath"
+          :read-note-text="readNoteText"
+        />
+
+        <div v-if="msg.content" class="ai-msg-actions" :class="{ 'is-visible': copiedMessageId === msg.id }">
+          <button
+            type="button"
+            class="ai-msg-copy-btn"
+            :class="{ copied: copiedMessageId === msg.id }"
+            :aria-label="copiedMessageId === msg.id ? '已复制' : '复制消息'"
+            :title="copiedMessageId === msg.id ? '已复制' : '复制'"
+            @click="handleCopyMessage(msg)"
+          >
+            <svg v-if="copiedMessageId === msg.id" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m5 12.5 4.5 4.5L19 7.5" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+            </svg>
+          </button>
+        </div>
 
         <div v-if="msg.artifact" class="ai-artifact-bar">
           <span class="ai-artifact-tag" :class="{ invalid: !msg.artifact.valid }">
@@ -1093,7 +1253,7 @@ async function handleApproval(id: string, approved: boolean) {
             <button
               v-if="msg.artifact.kind === 'mermaid' && !msg.artifact.valid"
               type="button"
-              class="ai-mini-btn primary"
+              class="ai-mini-btn is-primary"
               :disabled="streaming"
               @click="handleRepairMermaid(msg)"
             >
@@ -1110,7 +1270,7 @@ async function handleApproval(id: string, approved: boolean) {
             <button
               v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file' || msg.artifact.kind === 'mermaid'"
               type="button"
-              class="ai-mini-btn primary"
+              class="ai-mini-btn is-primary"
               @click="handleSaveArtifactAsFile(msg)"
             >
               {{ msg.artifact.kind === 'mindmap-file' ? '存为 .mind' : '新建 .md' }}
@@ -1128,12 +1288,36 @@ async function handleApproval(id: string, approved: boolean) {
 
       <article v-if="streaming" class="ai-msg assistant streaming">
         <div v-if="repairStatusText" class="ai-repair-hint">{{ repairStatusText }}</div>
+        <div v-if="streamThinking" class="ai-thinking" :class="{ expanded: streamThinkingExpanded, active: !streamThinkingDone }">
+          <button
+            type="button"
+            class="ai-thinking-toggle"
+            :aria-expanded="streamThinkingExpanded"
+            @click="toggleStreamThinking"
+          >
+            <span v-if="!streamThinkingDone" class="ai-thinking-dot" aria-hidden="true" />
+            <svg v-else class="ai-thinking-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2Z" />
+            </svg>
+            <span class="ai-thinking-label">
+              {{ streamThinkingDone ? formatThinkingDurationLabel(streamThinkingDurationMs) : '思考中…' }}
+            </span>
+            <svg class="ai-thinking-caret" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+            </svg>
+          </button>
+          <div
+            v-if="streamThinkingExpanded"
+            class="ai-thinking-body ai-md"
+            v-html="renderedStreamThinkingHtml"
+          />
+        </div>
         <div
           v-if="streamText"
           class="ai-msg-body ai-md"
           v-html="renderedStreamHtml"
         />
-        <div v-else class="ai-msg-body">正在生成…</div>
+        <div v-else-if="!streamThinking" class="ai-msg-body">正在生成…</div>
       </article>
 
       <p v-if="errorText" class="ai-error">{{ errorText }}</p>
@@ -1652,6 +1836,140 @@ async function handleApproval(id: string, approved: boolean) {
   background: var(--panel, #fff);
   border: 1px solid var(--line, #e5e7eb);
 }
+.ai-thinking {
+  margin-bottom: 8px;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg, #f9fafb) 75%, var(--panel, #fff));
+  overflow: hidden;
+}
+.ai-thinking-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ai-thinking-toggle:hover {
+  background: color-mix(in srgb, var(--surface, #eceef1) 60%, transparent);
+  color: var(--ink, #111827);
+}
+.ai-thinking-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+.ai-thinking-dot {
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent, #2f5b48);
+  animation: ai-thinking-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ai-thinking-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+.ai-thinking-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-thinking-caret {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.65;
+  transform: rotate(-90deg);
+  transition: transform 0.14s ease;
+}
+.ai-thinking.expanded .ai-thinking-caret {
+  transform: rotate(0deg);
+}
+.ai-thinking-body {
+  padding: 6px 9px 8px;
+  border-top: 1px solid var(--line, #e5e7eb);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted, #6b7280);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.ai-msg-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.ai-msg:hover .ai-msg-actions,
+.ai-msg:focus-within .ai-msg-actions,
+.ai-msg-actions.is-visible {
+  opacity: 1;
+}
+.ai-msg-copy-btn {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.ai-msg-copy-btn:hover {
+  background: var(--surface, #eceef1);
+  border-color: var(--line, #e5e7eb);
+  color: var(--ink, #111827);
+}
+.ai-msg-copy-btn.copied {
+  color: var(--accent, #2f5b48);
+}
+.ai-msg-copy-btn svg {
+  width: 13.5px;
+  height: 13.5px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .ai-md {
   white-space: normal;
   line-height: 1.62;
@@ -1851,27 +2169,60 @@ async function handleApproval(id: string, approved: boolean) {
 .ai-artifact-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
 }
 .ai-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  height: 26px;
+  padding: 0 10px;
   border: 1px solid var(--line, #d1d5db);
   border-radius: 6px;
   background: var(--panel, #fff);
   color: var(--ink, #111827);
-  padding: 3px 8px;
-  font-size: 11px;
+  font-family: var(--font-ui, inherit);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
-.ai-mini-btn.primary {
-  background: var(--ink, #111827);
-  color: var(--panel, #fff);
-  border-color: transparent;
+.ai-mini-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent, #2f5b48) 42%, var(--line, #d1d5db));
+  background: color-mix(in srgb, var(--accent, #2f5b48) 7%, var(--panel, #fff));
+  color: var(--accent, #2f5b48);
 }
-.ai-mini-btn.danger {
+.ai-mini-btn.is-primary {
+  border-color: color-mix(in srgb, var(--accent, #2f5b48) 85%, transparent);
+  background: var(--accent, #2f5b48);
+  color: var(--panel, #fffefa);
+  font-weight: 600;
+}
+.ai-mini-btn.is-primary:hover:not(:disabled) {
+  border-color: var(--accent-hover, #264c3b);
+  background: var(--accent-hover, #264c3b);
+  color: var(--panel, #fffefa);
+}
+.ai-mini-btn.is-danger {
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 36%, var(--line, #d1d5db));
+  background: transparent;
   color: var(--danger, #dc2626);
 }
+.ai-mini-btn.is-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 55%, var(--line, #d1d5db));
+  background: color-mix(in srgb, var(--danger, #dc2626) 10%, transparent);
+  color: var(--danger, #dc2626);
+}
+.ai-mini-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
 .ai-mini-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 .ai-error {

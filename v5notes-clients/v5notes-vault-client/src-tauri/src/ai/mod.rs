@@ -11,7 +11,7 @@ use config::{
 };
 use http::{
     fetch_provider_models, probe_provider_model, stream_chat_completion, AiChatMessage,
-    AiChatStreamRequest, AiModelProbeResult,
+    AiChatStreamRequest, AiModelProbeResult, AiStreamEvent,
 };
 use redact::redact_sensitive_text;
 use serde::Serialize;
@@ -62,6 +62,7 @@ struct AiChunkPayload {
 struct AiDonePayload {
     request_id: String,
     full_text: String,
+    full_thinking: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -371,14 +372,25 @@ pub async fn ai_chat_stream_start(
             api_key.as_deref(),
             &clean_req,
             cancel_rx,
-            |delta| {
-                let _ = emit_handle.emit(
-                    "ai-chat-chunk",
-                    AiChunkPayload {
-                        request_id: req_id_chunk.clone(),
-                        delta: delta.to_string(),
-                    },
-                );
+            |event| match event {
+                AiStreamEvent::ThinkingDelta(delta) => {
+                    let _ = emit_handle.emit(
+                        "ai-chat-thinking-chunk",
+                        AiChunkPayload {
+                            request_id: req_id_chunk.clone(),
+                            delta: delta.to_string(),
+                        },
+                    );
+                }
+                AiStreamEvent::TextDelta(delta) => {
+                    let _ = emit_handle.emit(
+                        "ai-chat-chunk",
+                        AiChunkPayload {
+                            request_id: req_id_chunk.clone(),
+                            delta: delta.to_string(),
+                        },
+                    );
+                }
             },
         )
         .await;
@@ -386,12 +398,13 @@ pub async fn ai_chat_stream_start(
         app_handle.state::<AiRuntimeState>().remove(&request_id);
 
         match result {
-            Ok(full_text) => {
+            Ok(done) => {
                 let _ = app_handle.emit(
                     "ai-chat-done",
                     AiDonePayload {
                         request_id,
-                        full_text,
+                        full_text: done.full_text,
+                        full_thinking: done.full_thinking,
                     },
                 );
             }

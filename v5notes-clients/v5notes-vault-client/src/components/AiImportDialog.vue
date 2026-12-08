@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { open as openFileDialog } from '@tauri-apps/plugin-dialog'
 import { isTauri } from '@tauri-apps/api/core'
+import ccSwitchIcon from '../assets/icons/cc-switch.png'
+import magpieIcon from '../assets/icons/magpie.svg'
 import {
   importAiProvidersJson,
   parseAiImportFile,
@@ -256,10 +258,7 @@ async function confirmImportSelected() {
           <div class="imp-source-row">
             <div class="imp-source-left">
               <span class="imp-app-badge magpie" aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                  <path d="M4 17c4.5-1 7.5-4.2 9.5-9.5 1.8.8 3.2 2.2 4.5 4.2-2.8 3-6.5 5-14 5.3Z" />
-                  <circle cx="14.5" cy="9.5" r="1" fill="currentColor" stroke="none" />
-                </svg>
+                <img :src="magpieIcon" alt="" class="imp-app-badge-img" />
               </span>
               <div class="imp-source-copy">
                 <strong>magpie</strong>
@@ -287,9 +286,7 @@ async function confirmImportSelected() {
           <div class="imp-source-row">
             <div class="imp-source-left">
               <span class="imp-app-badge ccswitch" aria-hidden="true">
-                <svg viewBox="0 0 24 24">
-                  <path d="M12 3v4M12 17v4M4.2 7.5l3.5 2M16.3 14.5l3.5 2M4.2 16.5l3.5-2M16.3 9.5l3.5-2" />
-                </svg>
+                <img :src="ccSwitchIcon" alt="" class="imp-app-badge-img" />
               </span>
               <div class="imp-source-copy">
                 <strong>cc-switch</strong>
@@ -574,13 +571,18 @@ async function confirmImportSelected() {
   justify-content: center;
   color: var(--ink, #111827);
 }
-.imp-app-badge.ccswitch {
-  color: #ea580c;
-}
 .imp-app-badge.file {
   background: transparent;
   border-color: transparent;
   color: var(--muted, #6b7280);
+}
+.imp-app-badge-img {
+  width: 24px;
+  height: 24px;
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .imp-app-badge svg {
   width: 18px;

@@ -208,11 +208,17 @@ export interface AiStreamOptions {
   maxTokens?: number
   thinkingLevel?: AiThinkingLevel
   onDelta?: (delta: string) => void
+  onThinkingDelta?: (delta: string) => void
+}
+
+export interface AiStreamResult {
+  text: string
+  thinking: string
 }
 
 export interface AiStreamController {
   requestId: string
-  promise: Promise<string>
+  promise: Promise<AiStreamResult>
   cancel: () => Promise<void>
 }
 
@@ -240,18 +246,25 @@ export function startAiChatStream(options: AiStreamOptions): AiStreamController 
     }
   }
 
-  const promise = new Promise<string>((resolve, reject) => {
+  const promise = new Promise<AiStreamResult>((resolve, reject) => {
     void (async () => {
       try {
+        const uThinking = await listen<{ requestId: string; delta: string }>('ai-chat-thinking-chunk', event => {
+          if (event.payload.requestId !== requestId || finished) return
+          options.onThinkingDelta?.(event.payload.delta)
+        })
         const uChunk = await listen<{ requestId: string; delta: string }>('ai-chat-chunk', event => {
           if (event.payload.requestId !== requestId || finished) return
           options.onDelta?.(event.payload.delta)
         })
-        const uDone = await listen<{ requestId: string; fullText: string }>('ai-chat-done', event => {
+        const uDone = await listen<{ requestId: string; fullText: string; fullThinking?: string }>('ai-chat-done', event => {
           if (event.payload.requestId !== requestId || finished) return
           finished = true
           cleanup()
-          resolve(event.payload.fullText)
+          resolve({
+            text: event.payload.fullText ?? '',
+            thinking: event.payload.fullThinking ?? '',
+          })
         })
         const uErr = await listen<{ requestId: string; error: string }>('ai-chat-error', event => {
           if (event.payload.requestId !== requestId || finished) return
@@ -259,7 +272,7 @@ export function startAiChatStream(options: AiStreamOptions): AiStreamController 
           cleanup()
           reject(new Error(event.payload.error || 'AI 生成失败'))
         })
-        unlisteners.push(uChunk, uDone, uErr)
+        unlisteners.push(uThinking, uChunk, uDone, uErr)
 
         await invoke('ai_chat_stream_start', {
           req: {

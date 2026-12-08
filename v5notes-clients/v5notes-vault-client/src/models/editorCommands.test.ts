@@ -26,6 +26,7 @@ function actions(): CommandActions {
     toggleSidebar: vi.fn(),
     toggleOutline: vi.fn(),
     toggleFind: vi.fn(),
+    toggleAi: vi.fn(),
     toggleTrash: vi.fn(),
     openAttachments: vi.fn(),
     changeFontSize: vi.fn(),
@@ -82,6 +83,7 @@ describe('editor commands', () => {
   it('hides note-only commands when no note is open', () => {
     const visible = ids(emptyContext)
     expect(visible).toContain('view.sidebar')
+    expect(visible).toContain('view.ai')
     expect(visible).toContain('app.settings')
     expect(visible).not.toContain('view.outline')
     expect(visible).not.toContain('export.pdf')
@@ -113,6 +115,9 @@ describe('editor commands', () => {
     const find = commands.find(command => command.id === 'view.find')!
     expect(find.badge?.(editContext)).toBeUndefined()
     expect(find.badge?.({ ...editContext, outlineTab: 'find' })).toBe('已显示')
+    const ai = commands.find(command => command.id === 'view.ai')!
+    expect(ai.badge?.(editContext)).toBeUndefined()
+    expect(ai.badge?.({ ...editContext, outlineTab: 'ai' })).toBe('已显示')
   })
 
   it('runs the action behind a command', async () => {
@@ -214,10 +219,12 @@ describe('custom shortcuts in editor commands', () => {
     const macCmds = buildEditorCommands(actions(), 'mac')
     expect(macCmds.find(c => c.id === 'file.save')?.shortcut).toBe('⌘⌥S')
     expect(macCmds.find(c => c.id === 'view.find')?.shortcut).toBeUndefined()
+    expect(macCmds.find(c => c.id === 'view.ai')?.shortcut).toBe('⌘J')
     expect(macCmds.find(c => c.id === 'app.sync')?.shortcut).toBe('⌘⇧S')
 
     const winCmds = buildEditorCommands(actions(), 'win')
     expect(winCmds.find(c => c.id === 'file.save')?.shortcut).toBe('Ctrl+Alt+S')
+    expect(winCmds.find(c => c.id === 'view.ai')?.shortcut).toBe('Ctrl+J')
     expect(winCmds.find(c => c.id === 'app.sync')?.shortcut).toBe('Ctrl+Shift+S')
   })
 })

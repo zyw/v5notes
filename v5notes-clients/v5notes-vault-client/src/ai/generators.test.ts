@@ -4,9 +4,12 @@ import {
   clearAllAiHistory,
   extractMarkdownTitle,
   extractMermaidSource,
+  extractMindMapPreviewSource,
   loadAiHistory,
+  mindMapDocumentToBlockSource,
   normalizeMindMapBlock,
   normalizeMindMapDocumentJson,
+  parseMindMapOutlineTree,
   redactSensitiveText,
   sanitizeNoteFilename,
   saveAiHistory,
@@ -83,5 +86,70 @@ describe('AI redaction & generators', () => {
     expect(loadAiHistory('vault-test')).toHaveLength(1)
     expect(clearAllAiHistory()).toBeGreaterThanOrEqual(1)
     expect(loadAiHistory('vault-test')).toHaveLength(0)
+  })
+
+  it('extracts preview source for both mindmap-block and mindmap-file artifacts', () => {
+    const blockSrc = extractMindMapPreviewSource({
+      kind: 'mindmap-block',
+      title: '欢迎来到 MyVault-1129',
+      payload: '```mindmap\nlayout=logicalStructure\n# 欢迎来到 MyVault-1129\n## 什么是 Vault\n- 本地笔记库\n```',
+      valid: true,
+    })
+    expect(blockSrc).toContain('layout=logicalStructure')
+    expect(blockSrc).toContain('# 欢迎来到 MyVault-1129')
+
+    const { doc, json } = normalizeMindMapDocumentJson(
+      JSON.stringify({
+        layout: 'mindMap',
+        root: {
+          data: { text: '架构总览' },
+          children: [
+            {
+              data: { text: '前端层' },
+              children: [{ data: { text: 'Vue 3' } }],
+            },
+          ],
+        },
+      }),
+    )
+    expect(mindMapDocumentToBlockSource(doc)).toBe('layout=mindMap\n# 架构总览\n## 前端层\n- Vue 3')
+    const fileSrc = extractMindMapPreviewSource({
+      kind: 'mindmap-file',
+      title: '架构总览',
+      payload: json,
+      valid: true,
+    })
+    expect(fileSrc).toBe('layout=mindMap\n# 架构总览\n## 前端层\n- Vue 3')
+    expect(
+      extractMindMapPreviewSource({
+        kind: 'markdown',
+        title: '普通笔记',
+        payload: '# Hello',
+        valid: true,
+      }),
+    ).toBeNull()
+  })
+
+  it('parses inline mindmap directives, headings, and nested lists into a tree', () => {
+    const tree = parseMindMapOutlineTree(
+      [
+        'layout=logicalStructure',
+        '# 欢迎来到 MyVault-1129',
+        '## 什么是 Vault',
+        '- 本地笔记库',
+        '  - 笔记 = .md 文件',
+        '  - 可在左侧树浏览',
+        '## 附加能力',
+        '- 支持思维导图',
+      ].join('\n'),
+    )
+    expect(tree?.data.text).toBe('欢迎来到 MyVault-1129')
+    expect(tree?.children).toHaveLength(2)
+    expect(tree?.children?.[0].data.text).toBe('什么是 Vault')
+    expect(tree?.children?.[0].children?.[0].data.text).toBe('本地笔记库')
+    expect(tree?.children?.[0].children?.[0].children?.map(n => n.data.text)).toEqual([
+      '笔记 = .md 文件',
+      '可在左侧树浏览',
+    ])
   })
 })
