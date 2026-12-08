@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const KEYCHAIN_SERVICE: &str = "com.v5notes.vault-client";
@@ -37,6 +38,8 @@ pub struct AiProviderConfig {
     #[serde(default)]
     pub disabled_models: Vec<String>,
     #[serde(default)]
+    pub model_thinking: HashMap<String, String>,
+    #[serde(default)]
     pub default_model: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -56,6 +59,7 @@ pub struct AiProviderPublic {
     pub enabled: bool,
     pub models: Vec<String>,
     pub disabled_models: Vec<String>,
+    pub model_thinking: HashMap<String, String>,
     pub default_model: Option<String>,
     pub has_api_key: bool,
     pub created_at: String,
@@ -84,6 +88,8 @@ pub struct AiProviderSaveInput {
     pub models: Vec<String>,
     #[serde(default)]
     pub disabled_models: Option<Vec<String>>,
+    #[serde(default)]
+    pub model_thinking: Option<HashMap<String, String>>,
     #[serde(default)]
     pub default_model: Option<String>,
     #[serde(default)]
@@ -128,6 +134,15 @@ pub enum AiSendKey {
     ModEnter,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum AiThinkingLevel {
+    Off,
+    #[default]
+    Default,
+    High,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiBehaviorSettings {
@@ -143,6 +158,8 @@ pub struct AiBehaviorSettings {
     pub active_provider_id: Option<String>,
     #[serde(default)]
     pub active_model: Option<String>,
+    #[serde(default)]
+    pub thinking_level: AiThinkingLevel,
 }
 
 impl Default for AiBehaviorSettings {
@@ -158,6 +175,7 @@ impl Default for AiBehaviorSettings {
             save_history: true,
             active_provider_id: None,
             active_model: None,
+            thinking_level: AiThinkingLevel::Default,
         }
     }
 }
@@ -277,6 +295,7 @@ pub fn to_public_provider(config: &AiProviderConfig) -> AiProviderPublic {
         enabled: config.enabled,
         models: config.models.clone(),
         disabled_models: config.disabled_models.clone(),
+        model_thinking: config.model_thinking.clone(),
         default_model: config.default_model.clone(),
         has_api_key,
         created_at: config.created_at.clone(),

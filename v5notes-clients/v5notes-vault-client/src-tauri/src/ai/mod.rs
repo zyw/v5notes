@@ -9,7 +9,10 @@ use config::{
     validate_provider_url, validate_proxy_url, AiBehaviorSettings, AiProviderConfig,
     AiProviderPublic, AiProviderSaveInput,
 };
-use http::{fetch_provider_models, stream_chat_completion, AiChatMessage, AiChatStreamRequest};
+use http::{
+    fetch_provider_models, probe_provider_model, stream_chat_completion, AiChatMessage,
+    AiChatStreamRequest, AiModelProbeResult,
+};
 use redact::redact_sensitive_text;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -68,6 +71,14 @@ struct AiErrorPayload {
     error: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiImportExecutionReport {
+    pub created_count: usize,
+    pub updated_count: usize,
+    pub providers: Vec<AiProviderPublic>,
+}
+
 fn app_config_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
@@ -117,8 +128,17 @@ pub fn ai_provider_save(
         existing.models_url = models_url;
         existing.proxy_url = proxy_url;
         existing.request_format = input.request_format;
+        if let Some(enabled) = input.enabled {
+            existing.enabled = enabled;
+        }
         if !input.models.is_empty() {
             existing.models = input.models;
+        }
+        if let Some(disabled_models) = input.disabled_models {
+            existing.disabled_models = disabled_models;
+        }
+        if let Some(model_thinking) = input.model_thinking {
+            existing.model_thinking = model_thinking;
         }
         if input.default_model.is_some() {
             existing.default_model = input.default_model;
@@ -135,7 +155,10 @@ pub fn ai_provider_save(
             models_url,
             proxy_url,
             request_format: input.request_format,
+            enabled: input.enabled.unwrap_or(true),
             models: input.models,
+            disabled_models: input.disabled_models.unwrap_or_default(),
+            model_thinking: input.model_thinking.unwrap_or_default(),
             default_model: input.default_model,
             created_at: now.clone(),
             updated_at: now,
@@ -171,7 +194,7 @@ pub fn ai_provider_probe_local() -> Vec<import::LocalImportSourceStatus> {
 }
 
 #[tauri::command]
-pub fn ai_provider_parse_file(path: String) -> Result<Vec<import::AiProviderSaveInputSummary>, String> {
+pub fn ai_provider_parse_file(path: String) -> Result<import::ParsedImportResult, String> {
     let file = PathBuf::from(&path);
     if !file.is_absolute() {
         return Err("导入文件路径必须是绝对路径".into());
@@ -183,14 +206,41 @@ pub fn ai_provider_parse_file(path: String) -> Result<Vec<import::AiProviderSave
 pub fn ai_provider_import_json(
     app: tauri::AppHandle,
     raw_json: String,
-) -> Result<Vec<AiProviderPublic>, String> {
+) -> Result<AiImportExecutionReport, String> {
+    let root = app_config_root(&app)?;
     let inputs: Vec<AiProviderSaveInput> =
         serde_json::from_str(&raw_json).map_err(|e| format!("导入 JSON 格式不正确: {e}"))?;
+    let existing = load_providers(&root)?;
+
+    let mut created_count = 0usize;
+    let mut updated_count = 0usize;
     let mut results = Vec::new();
-    for item in inputs {
+
+    for mut item in inputs {
+        let norm_name = item.name.trim().to_ascii_lowercase();
+        let norm_url = item.base_url.trim().trim_end_matches('/').to_ascii_lowercase();
+        if item.id.is_none() {
+            if let Some(matched) = existing.iter().find(|p| {
+                p.api_type == item.api_type
+                    && p.base_url.trim().trim_end_matches('/').to_ascii_lowercase() == norm_url
+                    && p.name.trim().to_ascii_lowercase() == norm_name
+            }) {
+                item.id = Some(matched.id.clone());
+                updated_count += 1;
+            } else {
+                created_count += 1;
+            }
+        } else {
+            updated_count += 1;
+        }
         results.push(ai_provider_save(app.clone(), item)?);
     }
-    Ok(results)
+
+    Ok(AiImportExecutionReport {
+        created_count,
+        updated_count,
+        providers: results,
+    })
 }
 
 #[tauri::command]
@@ -218,6 +268,48 @@ pub async fn ai_provider_fetch_models(
     }
 
     Ok(models)
+}
+
+#[tauri::command]
+pub async fn ai_provider_probe_models(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<Vec<AiModelProbeResult>, String> {
+    let root = app_config_root(&app)?;
+    let providers = load_providers(&root)?;
+    let provider = providers
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| "找不到指定的服务商".to_string())?;
+    if provider.models.is_empty() {
+        return Ok(Vec::new());
+    }
+    let api_key = get_provider_api_key(&id)?;
+    let mut results = Vec::with_capacity(provider.models.len());
+    for model in &provider.models {
+        results.push(probe_provider_model(&provider, api_key.as_deref(), model).await);
+    }
+    Ok(results)
+}
+
+#[tauri::command]
+pub async fn ai_provider_probe_model(
+    app: tauri::AppHandle,
+    id: String,
+    model: String,
+) -> Result<AiModelProbeResult, String> {
+    let root = app_config_root(&app)?;
+    let providers = load_providers(&root)?;
+    let provider = providers
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| "找不到指定的服务商".to_string())?;
+    let trimmed = model.trim();
+    if trimmed.is_empty() {
+        return Err("模型名称不能为空".into());
+    }
+    let api_key = get_provider_api_key(&id)?;
+    Ok(probe_provider_model(&provider, api_key.as_deref(), trimmed).await)
 }
 
 #[tauri::command]

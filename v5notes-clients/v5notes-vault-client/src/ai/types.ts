@@ -1,5 +1,7 @@
 export type AiApiType = 'openai-compatible' | 'anthropic'
 export type AiRequestFormat = 'chat-completions' | 'responses'
+export type AiThinkingMode = 'auto' | 'on' | 'off'
+export type AiThinkingLevel = 'off' | 'default' | 'high'
 export type AiRiskLevel = 'low' | 'medium' | 'high'
 export type AiNoteContextMode = 'off' | '60' | '120' | 'full'
 export type AiSendKey = 'enter' | 'mod-enter'
@@ -20,7 +22,10 @@ export interface AiProviderPublic {
   modelsUrl?: string | null
   proxyUrl?: string | null
   requestFormat: AiRequestFormat
+  enabled: boolean
   models: string[]
+  disabledModels: string[]
+  modelThinking?: Record<string, AiThinkingMode>
   defaultModel?: string | null
   hasApiKey: boolean
   createdAt: string
@@ -36,7 +41,10 @@ export interface AiProviderSaveInput {
   modelsUrl?: string | null
   proxyUrl?: string | null
   requestFormat: AiRequestFormat
+  enabled?: boolean
   models?: string[]
+  disabledModels?: string[]
+  modelThinking?: Record<string, AiThinkingMode>
   defaultModel?: string | null
   apiKey?: string
 }
@@ -52,6 +60,7 @@ export interface AiBehaviorSettings {
   saveHistory: boolean
   activeProviderId?: string | null
   activeModel?: string | null
+  thinkingLevel?: AiThinkingLevel
 }
 
 export interface AiChatMessage {
@@ -83,6 +92,12 @@ export interface AiProviderPreset {
   defaultModels: string[]
 }
 
+export interface SkippedImportItem {
+  name: string
+  sourceLabel: string
+  reason: string
+}
+
 export interface AiProviderImportCandidate {
   preset: string
   name: string
@@ -95,6 +110,9 @@ export interface AiProviderImportCandidate {
   defaultModel?: string | null
   apiKey?: string | null
   hasKey: boolean
+  sourceLabel: string
+  isGateway: boolean
+  note?: string | null
 }
 
 export interface LocalImportSourceStatus {
@@ -105,6 +123,27 @@ export interface LocalImportSourceStatus {
   importableCount: number
   sourcePath?: string | null
   providers: AiProviderImportCandidate[]
+  skipped: SkippedImportItem[]
+}
+
+export interface ParsedImportResult {
+  totalCount: number
+  importableCount: number
+  providers: AiProviderImportCandidate[]
+  skipped: SkippedImportItem[]
+}
+
+export interface AiImportExecutionReport {
+  createdCount: number
+  updatedCount: number
+  providers: AiProviderPublic[]
+}
+
+export interface AiModelProbeResult {
+  model: string
+  ok: boolean
+  latencyMs: number
+  error?: string | null
 }
 
 export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
@@ -161,4 +200,5 @@ export const DEFAULT_AI_BEHAVIOR: AiBehaviorSettings = {
   saveHistory: true,
   activeProviderId: null,
   activeModel: null,
+  thinkingLevel: 'default',
 }

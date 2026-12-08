@@ -882,6 +882,7 @@ impl From<AiProviderSaveInputSummary> for AiProviderSaveInput {
             enabled: Some(true),
             models: s.models,
             disabled_models: Some(Vec::new()),
+            model_thinking: None,
             default_model: s.default_model,
             api_key: s.api_key,
         }

@@ -19,6 +19,7 @@ import {
   type AiProviderPublic,
   type AiStoredMessage,
   type AiStreamController,
+  type AiThinkingLevel,
 } from '../ai'
 import {
   respondMcpApproval,
@@ -52,6 +53,27 @@ const streamText = ref('')
 const errorText = ref<string | null>(null)
 const notice = ref<string | null>(null)
 let activeController: AiStreamController | null = null
+
+/* ---------- 模型级联选择与思考水平弹出菜单 ---------- */
+const modelTriggerRef = ref<HTMLButtonElement | null>(null)
+const thinkingTriggerRef = ref<HTMLButtonElement | null>(null)
+const providerMenuRef = ref<HTMLDivElement | null>(null)
+const modelSubmenuRef = ref<HTMLDivElement | null>(null)
+const thinkingMenuRef = ref<HTMLDivElement | null>(null)
+
+const modelMenuOpen = ref(false)
+const thinkingMenuOpen = ref(false)
+const hoveredProviderId = ref<string | null>(null)
+
+const providerMenuStyle = ref<Record<string, string>>({})
+const modelSubmenuStyle = ref<Record<string, string>>({})
+const thinkingMenuStyle = ref<Record<string, string>>({})
+
+const THINKING_LEVEL_OPTIONS: readonly { id: AiThinkingLevel; label: string }[] = [
+  { id: 'off', label: '关闭' },
+  { id: 'default', label: '默认' },
+  { id: 'high', label: '高' },
+]
 
 /* ---------- @ 提及当前库笔记自动补全 ---------- */
 const mentionOpen = ref(false)
@@ -89,15 +111,51 @@ async function loadConfig() {
   try {
     const [list, cfg] = await Promise.all([listAiProviders(), getAiBehaviorSettings()])
     providers.value = list
-    behavior.value = cfg
+    behavior.value = {
+      ...DEFAULT_AI_BEHAVIOR,
+      ...cfg,
+      thinkingLevel: cfg.thinkingLevel ?? 'default',
+    }
   } catch {
     /* ignore */
+  }
+}
+
+function closeAllMenus() {
+  modelMenuOpen.value = false
+  thinkingMenuOpen.value = false
+  hoveredProviderId.value = null
+}
+
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!modelMenuOpen.value && !thinkingMenuOpen.value) return
+  const target = event.target as Node | null
+  if (!target) return
+  if (
+    modelTriggerRef.value?.contains(target) ||
+    thinkingTriggerRef.value?.contains(target) ||
+    providerMenuRef.value?.contains(target) ||
+    modelSubmenuRef.value?.contains(target) ||
+    thinkingMenuRef.value?.contains(target)
+  ) {
+    return
+  }
+  closeAllMenus()
+}
+
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && (modelMenuOpen.value || thinkingMenuOpen.value)) {
+    event.stopPropagation()
+    closeAllMenus()
   }
 }
 
 onMounted(() => {
   void loadConfig()
   messages.value = loadAiHistory(props.vaultId)
+  document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('resize', closeAllMenus)
 })
 
 watch(
@@ -109,53 +167,156 @@ watch(
 
 onBeforeUnmount(() => {
   void activeController?.cancel()
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener('resize', closeAllMenus)
 })
 
+const enabledProviders = computed(() => providers.value.filter(p => p.enabled !== false))
+
 const selectedProvider = computed(() => {
-  if (!providers.value.length) return null
+  if (!enabledProviders.value.length) return null
   return (
-    providers.value.find(p => p.id === behavior.value.activeProviderId) ?? providers.value[0]
+    enabledProviders.value.find(p => p.id === behavior.value.activeProviderId) ??
+    enabledProviders.value[0]
   )
 })
+
+function getProviderEnabledModels(provider: AiProviderPublic): string[] {
+  const disabled = new Set(provider.disabledModels ?? [])
+  const list = provider.models.filter(m => !disabled.has(m))
+  if (provider.defaultModel && !disabled.has(provider.defaultModel) && !list.includes(provider.defaultModel)) {
+    list.unshift(provider.defaultModel)
+  }
+  if (
+    behavior.value.activeProviderId === provider.id &&
+    behavior.value.activeModel &&
+    !list.includes(behavior.value.activeModel)
+  ) {
+    list.unshift(behavior.value.activeModel)
+  }
+  return list
+}
 
 const selectedModel = computed(() => {
   const p = selectedProvider.value
   if (!p) return ''
-  return behavior.value.activeModel || p.defaultModel || p.models[0] || ''
+  const models = getProviderEnabledModels(p)
+  if (behavior.value.activeProviderId === p.id && behavior.value.activeModel) {
+    return behavior.value.activeModel
+  }
+  return p.defaultModel || models[0] || ''
 })
 
-const activeProviderModels = computed(() => {
-  const p = selectedProvider.value
-  if (!p) return []
-  const list = [...p.models]
-  if (p.defaultModel && !list.includes(p.defaultModel)) {
-    list.unshift(p.defaultModel)
-  }
-  if (behavior.value.activeModel && !list.includes(behavior.value.activeModel)) {
-    list.unshift(behavior.value.activeModel)
-  }
-  return list
+const hoveredProvider = computed(() => {
+  if (!hoveredProviderId.value) return null
+  return enabledProviders.value.find(p => p.id === hoveredProviderId.value) ?? null
 })
 
-async function handleProviderChange(providerId: string) {
-  const target = providers.value.find(p => p.id === providerId)
-  if (!target) return
-  const nextModel = target.defaultModel || target.models[0] || null
+const hoveredProviderModels = computed(() =>
+  hoveredProvider.value ? getProviderEnabledModels(hoveredProvider.value) : [],
+)
+
+const thinkingLevel = computed<AiThinkingLevel>(() => {
+  const val = behavior.value.thinkingLevel
+  return val === 'off' || val === 'high' ? val : 'default'
+})
+
+const thinkingLevelLabel = computed(
+  () => THINKING_LEVEL_OPTIONS.find(o => o.id === thinkingLevel.value)?.label ?? '默认',
+)
+
+function computeAnchorAbove(triggerEl: HTMLElement | null, estimatedWidth: number): Record<string, string> {
+  if (!triggerEl) return {}
+  const rect = triggerEl.getBoundingClientRect()
+  const margin = 8
+  const maxLeft = Math.max(margin, window.innerWidth - estimatedWidth - margin)
+  const left = Math.min(Math.max(margin, rect.left), maxLeft)
+  const bottom = Math.max(margin, window.innerHeight - rect.top + 8)
+  return {
+    left: `${Math.round(left)}px`,
+    bottom: `${Math.round(bottom)}px`,
+  }
+}
+
+function positionModelSubmenu() {
+  const menuEl = providerMenuRef.value
+  if (!menuEl) return
+  const rect = menuEl.getBoundingClientRect()
+  const subWidth = 236
+  const gap = 4
+  const margin = 8
+  const fitsRight = rect.right + gap + subWidth + margin <= window.innerWidth
+  const left = fitsRight
+    ? rect.right + gap
+    : Math.max(margin, rect.left - subWidth - gap)
+  const bottom = Math.max(margin, window.innerHeight - rect.bottom)
+  modelSubmenuStyle.value = {
+    left: `${Math.round(left)}px`,
+    bottom: `${Math.round(bottom)}px`,
+    width: `${subWidth}px`,
+  }
+}
+
+async function toggleModelMenu() {
+  if (modelMenuOpen.value) {
+    closeAllMenus()
+    return
+  }
+  thinkingMenuOpen.value = false
+  hoveredProviderId.value = null
+  providerMenuStyle.value = computeAnchorAbove(modelTriggerRef.value, 244)
+  modelMenuOpen.value = true
+  void loadConfig()
+  await nextTick()
+  if (providerMenuRef.value) {
+    const actualWidth = providerMenuRef.value.offsetWidth || 244
+    providerMenuStyle.value = computeAnchorAbove(modelTriggerRef.value, actualWidth)
+  }
+}
+
+async function toggleThinkingMenu() {
+  if (thinkingMenuOpen.value) {
+    closeAllMenus()
+    return
+  }
+  modelMenuOpen.value = false
+  hoveredProviderId.value = null
+  thinkingMenuStyle.value = computeAnchorAbove(thinkingTriggerRef.value, 148)
+  thinkingMenuOpen.value = true
+  await nextTick()
+  if (thinkingMenuRef.value) {
+    const actualWidth = thinkingMenuRef.value.offsetWidth || 148
+    thinkingMenuStyle.value = computeAnchorAbove(thinkingTriggerRef.value, actualWidth)
+  }
+}
+
+async function openProviderSubmenu(providerId: string) {
+  hoveredProviderId.value = providerId
+  await nextTick()
+  positionModelSubmenu()
+}
+
+async function handleSelectProviderModel(providerId: string, model: string) {
+  closeAllMenus()
   behavior.value = await saveAiBehaviorSettings({
     ...behavior.value,
-    activeProviderId: target.id,
-    activeModel: nextModel,
+    activeProviderId: providerId,
+    activeModel: model || null,
   })
 }
 
-async function handleModelChange(model: string) {
-  const p = selectedProvider.value
-  if (!p) return
+async function handleThinkingLevelChange(level: AiThinkingLevel) {
+  closeAllMenus()
   behavior.value = await saveAiBehaviorSettings({
     ...behavior.value,
-    activeProviderId: p.id,
-    activeModel: model || null,
+    thinkingLevel: level,
   })
+}
+
+function handleOpenSettingsFromMenu() {
+  closeAllMenus()
+  emit('openSettings')
 }
 
 const activePlaceholder = computed(
@@ -296,6 +457,7 @@ async function runGeneration(
       model,
       systemPrompt: buildSystemPrompt(targetMode),
       messages: recentHistory,
+      thinkingLevel: thinkingLevel.value,
       onDelta(delta) {
         streamText.value += delta
       },
@@ -326,6 +488,7 @@ async function handleSend() {
   const text = draft.value.trim()
   if (!text || streaming.value) return
   mentionOpen.value = false
+  closeAllMenus()
   draft.value = ''
   await runGeneration(text, mode.value)
 }
@@ -409,8 +572,6 @@ async function handleCopy(text: string) {
     showNotice('复制失败')
   }
 }
-
-
 
 async function handleApproval(id: string, approved: boolean) {
   await respondMcpApproval(id, approved)
@@ -560,59 +721,42 @@ async function handleApproval(id: string, approved: boolean) {
       />
       <div class="ai-composer-foot">
         <div class="ai-foot-left">
-          <template v-if="providers.length">
-            <select
-              class="ai-provider-select"
-              :value="selectedProvider?.id || ''"
-              aria-label="选择服务商"
-              title="选择服务商"
-              @change="handleProviderChange(($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="p in providers" :key="p.id" :value="p.id">
-                {{ p.name }}
-              </option>
-            </select>
-            <select
-              class="ai-model-select"
-              :value="selectedModel"
-              aria-label="选择模型"
-              title="选择模型"
-              :disabled="!activeProviderModels.length"
-              @change="handleModelChange(($event.target as HTMLSelectElement).value)"
-            >
-              <option v-if="!activeProviderModels.length" value="">未拉取模型</option>
-              <option v-for="m in activeProviderModels" :key="m" :value="m">
-                {{ m }}
-              </option>
-            </select>
-          </template>
-          <template v-else>
-            <button
-              type="button"
-              class="ai-provider-placeholder"
-              @click="emit('openSettings')"
-            >
-              选择服务商
-            </button>
-            <button
-              type="button"
-              class="ai-provider-placeholder"
-              @click="emit('openSettings')"
-            >
-              选择模型
-            </button>
-          </template>
+          <button
+            ref="modelTriggerRef"
+            type="button"
+            class="ai-pill-btn ai-model-pill"
+            :class="{ open: modelMenuOpen }"
+            aria-haspopup="menu"
+            :aria-expanded="modelMenuOpen"
+            :title="selectedProvider && selectedModel ? `${selectedProvider.name} · ${selectedModel}` : '选择模型'"
+            @click="toggleModelMenu"
+          >
+            <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" />
+            </svg>
+            <span class="ai-pill-text">{{ selectedModel || '选择模型' }}</span>
+            <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+            </svg>
+          </button>
 
           <button
+            ref="thinkingTriggerRef"
             type="button"
-            class="ai-icon-btn"
-            title="AI 服务商与助手设置"
-            aria-label="AI 服务商与助手设置"
-            @click="emit('openSettings')"
+            class="ai-pill-btn ai-thinking-pill"
+            :class="{ open: thinkingMenuOpen }"
+            aria-haspopup="menu"
+            :aria-expanded="thinkingMenuOpen"
+            :title="`思考水平：${thinkingLevelLabel}`"
+            @click="toggleThinkingMenu"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h16M4 12h16M4 18h16" />
+              <path d="M9 3.5v5M15 9.5v5M10 15.5v5" />
+            </svg>
+            <span class="ai-pill-text">思考水平: {{ thinkingLevelLabel }}</span>
+            <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
             </svg>
           </button>
         </div>
@@ -645,6 +789,121 @@ async function handleApproval(id: string, approved: boolean) {
         </button>
       </div>
     </div>
+
+    <!-- 模型级联菜单（一级：服务商） -->
+    <Teleport to="body">
+      <div
+        v-if="modelMenuOpen"
+        ref="providerMenuRef"
+        class="ai-float-menu ai-provider-menu"
+        :style="providerMenuStyle"
+        role="menu"
+        aria-label="选择 AI 服务商"
+      >
+        <template v-if="enabledProviders.length">
+          <button
+            v-for="p in enabledProviders"
+            :key="p.id"
+            type="button"
+            role="menuitem"
+            aria-haspopup="menu"
+            class="ai-float-item has-sub"
+            :class="{ hovered: hoveredProviderId === p.id }"
+            @mouseenter="openProviderSubmenu(p.id)"
+            @focus="openProviderSubmenu(p.id)"
+            @click="openProviderSubmenu(p.id)"
+          >
+            <svg class="ai-float-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" />
+            </svg>
+            <span class="ai-float-label">{{ p.name }}</span>
+            <svg class="ai-float-arrow" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m6.2 4.2 3.8 3.8-3.8 3.8" />
+            </svg>
+          </button>
+        </template>
+        <div v-else class="ai-float-empty">暂无已启用的服务商</div>
+
+        <button
+          type="button"
+          role="menuitem"
+          class="ai-float-item ai-manage-item"
+          @mouseenter="hoveredProviderId = null"
+          @click="handleOpenSettingsFromMenu"
+        >
+          <svg class="ai-float-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span class="ai-float-label">管理模型...</span>
+        </button>
+      </div>
+
+      <!-- 模型级联菜单（二级：模型列表） -->
+      <div
+        v-if="modelMenuOpen && hoveredProvider"
+        ref="modelSubmenuRef"
+        class="ai-float-menu ai-model-submenu"
+        :style="modelSubmenuStyle"
+        role="menu"
+        :aria-label="`${hoveredProvider.name} 模型列表`"
+      >
+        <div v-if="!hoveredProviderModels.length" class="ai-float-empty">
+          暂无可用模型
+        </div>
+        <button
+          v-for="m in hoveredProviderModels"
+          :key="m"
+          type="button"
+          role="menuitemradio"
+          :aria-checked="hoveredProvider.id === selectedProvider?.id && m === selectedModel"
+          class="ai-float-item"
+          :class="{ selected: hoveredProvider.id === selectedProvider?.id && m === selectedModel }"
+          @click="handleSelectProviderModel(hoveredProvider.id, m)"
+        >
+          <span class="ai-float-label">{{ m }}</span>
+          <svg
+            v-if="hoveredProvider.id === selectedProvider?.id && m === selectedModel"
+            class="ai-float-check"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="m3.5 8.2 3 3 6-6.2" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- 思考水平菜单 -->
+      <div
+        v-if="thinkingMenuOpen"
+        ref="thinkingMenuRef"
+        class="ai-float-menu ai-thinking-menu"
+        :style="thinkingMenuStyle"
+        role="menu"
+        aria-label="选择思考水平"
+      >
+        <button
+          v-for="opt in THINKING_LEVEL_OPTIONS"
+          :key="opt.id"
+          type="button"
+          role="menuitemradio"
+          :aria-checked="thinkingLevel === opt.id"
+          class="ai-float-item"
+          :class="{ selected: thinkingLevel === opt.id }"
+          @click="handleThinkingLevelChange(opt.id)"
+        >
+          <span class="ai-float-label">{{ opt.label }}</span>
+          <svg
+            v-if="thinkingLevel === opt.id"
+            class="ai-float-check"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="m3.5 8.2 3 3 6-6.2" />
+          </svg>
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -898,7 +1157,7 @@ async function handleApproval(id: string, approved: boolean) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 .ai-foot-left {
   display: flex;
@@ -907,70 +1166,60 @@ async function handleApproval(id: string, approved: boolean) {
   min-width: 0;
   flex: 1;
 }
-.ai-provider-select,
-.ai-model-select {
-  min-width: 0;
-  border: 1px solid var(--line, #d1d5db);
-  border-radius: 7px;
-  background: var(--bg, #f9fafb);
-  color: var(--ink, #111827);
-  padding: 4px 6px;
-  font-size: 11.5px;
-  outline: none;
-  cursor: pointer;
-  height: 28px;
-}
-.ai-provider-select {
-  max-width: 105px;
-  flex: 0 1 auto;
-}
-.ai-model-select {
-  max-width: 135px;
-  flex: 1 1 80px;
-}
-.ai-provider-select:focus,
-.ai-model-select:focus {
-  border-color: var(--accent, #2563eb);
-}
-.ai-provider-placeholder {
-  border: 1px solid var(--line, #d1d5db);
-  border-radius: 7px;
-  background: var(--bg, #f9fafb);
-  color: var(--muted, #6b7280);
-  padding: 4px 10px;
-  font-size: 11.5px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.ai-provider-placeholder:hover {
-  color: var(--ink, #111827);
-  border-color: var(--ink, #111827);
-}
-.ai-icon-btn {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
+.ai-pill-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border: 1px solid var(--line, #d1d5db);
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted, #6b7280);
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface, #eceef1);
+  color: var(--ink, #374151);
+  font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
+  min-width: 0;
+  transition: background 0.14s ease, color 0.14s ease;
 }
-.ai-icon-btn:hover {
+.ai-pill-btn:hover,
+.ai-pill-btn.open {
+  background: color-mix(in srgb, var(--surface, #e5e7eb) 78%, var(--line, #cbd5e1));
   color: var(--ink, #111827);
-  background: var(--bg, #f3f4f6);
 }
-.ai-icon-btn svg {
-  width: 14px;
-  height: 14px;
+.ai-model-pill {
+  flex: 1 1 88px;
+  max-width: 240px;
+}
+.ai-thinking-pill {
+  flex: 0 0 auto;
+}
+.ai-pill-icon {
+  width: 13.5px;
+  height: 13.5px;
+  flex-shrink: 0;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+  opacity: 0.78;
+}
+.ai-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-pill-caret {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.65;
 }
 .ai-send-btn {
   width: 30px;
@@ -1007,5 +1256,107 @@ async function handleApproval(id: string, approved: boolean) {
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+</style>
+
+<style>
+.ai-float-menu {
+  position: fixed;
+  z-index: 1200;
+  background: var(--panel, #ffffff);
+  color: var(--ink, #111827);
+  border: 1px solid color-mix(in srgb, var(--line, #e5e7eb) 88%, transparent);
+  border-radius: 12px;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.12),
+    0 2px 8px rgba(0, 0, 0, 0.06);
+  padding: 5px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ai-provider-menu {
+  min-width: 224px;
+  max-width: 300px;
+}
+.ai-model-submenu {
+  max-height: min(440px, calc(100vh - 24px));
+  overflow-y: auto;
+}
+.ai-thinking-menu {
+  min-width: 136px;
+}
+.ai-float-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink, #1f2937);
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+.ai-float-item:hover,
+.ai-float-item.hovered {
+  background: var(--surface, #f0f2f5);
+  color: var(--ink, #111827);
+}
+.ai-float-item.selected {
+  font-weight: 500;
+}
+.ai-float-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+.ai-float-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-float-arrow {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.ai-float-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ai-manage-item {
+  margin-top: 2px;
+}
+.ai-float-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted, #6b7280);
 }
 </style>

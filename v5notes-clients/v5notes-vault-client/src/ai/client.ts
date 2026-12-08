@@ -4,8 +4,13 @@ import {
   DEFAULT_AI_BEHAVIOR,
   type AiBehaviorSettings,
   type AiChatMessage,
+  type AiImportExecutionReport,
+  type AiModelProbeResult,
   type AiProviderPublic,
   type AiProviderSaveInput,
+  type AiThinkingLevel,
+  type LocalImportSourceStatus,
+  type ParsedImportResult,
 } from './types'
 
 const BROWSER_PROVIDERS_KEY = 'v5notes.vault.ai.providers.v1'
@@ -16,7 +21,12 @@ function readBrowserProviders(): AiProviderPublic[] {
     const raw = localStorage.getItem(BROWSER_PROVIDERS_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as AiProviderPublic[]) : []
+    if (!Array.isArray(parsed)) return []
+    return (parsed as AiProviderPublic[]).map(p => ({
+      ...p,
+      enabled: p.enabled ?? true,
+      disabledModels: Array.isArray(p.disabledModels) ? p.disabledModels : [],
+    }))
   } catch {
     return []
   }
@@ -50,8 +60,11 @@ export async function saveAiProvider(input: AiProviderSaveInput): Promise<AiProv
       modelsUrl: input.modelsUrl?.trim() || null,
       proxyUrl: input.proxyUrl?.trim() || null,
       requestFormat: input.requestFormat,
-      models: input.models ?? (idx >= 0 ? list[idx].models : []),
-      defaultModel: input.defaultModel ?? (idx >= 0 ? list[idx].defaultModel : null),
+      enabled: input.enabled ?? (idx >= 0 ? list[idx].enabled : true),
+      models: input.models?.length ? input.models : idx >= 0 ? list[idx].models : [],
+      disabledModels: input.disabledModels ?? (idx >= 0 ? list[idx].disabledModels : []),
+      modelThinking: input.modelThinking ?? (idx >= 0 ? list[idx].modelThinking : {}),
+      defaultModel: input.defaultModel !== undefined ? input.defaultModel : idx >= 0 ? list[idx].defaultModel : null,
       hasApiKey: Boolean(input.apiKey?.trim()) || (idx >= 0 ? list[idx].hasApiKey : false),
       createdAt: idx >= 0 ? list[idx].createdAt : now,
       updatedAt: now,
@@ -72,19 +85,36 @@ export async function deleteAiProvider(id: string): Promise<void> {
   await invoke('ai_provider_delete', { id })
 }
 
-export async function importAiProvidersJson(rawJson: string): Promise<AiProviderPublic[]> {
+export async function importAiProvidersJson(rawJson: string): Promise<AiImportExecutionReport> {
   if (!isTauri()) {
     const parsed = JSON.parse(rawJson) as AiProviderSaveInput[]
+    const existing = readBrowserProviders()
+    let createdCount = 0
+    let updatedCount = 0
     const out: AiProviderPublic[] = []
     for (const item of parsed) {
-      out.push(await saveAiProvider(item))
+      const normName = item.name.trim().toLowerCase()
+      const normUrl = item.baseUrl.trim().replace(/\/+$/, '').toLowerCase()
+      const matched = existing.find(
+        p =>
+          p.apiType === item.apiType &&
+          p.baseUrl.trim().replace(/\/+$/, '').toLowerCase() === normUrl &&
+          p.name.trim().toLowerCase() === normName,
+      )
+      if (matched) {
+        updatedCount += 1
+        out.push(await saveAiProvider({ ...item, id: matched.id }))
+      } else {
+        createdCount += 1
+        out.push(await saveAiProvider(item))
+      }
     }
-    return out
+    return { createdCount, updatedCount, providers: out }
   }
-  return invoke<AiProviderPublic[]>('ai_provider_import_json', { rawJson })
+  return invoke<AiImportExecutionReport>('ai_provider_import_json', { rawJson })
 }
 
-export async function probeLocalAiSources(): Promise<import('./types').LocalImportSourceStatus[]> {
+export async function probeLocalAiSources(): Promise<LocalImportSourceStatus[]> {
   if (!isTauri()) {
     return [
       {
@@ -95,6 +125,7 @@ export async function probeLocalAiSources(): Promise<import('./types').LocalImpo
         importableCount: 0,
         sourcePath: null,
         providers: [],
+        skipped: [],
       },
       {
         id: 'cc-switch',
@@ -104,15 +135,18 @@ export async function probeLocalAiSources(): Promise<import('./types').LocalImpo
         importableCount: 0,
         sourcePath: null,
         providers: [],
+        skipped: [],
       },
     ]
   }
-  return invoke<import('./types').LocalImportSourceStatus[]>('ai_provider_probe_local')
+  return invoke<LocalImportSourceStatus[]>('ai_provider_probe_local')
 }
 
-export async function parseAiImportFile(path: string): Promise<import('./types').AiProviderImportCandidate[]> {
-  if (!isTauri()) return []
-  return invoke<import('./types').AiProviderImportCandidate[]>('ai_provider_parse_file', { path })
+export async function parseAiImportFile(path: string): Promise<ParsedImportResult> {
+  if (!isTauri()) {
+    return { totalCount: 0, importableCount: 0, providers: [], skipped: [] }
+  }
+  return invoke<ParsedImportResult>('ai_provider_parse_file', { path })
 }
 
 export async function fetchAiProviderModels(id: string): Promise<string[]> {
@@ -121,6 +155,21 @@ export async function fetchAiProviderModels(id: string): Promise<string[]> {
     return provider?.models ?? []
   }
   return invoke<string[]>('ai_provider_fetch_models', { id })
+}
+
+export async function probeAiProviderModels(id: string): Promise<AiModelProbeResult[]> {
+  if (!isTauri()) return []
+  return invoke<AiModelProbeResult[]>('ai_provider_probe_models', { id })
+}
+
+export async function probeAiProviderModel(
+  id: string,
+  model: string,
+): Promise<AiModelProbeResult> {
+  if (!isTauri()) {
+    return { model, ok: true, latencyMs: 120, error: null }
+  }
+  return invoke<AiModelProbeResult>('ai_provider_probe_model', { id, model })
 }
 
 export async function getAiBehaviorSettings(): Promise<AiBehaviorSettings> {
@@ -157,6 +206,7 @@ export interface AiStreamOptions {
   systemPrompt?: string
   temperature?: number
   maxTokens?: number
+  thinkingLevel?: AiThinkingLevel
   onDelta?: (delta: string) => void
 }
 
@@ -220,6 +270,7 @@ export function startAiChatStream(options: AiStreamOptions): AiStreamController 
             systemPrompt: options.systemPrompt ?? null,
             temperature: options.temperature ?? null,
             maxTokens: options.maxTokens ?? null,
+            thinkingLevel: options.thinkingLevel ?? 'default',
           },
         })
       } catch (error) {

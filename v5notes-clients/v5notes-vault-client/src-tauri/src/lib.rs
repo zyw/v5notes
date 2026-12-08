@@ -810,6 +810,8 @@ pub fn run() {
             ai::ai_provider_probe_local,
             ai::ai_provider_parse_file,
             ai::ai_provider_fetch_models,
+            ai::ai_provider_probe_models,
+            ai::ai_provider_probe_model,
             ai::ai_behavior_get,
             ai::ai_behavior_save,
             ai::ai_chat_stream_start,

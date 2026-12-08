@@ -7,14 +7,21 @@ import {
   fetchAiProviderModels,
   getAiBehaviorSettings,
   listAiProviders,
+  probeAiProviderModel,
+  probeAiProviderModels,
   saveAiBehaviorSettings,
   saveAiProvider,
   type AiBehaviorSettings,
+  type AiModelProbeResult,
   type AiProviderPublic,
   type AiProviderSaveInput,
+  type AiThinkingMode,
 } from '../ai'
 import AiImportDialog from './AiImportDialog.vue'
 import AiProviderDialog from './AiProviderDialog.vue'
+
+type ModelFilterTab = 'all' | 'ok' | 'failed' | 'enabled'
+type ModelSortMode = 'default' | 'name' | 'latency' | 'enabled'
 
 const providers = ref<AiProviderPublic[]>([])
 const behavior = ref<AiBehaviorSettings>({ ...DEFAULT_AI_BEHAVIOR })
@@ -24,6 +31,15 @@ const editingProvider = ref<AiProviderPublic | null>(null)
 const savingProvider = ref(false)
 const dialogError = ref<string | null>(null)
 const fetchingId = ref<string | null>(null)
+const probingId = ref<string | null>(null)
+const probingSingleKey = ref<string | null>(null)
+const probeResultsByProvider = ref<Record<string, Record<string, AiModelProbeResult>>>({})
+const modelStatusByProvider = ref<Record<string, string>>({})
+const selectedProviderId = ref<string | null>(null)
+const modelSearchQuery = ref('')
+const modelFilterTab = ref<ModelFilterTab>('all')
+const modelSortMode = ref<ModelSortMode>('default')
+const newModelName = ref('')
 const notice = ref<string | null>(null)
 const confirmClearOpen = ref(false)
 const importDialogOpen = ref(false)
@@ -32,7 +48,7 @@ function showNotice(msg: string) {
   notice.value = msg
   setTimeout(() => {
     if (notice.value === msg) notice.value = null
-  }, 2600)
+  }, 2800)
 }
 
 async function refresh() {
@@ -41,6 +57,10 @@ async function refresh() {
     const [list, cfg] = await Promise.all([listAiProviders(), getAiBehaviorSettings()])
     providers.value = list
     behavior.value = cfg
+    if (!selectedProviderId.value || !list.some(p => p.id === selectedProviderId.value)) {
+      selectedProviderId.value =
+        list.find(p => p.id === cfg.activeProviderId)?.id ?? list[0]?.id ?? null
+    }
   } catch (error) {
     showNotice(error instanceof Error ? error.message : String(error))
   } finally {
@@ -52,12 +72,114 @@ onMounted(() => {
   void refresh()
 })
 
-const activeProvider = computed(() => {
+const selectedProvider = computed(() => {
   if (!providers.value.length) return null
   return (
-    providers.value.find(p => p.id === behavior.value.activeProviderId) ?? providers.value[0]
+    providers.value.find(p => p.id === selectedProviderId.value) ??
+    providers.value.find(p => p.id === behavior.value.activeProviderId) ??
+    providers.value[0]
   )
 })
+
+const selectedDisabledSet = computed(
+  () => new Set(selectedProvider.value?.disabledModels ?? []),
+)
+
+const selectedEnabledModelCount = computed(() => {
+  const p = selectedProvider.value
+  if (!p) return 0
+  return p.models.filter(m => !selectedDisabledSet.value.has(m)).length
+})
+
+const selectedProbeMap = computed(() => {
+  const p = selectedProvider.value
+  if (!p) return {} as Record<string, AiModelProbeResult>
+  return probeResultsByProvider.value[p.id] ?? {}
+})
+
+const selectedStatusText = computed(() => {
+  const p = selectedProvider.value
+  if (!p) return ''
+  return modelStatusByProvider.value[p.id] ?? ''
+})
+
+const okModelCount = computed(() => {
+  const p = selectedProvider.value
+  if (!p) return 0
+  const map = selectedProbeMap.value
+  return p.models.filter(m => map[m]?.ok === true).length
+})
+
+const failedModelCount = computed(() => {
+  const p = selectedProvider.value
+  if (!p) return 0
+  const map = selectedProbeMap.value
+  return p.models.filter(m => map[m] && !map[m].ok).length
+})
+
+const filteredModels = computed(() => {
+  const p = selectedProvider.value
+  if (!p) return []
+  const query = modelSearchQuery.value.trim().toLowerCase()
+  const disabled = selectedDisabledSet.value
+  const probeMap = selectedProbeMap.value
+
+  let list = p.models.filter(model => {
+    if (query && !model.toLowerCase().includes(query)) return false
+    if (modelFilterTab.value === 'ok') return probeMap[model]?.ok === true
+    if (modelFilterTab.value === 'failed') return Boolean(probeMap[model] && !probeMap[model].ok)
+    if (modelFilterTab.value === 'enabled') return !disabled.has(model)
+    return true
+  })
+
+  if (modelSortMode.value === 'name') {
+    list = [...list].sort((a, b) => a.localeCompare(b))
+  } else if (modelSortMode.value === 'latency') {
+    list = [...list].sort((a, b) => {
+      const pa = probeMap[a]
+      const pb = probeMap[b]
+      const la = pa?.ok ? pa.latencyMs : Number.MAX_SAFE_INTEGER
+      const lb = pb?.ok ? pb.latencyMs : Number.MAX_SAFE_INTEGER
+      return la - lb || a.localeCompare(b)
+    })
+  } else if (modelSortMode.value === 'enabled') {
+    list = [...list].sort((a, b) => {
+      const ea = disabled.has(a) ? 1 : 0
+      const eb = disabled.has(b) ? 1 : 0
+      return ea - eb || a.localeCompare(b)
+    })
+  }
+
+  return list
+})
+
+function providerBrandKind(p: AiProviderPublic): 'deepseek' | 'qwen' | 'plug' {
+  const hay = `${p.preset} ${p.name} ${p.baseUrl}`.toLowerCase()
+  if (hay.includes('deepseek')) return 'deepseek'
+  if (hay.includes('qwen') || hay.includes('dashscope') || hay.includes('qianwen')) return 'qwen'
+  return 'plug'
+}
+
+function providerMetaLine(p: AiProviderPublic): string {
+  const parts: string[] = [
+    p.apiType === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容',
+    p.baseUrl,
+  ]
+  if (p.apiType === 'anthropic') {
+    parts.push('x-api-key 头')
+  }
+  if (p.hasApiKey) {
+    parts.push('已保存密钥')
+  }
+  return parts.join(' · ')
+}
+
+function selectProvider(p: AiProviderPublic) {
+  selectedProviderId.value = p.id
+  modelSearchQuery.value = ''
+  modelFilterTab.value = 'all'
+  newModelName.value = ''
+}
 
 function openAdd() {
   editingProvider.value = null
@@ -71,12 +193,35 @@ function openEdit(provider: AiProviderPublic) {
   dialogOpen.value = true
 }
 
+function buildProviderSavePayload(
+  provider: AiProviderPublic,
+  overrides: Partial<AiProviderSaveInput> = {},
+): AiProviderSaveInput {
+  return {
+    id: provider.id,
+    preset: provider.preset,
+    name: provider.name,
+    apiType: provider.apiType,
+    baseUrl: provider.baseUrl,
+    modelsUrl: provider.modelsUrl ?? null,
+    proxyUrl: provider.proxyUrl ?? null,
+    requestFormat: provider.requestFormat,
+    enabled: provider.enabled,
+    models: provider.models,
+    disabledModels: provider.disabledModels,
+    modelThinking: provider.modelThinking ?? {},
+    defaultModel: provider.defaultModel ?? null,
+    ...overrides,
+  }
+}
+
 async function handleSaveProvider(input: AiProviderSaveInput) {
   savingProvider.value = true
   dialogError.value = null
   try {
     const saved = await saveAiProvider(input)
     await refresh()
+    selectedProviderId.value = saved.id
     if (!behavior.value.activeProviderId) {
       await persistBehavior({
         ...behavior.value,
@@ -90,6 +235,15 @@ async function handleSaveProvider(input: AiProviderSaveInput) {
     dialogError.value = error instanceof Error ? error.message : String(error)
   } finally {
     savingProvider.value = false
+  }
+}
+
+async function handleToggleProviderEnabled(provider: AiProviderPublic, enabled: boolean) {
+  try {
+    await saveAiProvider(buildProviderSavePayload(provider, { enabled }))
+    await refresh()
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
   }
 }
 
@@ -108,17 +262,180 @@ async function handleFetchModels(provider: AiProviderPublic) {
   try {
     const models = await fetchAiProviderModels(provider.id)
     await refresh()
-    showNotice(`已拉取 ${models.length} 个可用模型`)
+    modelStatusByProvider.value = {
+      ...modelStatusByProvider.value,
+      [provider.id]: `找到 ${models.length} 个模型。`,
+    }
+    showNotice(`已获取 ${models.length} 个模型`)
   } catch (error) {
-    showNotice(error instanceof Error ? error.message : String(error))
+    const msg = error instanceof Error ? error.message : String(error)
+    modelStatusByProvider.value = {
+      ...modelStatusByProvider.value,
+      [provider.id]: `获取模型失败：${msg}`,
+    }
+    showNotice(msg)
   } finally {
     fetchingId.value = null
   }
 }
 
+async function handleProbeAllModels(provider: AiProviderPublic) {
+  if (!provider.models.length) return
+  probingId.value = provider.id
+  try {
+    const results = await probeAiProviderModels(provider.id)
+    const map: Record<string, AiModelProbeResult> = {}
+    let okCount = 0
+    for (const r of results) {
+      map[r.model] = r
+      if (r.ok) okCount += 1
+    }
+    probeResultsByProvider.value = {
+      ...probeResultsByProvider.value,
+      [provider.id]: map,
+    }
+    const failCount = results.length - okCount
+    modelStatusByProvider.value = {
+      ...modelStatusByProvider.value,
+      [provider.id]: `探测完成：可用 ${okCount} 个，失败 ${failCount} 个。`,
+    }
+    showNotice(`探测完成：${okCount}/${results.length} 个模型可用`)
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
+  } finally {
+    probingId.value = null
+  }
+}
+
+async function handleProbeSingleModel(provider: AiProviderPublic, model: string) {
+  const key = `${provider.id}:${model}`
+  probingSingleKey.value = key
+  try {
+    const result = await probeAiProviderModel(provider.id, model)
+    probeResultsByProvider.value = {
+      ...probeResultsByProvider.value,
+      [provider.id]: {
+        ...(probeResultsByProvider.value[provider.id] ?? {}),
+        [model]: result,
+      },
+    }
+    showNotice(
+      result.ok
+        ? `「${model}」可用（${result.latencyMs}ms）`
+        : `「${model}」测速失败：${result.error || '不可用'}`,
+    )
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
+  } finally {
+    if (probingSingleKey.value === key) {
+      probingSingleKey.value = null
+    }
+  }
+}
+
+function getThinkingMode(provider: AiProviderPublic, model: string): AiThinkingMode {
+  const mode = provider.modelThinking?.[model]
+  return mode === 'on' || mode === 'off' ? mode : 'auto'
+}
+
+function thinkingModeLabel(mode: AiThinkingMode): string {
+  if (mode === 'on') return '思考: 开启'
+  if (mode === 'off') return '思考: 关闭'
+  return '思考: 自动'
+}
+
+async function handleCycleThinkingMode(provider: AiProviderPublic, model: string) {
+  const current = getThinkingMode(provider, model)
+  const next: AiThinkingMode = current === 'auto' ? 'on' : current === 'on' ? 'off' : 'auto'
+  const nextMap: Record<string, AiThinkingMode> = {
+    ...(provider.modelThinking ?? {}),
+    [model]: next,
+  }
+  try {
+    await saveAiProvider(buildProviderSavePayload(provider, { modelThinking: nextMap }))
+    await refresh()
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
+  }
+}
+
+async function handleToggleModelEnabled(provider: AiProviderPublic, model: string, enabled: boolean) {
+  const nextDisabled = new Set(provider.disabledModels)
+  if (enabled) nextDisabled.delete(model)
+  else nextDisabled.add(model)
+  try {
+    await saveAiProvider(
+      buildProviderSavePayload(provider, { disabledModels: Array.from(nextDisabled) }),
+    )
+    await refresh()
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
+  }
+}
+
+async function handleSetDefaultModel(provider: AiProviderPublic, model: string) {
+  try {
+    const nextDisabled = provider.disabledModels.filter(m => m !== model)
+    await saveAiProvider(
+      buildProviderSavePayload(provider, {
+        enabled: true,
+        disabledModels: nextDisabled,
+        defaultModel: model,
+      }),
+    )
+    await persistBehavior({
+      ...behavior.value,
+      activeProviderId: provider.id,
+      activeModel: model,
+    })
+    await refresh()
+    showNotice(`已设「${model}」为默认模型`)
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
+  }
+}
+
+async function handleAddCustomModel(provider: AiProviderPublic) {
+  const name = newModelName.value.trim()
+  if (!name) return
+  if (provider.models.includes(name)) {
+    showNotice(`模型「${name}」已存在`)
+    newModelName.value = ''
+    return
+  }
+  const nextModels = [...provider.models, name]
+  const nextDisabled = provider.disabledModels.filter(m => m !== name)
+  try {
+    await saveAiProvider(
+      buildProviderSavePayload(provider, {
+        models: nextModels,
+        disabledModels: nextDisabled,
+        defaultModel: provider.defaultModel ?? name,
+      }),
+    )
+    newModelName.value = ''
+    await refresh()
+    modelStatusByProvider.value = {
+      ...modelStatusByProvider.value,
+      [provider.id]: `已添加模型「${name}」。`,
+    }
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : String(error))
+  }
+}
+
+function isDefaultModel(provider: AiProviderPublic, model: string): boolean {
+  if (behavior.value.activeProviderId === provider.id && behavior.value.activeModel) {
+    return behavior.value.activeModel === model
+  }
+  return provider.defaultModel === model
+}
+
 async function handleImported(count: number) {
   await refresh()
-  showNotice(`已导入 ${count} 个服务商`)
+  if (count > 0) {
+    showNotice(`已导入 ${count} 个服务商`)
+  }
 }
 
 async function persistBehavior(next: AiBehaviorSettings) {
@@ -155,56 +472,57 @@ function handleClearHistory() {
         <div v-if="!providers.length" class="ai-empty-row">
           <span class="ai-muted">还没有服务商，添加一个即可使用助手。</span>
           <div class="ai-row-actions">
-            <button type="button" class="ai-btn soft" @click="importDialogOpen = true">
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M10 3.2v8.2M6.8 8.6 10 11.8l3.2-3.2M4 14.5v1.3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-1.3" />
-              </svg>
-              导入
-            </button>
-            <button type="button" class="ai-btn primary" @click="openAdd">
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M10 4.5v11M4.5 10h11" />
-              </svg>
-              添加服务商
-            </button>
+            <button type="button" class="ai-btn soft" @click="importDialogOpen = true">导入</button>
+            <button type="button" class="ai-btn dark" @click="openAdd">添加服务商</button>
           </div>
         </div>
         <template v-else>
-          <div v-for="p in providers" :key="p.id" class="ai-provider-row">
+          <div
+            v-for="p in providers"
+            :key="p.id"
+            class="ai-provider-row"
+            :class="{ selected: selectedProvider?.id === p.id, disabled: !p.enabled }"
+            @click="selectProvider(p)"
+          >
+            <span class="ai-brand-icon" :class="providerBrandKind(p)" aria-hidden="true">
+              <svg v-if="providerBrandKind(p) === 'deepseek'" viewBox="0 0 24 24">
+                <path d="M4 13.5c1.6-4.4 5.5-7 10.5-6.5 2.4.2 4.3 1.4 5.5 3.3-1.4.2-2.6.8-3.4 1.8.8.4 1.4 1.2 1.6 2.2-1.8 2.4-5.1 3.7-8.7 3.2-2.6-.3-4.6-1.8-5.5-4Z" />
+                <circle cx="13.5" cy="11.2" r="1" fill="currentColor" stroke="none" />
+              </svg>
+              <svg v-else-if="providerBrandKind(p) === 'qwen'" viewBox="0 0 24 24">
+                <polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <svg v-else viewBox="0 0 24 24">
+                <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" />
+              </svg>
+            </span>
             <div class="ai-provider-meta">
               <div class="ai-provider-name">
                 <strong>{{ p.name }}</strong>
-                <span class="ai-tag">{{ p.apiType === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容' }}</span>
-                <span v-if="p.hasApiKey" class="ai-tag ok">密钥已存钥匙串</span>
               </div>
-              <div class="ai-muted">{{ p.baseUrl }}</div>
+              <div class="ai-provider-sub">{{ providerMetaLine(p) }}</div>
             </div>
-            <div class="ai-row-actions">
-              <button
-                type="button"
-                class="ai-btn soft"
-                :disabled="fetchingId === p.id"
-                @click="handleFetchModels(p)"
-              >
-                {{ fetchingId === p.id ? '拉取中…' : '拉取模型' }}
+            <div class="ai-row-actions" @click.stop>
+              <label class="ai-switch" :title="p.enabled ? '已启用' : '已停用'">
+                <input
+                  type="checkbox"
+                  :checked="p.enabled"
+                  @change="
+                    handleToggleProviderEnabled(p, ($event.target as HTMLInputElement).checked)
+                  "
+                />
+                <span class="ai-slider" />
+              </label>
+              <button type="button" class="ai-btn soft compact" @click="openEdit(p)">编辑</button>
+              <button type="button" class="ai-btn soft compact" @click="handleDeleteProvider(p)">
+                删除
               </button>
-              <button type="button" class="ai-btn soft" @click="openEdit(p)">编辑</button>
-              <button type="button" class="ai-btn danger-soft" @click="handleDeleteProvider(p)">删除</button>
             </div>
           </div>
           <div class="ai-provider-footer">
-            <button type="button" class="ai-btn soft" @click="importDialogOpen = true">
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M10 3.2v8.2M6.8 8.6 10 11.8l3.2-3.2M4 14.5v1.3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-1.3" />
-              </svg>
-              导入
-            </button>
-            <button type="button" class="ai-btn primary" @click="openAdd">
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M10 4.5v11M4.5 10h11" />
-              </svg>
-              添加服务商
-            </button>
+            <button type="button" class="ai-btn soft" @click="importDialogOpen = true">导入</button>
+            <button type="button" class="ai-btn dark" @click="openAdd">添加服务商</button>
           </div>
         </template>
       </div>
@@ -213,47 +531,202 @@ function handleClearHistory() {
     <div class="ai-group">
       <div class="ai-group-title">模型</div>
       <div class="ai-card">
-        <div v-if="!activeProvider" class="ai-empty-row">
+        <div v-if="!selectedProvider" class="ai-empty-row">
           <span class="ai-muted">添加服务商后即可管理其模型。</span>
         </div>
-        <div v-else class="ai-row">
-          <div class="ai-row-info">
-            <div class="ai-row-title">默认模型</div>
-            <div class="ai-muted">用于工作区右侧栏 AI 助手生成笔记、思维导图与流程图。</div>
+        <template v-else>
+          <div class="ai-row">
+            <div class="ai-row-info">
+              <div class="ai-row-title">{{ selectedProvider.name }} 的模型</div>
+              <div class="ai-muted">
+                共 {{ selectedProvider.models.length }} 个模型，已启用
+                {{ selectedEnabledModelCount }} 个。默认模型用于回答新问题。
+              </div>
+            </div>
+            <div class="ai-row-actions">
+              <button
+                type="button"
+                class="ai-btn soft"
+                :disabled="probingId === selectedProvider.id || !selectedProvider.models.length"
+                @click="handleProbeAllModels(selectedProvider)"
+              >
+                {{ probingId === selectedProvider.id ? '探测中…' : '探测全部' }}
+              </button>
+              <button
+                type="button"
+                class="ai-btn soft"
+                :disabled="fetchingId === selectedProvider.id"
+                @click="handleFetchModels(selectedProvider)"
+              >
+                {{ fetchingId === selectedProvider.id ? '获取中…' : '获取模型' }}
+              </button>
+            </div>
           </div>
-          <div class="ai-row-control ai-model-controls">
-            <select
-              class="ai-select"
-              :value="activeProvider.id"
-              @change="
-                persistBehavior({
-                  ...behavior,
-                  activeProviderId: ($event.target as HTMLSelectElement).value,
-                  activeModel:
-                    providers.find(x => x.id === ($event.target as HTMLSelectElement).value)?.models[0] ?? null,
-                })
-              "
+
+          <div v-if="selectedStatusText" class="ai-model-status">
+            {{ selectedStatusText }}
+          </div>
+
+          <div v-if="selectedProvider.models.length" class="ai-model-toolbar">
+            <div class="ai-model-search">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="9" cy="9" r="5.5" />
+                <path d="m13.5 13.5 3.2 3.2" />
+              </svg>
+              <input
+                v-model="modelSearchQuery"
+                type="text"
+                placeholder="搜索模型"
+                aria-label="搜索模型"
+              />
+            </div>
+
+            <div class="ai-model-filter-row">
+              <div class="ai-filter-tabs" role="tablist" aria-label="模型筛选">
+                <button
+                  type="button"
+                  class="ai-filter-tab"
+                  :class="{ active: modelFilterTab === 'all' }"
+                  @click="modelFilterTab = 'all'"
+                >
+                  全部 ({{ selectedProvider.models.length }})
+                </button>
+                <button
+                  type="button"
+                  class="ai-filter-tab"
+                  :class="{ active: modelFilterTab === 'ok' }"
+                  @click="modelFilterTab = 'ok'"
+                >
+                  可用 ({{ okModelCount }})
+                </button>
+                <button
+                  type="button"
+                  class="ai-filter-tab"
+                  :class="{ active: modelFilterTab === 'failed' }"
+                  @click="modelFilterTab = 'failed'"
+                >
+                  失败 ({{ failedModelCount }})
+                </button>
+                <button
+                  type="button"
+                  class="ai-filter-tab"
+                  :class="{ active: modelFilterTab === 'enabled' }"
+                  @click="modelFilterTab = 'enabled'"
+                >
+                  已启用
+                </button>
+              </div>
+
+              <select
+                v-model="modelSortMode"
+                class="ai-sort-select"
+                aria-label="模型排序"
+              >
+                <option value="default">默认</option>
+                <option value="name">名称 A-Z</option>
+                <option value="latency">速度最快</option>
+                <option value="enabled">已启用优先</option>
+              </select>
+            </div>
+          </div>
+
+          <div v-if="selectedProvider.models.length" class="ai-model-list">
+            <div v-if="!filteredModels.length" class="ai-model-empty">
+              没有匹配的模型
+            </div>
+            <div
+              v-for="model in filteredModels"
+              :key="model"
+              class="ai-model-row"
+              :class="{ muted: selectedDisabledSet.has(model) }"
             >
-              <option v-for="p in providers" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
-            <input
-              class="ai-select"
-              list="v5-ai-model-options"
-              :value="behavior.activeModel || activeProvider.defaultModel || activeProvider.models[0] || ''"
-              placeholder="输入或选择模型 ID"
-              @change="
-                persistBehavior({
-                  ...behavior,
-                  activeProviderId: activeProvider.id,
-                  activeModel: ($event.target as HTMLInputElement).value.trim() || null,
-                })
-              "
-            />
-            <datalist id="v5-ai-model-options">
-              <option v-for="m in activeProvider.models" :key="m" :value="m" />
-            </datalist>
+              <div class="ai-model-left">
+                <span class="ai-model-id">{{ model }}</span>
+                <button
+                  type="button"
+                  class="ai-think-pill"
+                  :class="getThinkingMode(selectedProvider, model)"
+                  title="点击切换思考模式（自动 / 开启 / 关闭）"
+                  @click="handleCycleThinkingMode(selectedProvider, model)"
+                >
+                  {{ thinkingModeLabel(getThinkingMode(selectedProvider, model)) }}
+                </button>
+                <span
+                  v-if="selectedProbeMap[model]"
+                  class="ai-tag"
+                  :class="selectedProbeMap[model].ok ? 'ok' : 'err'"
+                  :title="selectedProbeMap[model].error || ''"
+                >
+                  {{
+                    selectedProbeMap[model].ok
+                      ? `${selectedProbeMap[model].latencyMs}ms`
+                      : '失败'
+                  }}
+                </span>
+              </div>
+              <div class="ai-row-actions">
+                <button
+                  type="button"
+                  class="ai-btn soft compact"
+                  :disabled="
+                    probingId === selectedProvider.id ||
+                    probingSingleKey === `${selectedProvider.id}:${model}`
+                  "
+                  @click="handleProbeSingleModel(selectedProvider, model)"
+                >
+                  {{
+                    probingSingleKey === `${selectedProvider.id}:${model}`
+                      ? '测速中…'
+                      : '测速'
+                  }}
+                </button>
+                <button
+                  type="button"
+                  class="ai-btn soft compact"
+                  :class="{ 'default-active': isDefaultModel(selectedProvider, model) }"
+                  :disabled="isDefaultModel(selectedProvider, model)"
+                  @click="handleSetDefaultModel(selectedProvider, model)"
+                >
+                  {{ isDefaultModel(selectedProvider, model) ? '默认模型' : '设为默认' }}
+                </button>
+                <label class="ai-switch small">
+                  <input
+                    type="checkbox"
+                    :checked="!selectedDisabledSet.has(model)"
+                    @change="
+                      handleToggleModelEnabled(
+                        selectedProvider,
+                        model,
+                        ($event.target as HTMLInputElement).checked,
+                      )
+                    "
+                  />
+                  <span class="ai-slider" />
+                </label>
+              </div>
+            </div>
           </div>
-        </div>
+
+          <form
+            class="ai-model-add-row"
+            @submit.prevent="handleAddCustomModel(selectedProvider)"
+          >
+            <input
+              v-model="newModelName"
+              type="text"
+              class="ai-model-add-input"
+              placeholder="模型名称"
+              aria-label="模型名称"
+            />
+            <button
+              type="submit"
+              class="ai-btn soft"
+              :disabled="!newModelName.trim()"
+            >
+              添加模型
+            </button>
+          </form>
+        </template>
       </div>
     </div>
 
@@ -501,11 +974,28 @@ function handleClearHistory() {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 13px 16px;
+  padding: 12px 16px;
+}
+.ai-provider-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.ai-provider-row:hover {
+  background: color-mix(in srgb, var(--surface, #f3f4f6) 60%, transparent);
+}
+.ai-provider-row.selected {
+  background: color-mix(in srgb, var(--surface, #f3f4f6) 95%, transparent);
+}
+.ai-provider-row.disabled {
+  opacity: 0.62;
 }
 .ai-list-card > .ai-row + .ai-row,
 .ai-provider-row + .ai-provider-row,
-.ai-provider-footer {
+.ai-provider-footer,
+.ai-model-status,
+.ai-model-toolbar,
+.ai-model-list,
+.ai-model-add-row {
   border-top: 1px solid var(--line, #e5e7eb);
 }
 .ai-provider-footer {
@@ -514,16 +1004,47 @@ function handleClearHistory() {
   gap: 8px;
   padding: 10px 16px;
 }
+.ai-brand-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink, #374151);
+}
+.ai-brand-icon.deepseek {
+  color: #3b82f6;
+}
+.ai-brand-icon.qwen {
+  color: #6366f1;
+}
+.ai-brand-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .ai-provider-meta,
 .ai-row-info {
   min-width: 0;
   flex: 1;
 }
-.ai-provider-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+.ai-provider-name strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink, #111827);
+}
+.ai-provider-sub {
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ai-row-title {
   font-size: 13.5px;
@@ -533,6 +1054,178 @@ function handleClearHistory() {
   font-size: 12px;
   color: var(--muted, #6b7280);
   margin-top: 2px;
+}
+.ai-model-status {
+  padding: 9px 16px;
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+}
+.ai-model-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 16px;
+}
+.ai-model-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--surface, #f3f4f6);
+  border: 1px solid color-mix(in srgb, var(--line, #e5e7eb) 85%, transparent);
+  color: var(--muted, #6b7280);
+}
+.ai-model-search:focus-within {
+  border-color: var(--accent, #2563eb);
+  background: var(--panel, #fff);
+}
+.ai-model-search svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ai-model-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink, #111827);
+  font-size: 12.5px;
+  outline: none;
+}
+.ai-model-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ai-filter-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface, #f3f4f6);
+  border: 1px solid color-mix(in srgb, var(--line, #e5e7eb) 85%, transparent);
+}
+.ai-filter-tab {
+  border: none;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+.ai-filter-tab.active {
+  background: var(--panel, #fff);
+  color: var(--ink, #111827);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.ai-sort-select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line, #d1d5db) 85%, transparent);
+  background: var(--surface, #f3f4f6);
+  color: var(--ink, #111827);
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+.ai-model-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.ai-model-empty {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+}
+.ai-model-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--line, #e5e7eb) 70%, transparent);
+}
+.ai-model-row:first-child {
+  border-top: none;
+}
+.ai-model-row.muted {
+  opacity: 0.72;
+}
+.ai-model-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ai-model-id {
+  font-size: 13px;
+  color: var(--ink, #111827);
+}
+.ai-think-pill {
+  border: 1px solid color-mix(in srgb, var(--line, #d1d5db) 85%, transparent);
+  border-radius: 999px;
+  background: var(--surface, #f3f4f6);
+  color: var(--muted, #4b5563);
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.ai-think-pill:hover {
+  border-color: color-mix(in srgb, var(--muted, #6b7280) 45%, var(--line, #d1d5db));
+  color: var(--ink, #111827);
+}
+.ai-think-pill.on {
+  background: rgba(37, 99, 235, 0.1);
+  border-color: rgba(37, 99, 235, 0.25);
+  color: #1d4ed8;
+}
+.ai-think-pill.off {
+  background: var(--bg, #f9fafb);
+  color: var(--muted, #9ca3af);
+}
+.ai-model-add-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+}
+.ai-model-add-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line, #e5e7eb) 88%, transparent);
+  background: var(--surface, #f3f4f6);
+  color: var(--ink, #111827);
+  font-size: 12.5px;
+  outline: none;
+}
+.ai-model-add-input:focus {
+  border-color: var(--accent, #2563eb);
+  background: var(--panel, #fff);
 }
 .ai-tag {
   font-size: 11px;
@@ -545,22 +1238,22 @@ function handleClearHistory() {
   color: #15803d;
   background: rgba(21, 128, 61, 0.1);
 }
+.ai-tag.err {
+  color: var(--danger, #dc2626);
+  background: rgba(220, 38, 38, 0.1);
+}
 .ai-row-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
 }
-.ai-model-controls {
-  display: flex;
-  gap: 8px;
-}
 .ai-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
+  height: 31px;
   padding: 0 13px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--line, #d1d5db) 92%, transparent);
@@ -570,7 +1263,18 @@ function handleClearHistory() {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.ai-btn.compact {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+.ai-btn.default-active {
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.25);
+  color: #15803d;
+  opacity: 1;
 }
 .ai-btn svg {
   width: 14px;
@@ -582,23 +1286,20 @@ function handleClearHistory() {
   stroke-linejoin: round;
 }
 .ai-btn.soft {
-  background: linear-gradient(180deg, var(--panel, #fff), color-mix(in srgb, var(--surface, #f3f4f6) 55%, var(--panel, #fff)));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  background: var(--surface, #f3f4f6);
+  border-color: color-mix(in srgb, var(--line, #d1d5db) 75%, transparent);
 }
 .ai-btn.soft:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--muted, #6b7280) 50%, var(--line, #d1d5db));
-  background: var(--surface, #f3f4f6);
+  background: color-mix(in srgb, var(--surface, #e5e7eb) 85%, var(--line, #d1d5db));
 }
-.ai-btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent, #2563eb) 90%, #fff 10%), var(--accent, #2563eb));
+.ai-btn.dark {
+  background: #1f2937;
   color: #fff;
-  border-color: color-mix(in srgb, var(--accent, #2563eb) 85%, #000 15%);
+  border-color: #1f2937;
   font-weight: 600;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--accent, #2563eb) 28%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.ai-btn.primary:hover:not(:disabled) {
-  filter: brightness(0.96);
-  transform: translateY(-0.5px);
+.ai-btn.dark:hover:not(:disabled) {
+  background: #111827;
 }
 .ai-btn.danger-soft {
   background: color-mix(in srgb, var(--danger, #dc2626) 6%, var(--panel, #fff));
@@ -616,18 +1317,11 @@ function handleClearHistory() {
   font-weight: 600;
 }
 .ai-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
-.ai-select {
-  height: 32px;
-  border: 1px solid color-mix(in srgb, var(--line, #d1d5db) 92%, transparent);
-  border-radius: 8px;
-  background: var(--bg, #f9fafb);
-  color: var(--ink, #111827);
-  padding: 0 10px;
-  font-size: 12.5px;
-  min-width: 150px;
+.ai-btn.default-active:disabled {
+  opacity: 1;
 }
 .ai-seg-2,
 .ai-seg-3,
@@ -689,8 +1383,12 @@ function handleClearHistory() {
 .ai-switch {
   position: relative;
   display: inline-block;
-  width: 40px;
+  width: 38px;
   height: 22px;
+}
+.ai-switch.small {
+  width: 34px;
+  height: 19px;
 }
 .ai-switch input {
   opacity: 0;
@@ -716,10 +1414,17 @@ function handleClearHistory() {
   border-radius: 50%;
   transition: transform 0.18s;
 }
+.ai-switch.small .ai-slider::before {
+  width: 15px;
+  height: 15px;
+}
 .ai-switch input:checked + .ai-slider {
   background: #16a34a;
 }
 .ai-switch input:checked + .ai-slider::before {
-  transform: translateX(18px);
+  transform: translateX(16px);
+}
+.ai-switch.small input:checked + .ai-slider::before {
+  transform: translateX(15px);
 }
 </style>

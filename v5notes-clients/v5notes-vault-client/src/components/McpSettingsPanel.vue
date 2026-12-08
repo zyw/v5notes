@@ -23,6 +23,7 @@ import {
   type McpStdioVaultPolicy,
 } from '../mcp'
 import { listVaultRegistry } from '../vault/recent'
+import McpClientSelect from './McpClientSelect.vue'
 
 const status = ref<McpStatusPayload>({
   running: false,
@@ -40,6 +41,7 @@ const portInput = ref('')
 const notice = ref<string | null>(null)
 const showVaultModal = ref(false)
 const confirmResetOpen = ref(false)
+const refreshing = ref(false)
 
 function showNotice(msg: string) {
   notice.value = msg
@@ -49,6 +51,7 @@ function showNotice(msg: string) {
 }
 
 async function refresh() {
+  refreshing.value = true
   try {
     const [st, logs] = await Promise.all([getMcpStatus(), listMcpAudit()])
     status.value = st
@@ -56,6 +59,8 @@ async function refresh() {
     auditLogs.value = logs
   } catch (error) {
     showNotice(error instanceof Error ? error.message : String(error))
+  } finally {
+    refreshing.value = false
   }
 }
 
@@ -334,14 +339,14 @@ function formatAuditTime(iso: string): string {
             <button
               v-if="!confirmResetOpen"
               type="button"
-              class="mcp-btn danger"
+              class="mcp-btn is-danger"
               @click="confirmResetOpen = true"
             >
               重置令牌
             </button>
             <template v-else>
               <button type="button" class="mcp-btn" @click="confirmResetOpen = false">取消</button>
-              <button type="button" class="mcp-btn danger" @click="handleResetToken">确认重置</button>
+              <button type="button" class="mcp-btn is-danger-solid" @click="handleResetToken">确认重置</button>
             </template>
           </div>
         </div>
@@ -349,9 +354,12 @@ function formatAuditTime(iso: string): string {
         <div class="mcp-block-row">
           <div class="mcp-row-title">客户端配置</div>
           <div class="mcp-muted">选择客户端并复制 HTTP 配置。上方访问权限对所有通过 HTTP 接入的客户端生效。</div>
-          <select v-model="httpClient" class="mcp-select">
-            <option v-for="c in MCP_CLIENTS" :key="c.id" :value="c.id">{{ c.label }}</option>
-          </select>
+          <McpClientSelect
+            v-model="httpClient"
+            :options="MCP_CLIENTS"
+            mode="http"
+            aria-label="选择 HTTP 接入客户端"
+          />
           <div class="mcp-muted">{{ selectedHttpSpec.httpHint }}</div>
           <div class="mcp-code-box">
             <div class="mcp-code-head">
@@ -454,9 +462,12 @@ function formatAuditTime(iso: string): string {
           <div class="mcp-muted">
             复制下方所选客户端的配置。客户端需要时会自己启动 v5notes-vault mcp-serve，无需端口和令牌。
           </div>
-          <select v-model="stdioClient" class="mcp-select">
-            <option v-for="c in MCP_CLIENTS" :key="c.id" :value="c.id">{{ c.label }}</option>
-          </select>
+          <McpClientSelect
+            v-model="stdioClient"
+            :options="MCP_CLIENTS"
+            mode="stdio"
+            aria-label="选择 Stdio 接入客户端"
+          />
           <div class="mcp-muted">{{ selectedStdioSpec.stdioHint }}</div>
           <div class="mcp-code-box">
             <div class="mcp-code-head">
@@ -484,13 +495,27 @@ function formatAuditTime(iso: string): string {
             </div>
           </div>
           <div class="mcp-actions">
-            <button type="button" class="mcp-btn" @click="refresh">刷新</button>
             <button
               type="button"
-              class="mcp-btn danger"
+              class="mcp-btn"
+              :disabled="refreshing"
+              @click="refresh"
+            >
+              <svg viewBox="0 0 16 16" :class="{ spinning: refreshing }" aria-hidden="true">
+                <path d="M12.9 8.5A5.1 5.1 0 1 1 11.2 4.1" />
+                <path d="M11.6 1.9v3h-3" />
+              </svg>
+              刷新
+            </button>
+            <button
+              type="button"
+              class="mcp-btn is-danger"
               :disabled="!auditLogs.length"
               @click="handleClearAudit"
             >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.2 4.6h9.6M6.4 4.6V3.2h3.2v1.4M4.4 4.6l.6 8a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8" />
+              </svg>
               清除
             </button>
           </div>
@@ -641,15 +666,6 @@ function formatAuditTime(iso: string): string {
   font-size: 12.5px;
   text-align: center;
 }
-.mcp-select {
-  width: 100%;
-  border: 1px solid var(--line, #d1d5db);
-  border-radius: 8px;
-  background: var(--bg, #f9fafb);
-  color: var(--ink, #111827);
-  padding: 8px 10px;
-  font-size: 13px;
-}
 .mcp-code-box {
   background: var(--bg, #f3f4f6);
   border: 1px solid var(--line, #e5e7eb);
@@ -672,24 +688,97 @@ function formatAuditTime(iso: string): string {
   word-break: break-all;
 }
 .mcp-btn {
-  border: 1px solid var(--line, #d1d5db);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--line, #d1d5db) 94%, transparent);
   border-radius: 8px;
   background: var(--panel, #fff);
   color: var(--ink, #111827);
-  padding: 6px 12px;
-  font-size: 12.5px;
+  font-family: var(--font-ui, inherit);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 4%, transparent);
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease,
+    transform 0.12s ease;
+}
+.mcp-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mcp-btn svg.spinning {
+  animation: mcp-spin 0.75s linear infinite;
+}
+@keyframes mcp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.mcp-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent, #2f5b48) 44%, var(--line, #d1d5db));
+  background: color-mix(in srgb, var(--accent, #2f5b48) 6%, var(--panel, #fff));
+  color: var(--accent, #2f5b48);
+}
+.mcp-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.mcp-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent, #2f5b48) 55%, transparent);
+  outline-offset: 2px;
 }
 .mcp-btn.small {
-  padding: 4px 10px;
-  font-size: 12px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  box-shadow: none;
 }
-.mcp-btn.danger {
-  color: var(--danger, #dc2626);
+.mcp-btn.is-danger {
+  background: color-mix(in srgb, var(--danger, #8a3b2e) 6%, var(--panel, #fff));
+  border-color: color-mix(in srgb, var(--danger, #8a3b2e) 28%, var(--line, #d1d5db));
+  color: var(--danger, #8a3b2e);
+}
+.mcp-btn.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #8a3b2e) 13%, var(--panel, #fff));
+  border-color: color-mix(in srgb, var(--danger, #8a3b2e) 48%, var(--line, #d1d5db));
+  color: var(--danger, #8a3b2e);
+}
+.mcp-btn.is-danger-solid {
+  background: var(--danger, #8a3b2e);
+  border-color: var(--danger, #8a3b2e);
+  color: #fff;
+  font-weight: 600;
+}
+.mcp-btn.is-danger-solid:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #8a3b2e) 86%, #000);
+  border-color: color-mix(in srgb, var(--danger, #8a3b2e) 86%, #000);
+  color: #fff;
+}
+:root[data-color-mode='dark'] .mcp-btn.is-danger-solid {
+  color: #1c1512;
 }
 .mcp-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
+  box-shadow: none;
 }
 .mcp-seg-3 {
   display: inline-grid;

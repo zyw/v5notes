@@ -1,4 +1,4 @@
-use crate::ai::config::{AiApiType, AiProviderConfig, AiRequestFormat};
+use crate::ai::config::{AiApiType, AiProviderConfig, AiRequestFormat, AiThinkingLevel};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -25,6 +25,8 @@ pub struct AiChatStreamRequest {
     pub temperature: Option<f32>,
     #[serde(default)]
     pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub thinking_level: Option<AiThinkingLevel>,
 }
 
 pub fn build_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, String> {
@@ -138,6 +140,26 @@ where
 {
     let client = build_http_client(provider.proxy_url.as_deref())?;
     let base = provider.base_url.trim_end_matches('/');
+    let requested_level = req.thinking_level.unwrap_or(AiThinkingLevel::Default);
+    let model_thinking_pref = provider
+        .model_thinking
+        .get(&req.model)
+        .map(String::as_str)
+        .unwrap_or("auto");
+    let effective_thinking = match requested_level {
+        AiThinkingLevel::Off => AiThinkingLevel::Off,
+        AiThinkingLevel::High => AiThinkingLevel::High,
+        AiThinkingLevel::Default => match model_thinking_pref {
+            "off" => AiThinkingLevel::Off,
+            "on" => AiThinkingLevel::Default,
+            _ => AiThinkingLevel::Off,
+        },
+    };
+    let explicit_thinking_enabled = match requested_level {
+        AiThinkingLevel::High => true,
+        AiThinkingLevel::Default => model_thinking_pref == "on",
+        AiThinkingLevel::Off => false,
+    };
 
     let (url, payload, is_anthropic, is_responses) = match provider.api_type {
         AiApiType::Anthropic => {
@@ -152,16 +174,34 @@ where
                 .filter(|m| m.role != "system")
                 .map(|m| json!({ "role": m.role, "content": m.content }))
                 .collect();
+            let base_max_tokens = req.max_tokens.unwrap_or(4096);
+            let max_tokens = if explicit_thinking_enabled {
+                match effective_thinking {
+                    AiThinkingLevel::High => base_max_tokens.max(16000),
+                    _ => base_max_tokens.max(8192),
+                }
+            } else {
+                base_max_tokens
+            };
             let mut body = json!({
                 "model": req.model,
-                "max_tokens": req.max_tokens.unwrap_or(4096),
+                "max_tokens": max_tokens,
                 "messages": messages,
                 "stream": true,
             });
             if let Some(sys) = req.system_prompt.as_deref().filter(|s| !s.trim().is_empty()) {
                 body["system"] = json!(sys);
             }
-            if let Some(temp) = req.temperature {
+            if explicit_thinking_enabled {
+                let budget_tokens = match effective_thinking {
+                    AiThinkingLevel::High => 10000,
+                    _ => 4096,
+                };
+                body["thinking"] = json!({
+                    "type": "enabled",
+                    "budget_tokens": budget_tokens,
+                });
+            } else if let Some(temp) = req.temperature {
                 body["temperature"] = json!(temp);
             }
             (endpoint, body, true, false)
@@ -191,6 +231,13 @@ where
                 if let Some(max_t) = req.max_tokens {
                     body["max_output_tokens"] = json!(max_t);
                 }
+                if explicit_thinking_enabled {
+                    let effort = match effective_thinking {
+                        AiThinkingLevel::High => "high",
+                        _ => "medium",
+                    };
+                    body["reasoning"] = json!({ "effort": effort });
+                }
                 (endpoint, body, false, true)
             }
             AiRequestFormat::ChatCompletions => {
@@ -216,6 +263,13 @@ where
                 }
                 if let Some(max_t) = req.max_tokens {
                     body["max_tokens"] = json!(max_t);
+                }
+                if explicit_thinking_enabled {
+                    let effort = match effective_thinking {
+                        AiThinkingLevel::High => "high",
+                        _ => "medium",
+                    };
+                    body["reasoning_effort"] = json!(effort);
                 }
                 (endpoint, body, false, false)
             }
@@ -327,6 +381,132 @@ fn extract_sse_delta(val: &Value, is_anthropic: bool, is_responses: bool) -> Opt
         .and_then(|delta| delta.get("content"))
         .and_then(Value::as_str)
         .map(str::to_string)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiModelProbeResult {
+    pub model: String,
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub error: Option<String>,
+}
+
+pub async fn probe_provider_model(
+    provider: &AiProviderConfig,
+    api_key: Option<&str>,
+    model: &str,
+) -> AiModelProbeResult {
+    let start = std::time::Instant::now();
+    let client = match build_http_client(provider.proxy_url.as_deref()) {
+        Ok(c) => c,
+        Err(e) => {
+            return AiModelProbeResult {
+                model: model.to_string(),
+                ok: false,
+                latency_ms: start.elapsed().as_millis() as u64,
+                error: Some(e),
+            };
+        }
+    };
+    let base = provider.base_url.trim_end_matches('/');
+    let (url, payload, is_anthropic) = match provider.api_type {
+        AiApiType::Anthropic => {
+            let endpoint = if base.ends_with("/messages") {
+                base.to_string()
+            } else {
+                format!("{base}/messages")
+            };
+            (
+                endpoint,
+                json!({
+                    "model": model,
+                    "max_tokens": 1,
+                    "messages": [{ "role": "user", "content": "hi" }],
+                }),
+                true,
+            )
+        }
+        AiApiType::OpenaiCompatible => match provider.request_format {
+            AiRequestFormat::Responses => {
+                let endpoint = if base.ends_with("/responses") {
+                    base.to_string()
+                } else {
+                    format!("{base}/responses")
+                };
+                (
+                    endpoint,
+                    json!({
+                        "model": model,
+                        "input": "hi",
+                        "max_output_tokens": 1,
+                    }),
+                    false,
+                )
+            }
+            AiRequestFormat::ChatCompletions => {
+                let endpoint = if base.ends_with("/chat/completions") {
+                    base.to_string()
+                } else {
+                    format!("{base}/chat/completions")
+                };
+                (
+                    endpoint,
+                    json!({
+                        "model": model,
+                        "messages": [{ "role": "user", "content": "hi" }],
+                        "max_tokens": 1,
+                    }),
+                    false,
+                )
+            }
+        },
+    };
+
+    let mut req = client
+        .post(&url)
+        .timeout(Duration::from_secs(18))
+        .header("content-type", "application/json")
+        .json(&payload);
+
+    if let Some(key) = api_key {
+        if is_anthropic {
+            req = req
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01");
+        } else {
+            req = req.bearer_auth(key);
+        }
+    }
+
+    match req.send().await {
+        Ok(resp) => {
+            let status = resp.status();
+            let latency_ms = start.elapsed().as_millis() as u64;
+            if status.is_success() {
+                AiModelProbeResult {
+                    model: model.to_string(),
+                    ok: true,
+                    latency_ms,
+                    error: None,
+                }
+            } else {
+                let text = resp.text().await.unwrap_or_default();
+                AiModelProbeResult {
+                    model: model.to_string(),
+                    ok: false,
+                    latency_ms,
+                    error: Some(format!("HTTP {}: {}", status.as_u16(), truncate_error(&text))),
+                }
+            }
+        }
+        Err(e) => AiModelProbeResult {
+            model: model.to_string(),
+            ok: false,
+            latency_ms: start.elapsed().as_millis() as u64,
+            error: Some(e.to_string()),
+        },
+    }
 }
 
 fn truncate_error(body: &str) -> String {
