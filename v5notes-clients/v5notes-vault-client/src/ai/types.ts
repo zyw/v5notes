@@ -63,9 +63,25 @@ export interface AiBehaviorSettings {
   thinkingLevel?: AiThinkingLevel
 }
 
+export interface AiChatImage {
+  mimeType: string
+  dataBase64: string
+  name?: string
+}
+
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
+  images?: AiChatImage[]
+}
+
+export interface AiMessageAttachment {
+  id: string
+  name: string
+  kind: 'image' | 'text'
+  mimeType: string
+  size: number
+  previewUrl?: string
 }
 
 export interface AiStoredMessage {
@@ -74,6 +90,7 @@ export interface AiStoredMessage {
   content: string
   mode: AiGenerationMode
   createdAt: string
+  attachments?: AiMessageAttachment[]
   artifact?: {
     kind: 'markdown' | 'mindmap-file' | 'mindmap-block' | 'mermaid'
     title: string

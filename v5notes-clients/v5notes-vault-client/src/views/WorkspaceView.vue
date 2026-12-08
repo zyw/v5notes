@@ -160,6 +160,9 @@ const SIDEBAR_WIDTH_KEY = 'v5notes.vault.sidebar-width.v1'
 const sidebarWidth = ref(readSidebarWidth())
 const resizingSidebar = ref(false)
 const OUTLINE_WIDTH_KEY = 'v5notes.vault.outline-width.v1'
+const OUTLINE_MIN_WIDTH = 220
+const OUTLINE_HARD_MAX_WIDTH = 1200
+const outlineMaxWidth = ref(computeMaxOutlineWidth())
 const outlineWidth = ref(readOutlineWidth())
 const resizingOutline = ref(false)
 const externalNotice = ref<string | null>(null)
@@ -236,8 +239,26 @@ function keyboardResizeSidebar(event: KeyboardEvent): void {
   }
 }
 
+function computeMaxOutlineWidth(): number {
+  if (typeof window === 'undefined') return 960
+  const leftOccupied = 48 + (sidebarOpen.value ? sidebarWidth.value : 0)
+  const minEditorWidth = 280
+  const available = window.innerWidth - leftOccupied - minEditorWidth
+  return Math.max(520, Math.min(OUTLINE_HARD_MAX_WIDTH, Math.round(available)))
+}
+
 function clampOutlineWidth(width: number): number {
-  return Math.max(220, Math.min(520, Math.round(width)))
+  const max = computeMaxOutlineWidth()
+  outlineMaxWidth.value = max
+  return Math.max(OUTLINE_MIN_WIDTH, Math.min(max, Math.round(width)))
+}
+
+function syncOutlineMaxWidth(): void {
+  const max = computeMaxOutlineWidth()
+  outlineMaxWidth.value = max
+  if (outlineWidth.value > max) {
+    outlineWidth.value = max
+  }
 }
 
 function readOutlineWidth(): number {
@@ -995,6 +1016,11 @@ watch(sidebarOpen, open => {
     closeTreeMenu()
     sidebarMenuOpen.value = false
   }
+  syncOutlineMaxWidth()
+})
+
+watch(sidebarWidth, () => {
+  syncOutlineMaxWidth()
 })
 
 /* ---------- 编辑器实例 / 大纲 / 查找 ---------- */
@@ -2110,6 +2136,7 @@ function onDefaultOutlineOpenChanged(event: Event) {
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('resize', syncOutlineMaxWidth)
   window.addEventListener(DEFAULT_OUTLINE_OPEN_EVENT, onDefaultOutlineOpenChanged)
   appearanceObserver?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-color-mode'] })
   narrowQuery = window.matchMedia('(max-width: 800px)')
@@ -2182,6 +2209,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('resize', syncOutlineMaxWidth)
   window.removeEventListener(DEFAULT_OUTLINE_OPEN_EVENT, onDefaultOutlineOpenChanged)
   appearanceObserver?.disconnect()
   document.removeEventListener('pointerdown', onDocumentPointer, true)
@@ -3018,8 +3046,8 @@ defineExpose({
           role="separator"
           aria-label="调整右侧栏宽度"
           aria-orientation="vertical"
-          :aria-valuemin="220"
-          :aria-valuemax="520"
+          :aria-valuemin="OUTLINE_MIN_WIDTH"
+          :aria-valuemax="outlineMaxWidth"
           :aria-valuenow="outlineWidth"
           tabindex="0"
           @pointerdown="resizeOutlineStart"
@@ -3032,23 +3060,38 @@ defineExpose({
               role="tab"
               :aria-selected="outlineTab === 'outline'"
               @click="setOutlineTab('outline')"
-            >大纲</button>
+            >
+              <svg class="outline-tab-ic" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M4 5.5h12M4 10h9M7.5 14.5h8.5" />
+              </svg>
+              <span>大纲</span>
+            </button>
             <button
               type="button"
               role="tab"
               :aria-selected="outlineTab === 'find'"
               @click="setOutlineTab('find')"
-            >查找</button>
+            >
+              <svg class="outline-tab-ic" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="9" cy="9" r="5.2" />
+                <path d="m13 13 3.4 3.4" />
+              </svg>
+              <span>查找</span>
+            </button>
             <button
               type="button"
               role="tab"
               :aria-selected="outlineTab === 'ai'"
               @click="setOutlineTab('ai')"
             >
-              AI 助手
+              <svg class="outline-tab-ic" viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M10 2.8 11.7 7.6 16.5 9.3 11.7 11 10 15.8 8.3 11 3.5 9.3 8.3 7.6Z" />
+                <path d="M15.4 3.2v2.4M14.2 4.4h2.4" />
+              </svg>
+              <span>AI 助手</span>
               <span
                 v-if="pendingMcpApprovals.length"
-                style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--danger,#dc2626);margin-left:4px;vertical-align:middle"
+                style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--danger,#dc2626);margin-left:2px;vertical-align:middle"
                 :title="`${pendingMcpApprovals.length} 条待审批 MCP 请求`"
               />
             </button>

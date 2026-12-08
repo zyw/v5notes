@@ -7,9 +7,77 @@ use tokio::sync::oneshot;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AiChatImage {
+    pub mime_type: String,
+    pub data_base64: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AiChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(default)]
+    pub images: Vec<AiChatImage>,
+}
+
+fn build_anthropic_content(m: &AiChatMessage) -> Value {
+    if m.images.is_empty() {
+        return json!(m.content);
+    }
+    let mut parts = Vec::with_capacity(m.images.len() + 1);
+    for img in &m.images {
+        parts.push(json!({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": img.mime_type,
+                "data": img.data_base64,
+            }
+        }));
+    }
+    if !m.content.is_empty() {
+        parts.push(json!({ "type": "text", "text": m.content }));
+    }
+    Value::Array(parts)
+}
+
+fn build_responses_content(m: &AiChatMessage) -> Value {
+    if m.images.is_empty() {
+        return json!(m.content);
+    }
+    let mut parts = Vec::with_capacity(m.images.len() + 1);
+    if !m.content.is_empty() {
+        parts.push(json!({ "type": "input_text", "text": m.content }));
+    }
+    for img in &m.images {
+        parts.push(json!({
+            "type": "input_image",
+            "image_url": format!("data:{};base64,{}", img.mime_type, img.data_base64),
+        }));
+    }
+    Value::Array(parts)
+}
+
+fn build_chat_completions_content(m: &AiChatMessage) -> Value {
+    if m.images.is_empty() {
+        return json!(m.content);
+    }
+    let mut parts = Vec::with_capacity(m.images.len() + 1);
+    if !m.content.is_empty() {
+        parts.push(json!({ "type": "text", "text": m.content }));
+    }
+    for img in &m.images {
+        parts.push(json!({
+            "type": "image_url",
+            "image_url": {
+                "url": format!("data:{};base64,{}", img.mime_type, img.data_base64),
+            }
+        }));
+    }
+    Value::Array(parts)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -172,7 +240,7 @@ where
                 .messages
                 .iter()
                 .filter(|m| m.role != "system")
-                .map(|m| json!({ "role": m.role, "content": m.content }))
+                .map(|m| json!({ "role": m.role, "content": build_anthropic_content(m) }))
                 .collect();
             let base_max_tokens = req.max_tokens.unwrap_or(4096);
             let max_tokens = if explicit_thinking_enabled {
@@ -218,7 +286,7 @@ where
                     input.push(json!({ "role": "system", "content": sys }));
                 }
                 for m in &req.messages {
-                    input.push(json!({ "role": m.role, "content": m.content }));
+                    input.push(json!({ "role": m.role, "content": build_responses_content(m) }));
                 }
                 let mut body = json!({
                     "model": req.model,
@@ -251,7 +319,7 @@ where
                     messages.push(json!({ "role": "system", "content": sys }));
                 }
                 for m in &req.messages {
-                    messages.push(json!({ "role": m.role, "content": m.content }));
+                    messages.push(json!({ "role": m.role, "content": build_chat_completions_content(m) }));
                 }
                 let mut body = json!({
                     "model": req.model,

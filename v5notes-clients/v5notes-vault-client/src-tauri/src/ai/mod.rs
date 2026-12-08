@@ -352,6 +352,7 @@ pub async fn ai_chat_stream_start(
             .map(|m| AiChatMessage {
                 role: m.role,
                 content: redact_sensitive_text(&m.content),
+                images: m.images,
             })
             .collect();
     }

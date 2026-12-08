@@ -24,7 +24,14 @@ export function saveAiHistory(vaultId: string, messages: AiStoredMessage[], enab
   if (!enabled) return
   try {
     if (typeof localStorage === 'undefined') return
-    const trimmed = messages.slice(-MAX_MESSAGES_PER_VAULT)
+    const trimmed = messages.slice(-MAX_MESSAGES_PER_VAULT).map(msg =>
+      msg.attachments?.length
+        ? {
+            ...msg,
+            attachments: msg.attachments.map(({ previewUrl: _omit, ...rest }) => rest),
+          }
+        : msg,
+    )
     localStorage.setItem(storageKey(vaultId), JSON.stringify(trimmed))
   } catch {
     /* ignore storage quota errors */

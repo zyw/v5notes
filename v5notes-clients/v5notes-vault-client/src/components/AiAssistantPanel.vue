@@ -9,13 +9,16 @@ import {
   getAiBehaviorSettings,
   listAiProviders,
   loadAiHistory,
+  renderAiMarkdown,
   sanitizeNoteFilename,
   saveAiBehaviorSettings,
   saveAiHistory,
   startAiChatStream,
   type AiBehaviorSettings,
+  type AiChatImage,
   type AiChatMessage,
   type AiGenerationMode,
+  type AiMessageAttachment,
   type AiProviderPublic,
   type AiStoredMessage,
   type AiStreamController,
@@ -25,6 +28,7 @@ import {
   respondMcpApproval,
   type McpApprovalRequest,
 } from '../mcp'
+import { renderMermaidToSvg } from '../plugin-host/core/mermaidBlock'
 
 const props = defineProps<{
   vaultId: string
@@ -47,33 +51,256 @@ const behavior = ref<AiBehaviorSettings>({ ...DEFAULT_AI_BEHAVIOR })
 const mode = ref<AiGenerationMode>('chat')
 const messages = ref<AiStoredMessage[]>([])
 const draft = ref('')
+const messagesContainerRef = ref<HTMLDivElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
 const streaming = ref(false)
 const streamText = ref('')
+const renderedStreamHtml = computed(() => renderAiMarkdown(streamText.value))
+const repairStatusText = ref<string | null>(null)
 const errorText = ref<string | null>(null)
 const notice = ref<string | null>(null)
+const mermaidSvgMap = ref<Record<string, string>>({})
 let activeController: AiStreamController | null = null
+let themeObserver: MutationObserver | null = null
+let mermaidPreviewSeq = 0
+let scrollRafId: number | null = null
 
-/* ---------- 模型级联选择与思考水平弹出菜单 ---------- */
+function scrollMessagesToBottom() {
+  const el = messagesContainerRef.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+}
+
+function scheduleScrollToBottom() {
+  if (typeof window === 'undefined') {
+    scrollMessagesToBottom()
+    return
+  }
+  if (scrollRafId !== null) return
+  scrollRafId = window.requestAnimationFrame(() => {
+    scrollRafId = null
+    scrollMessagesToBottom()
+  })
+}
+
+function currentThemeHint(): string {
+  if (typeof document === 'undefined') return 'default'
+  return document.documentElement.dataset.colorMode || document.documentElement.dataset.theme || 'default'
+}
+
+async function renderMermaidPreviews(forceAll = false) {
+  const seq = ++mermaidPreviewSeq
+  const theme = currentThemeHint()
+  const targets = messages.value.filter(
+    m => m.artifact?.kind === 'mermaid' && m.artifact.valid && (forceAll || !mermaidSvgMap.value[m.id]),
+  )
+  if (!targets.length) return
+
+  const nextMap: Record<string, string> = forceAll ? {} : { ...mermaidSvgMap.value }
+  for (const msg of targets) {
+    if (seq !== mermaidPreviewSeq) return
+    const { source } = extractMermaidSource(msg.artifact!.payload)
+    if (!source) continue
+    try {
+      const svg = await renderMermaidToSvg(source, theme)
+      if (seq !== mermaidPreviewSeq) return
+      if (svg) nextMap[msg.id] = svg
+    } catch {
+      /* ignore preview error; syntax badge still reflects validation */
+    }
+  }
+  if (seq === mermaidPreviewSeq) {
+    mermaidSvgMap.value = nextMap
+    void nextTick(scrollMessagesToBottom)
+  }
+}
+
+/* ---------- 模型级联选择、思考水平与上下文弹出菜单 ---------- */
 const modelTriggerRef = ref<HTMLButtonElement | null>(null)
 const thinkingTriggerRef = ref<HTMLButtonElement | null>(null)
+const contextTriggerRef = ref<HTMLButtonElement | null>(null)
 const providerMenuRef = ref<HTMLDivElement | null>(null)
 const modelSubmenuRef = ref<HTMLDivElement | null>(null)
 const thinkingMenuRef = ref<HTMLDivElement | null>(null)
+const contextMenuRef = ref<HTMLDivElement | null>(null)
+const contextSearchInputRef = ref<HTMLInputElement | null>(null)
 
 const modelMenuOpen = ref(false)
 const thinkingMenuOpen = ref(false)
+const contextMenuOpen = ref(false)
 const hoveredProviderId = ref<string | null>(null)
+// null = 跟随当前打开笔记；'' = 已清空不使用上下文文件；非空字符串 = 手动选择的库内文件
+const contextOverridePath = ref<string | null>(null)
+const contextSearch = ref('')
 
 const providerMenuStyle = ref<Record<string, string>>({})
 const modelSubmenuStyle = ref<Record<string, string>>({})
 const thinkingMenuStyle = ref<Record<string, string>>({})
+const contextMenuStyle = ref<Record<string, string>>({})
 
 const THINKING_LEVEL_OPTIONS: readonly { id: AiThinkingLevel; label: string }[] = [
   { id: 'off', label: '关闭' },
   { id: 'default', label: '默认' },
   { id: 'high', label: '高' },
 ]
+
+/* ---------- 对话附件（图片 / 文本与代码文件） ---------- */
+interface PendingAttachment extends AiMessageAttachment {
+  dataBase64?: string
+  textContent?: string
+}
+
+const MAX_ATTACHMENTS = 6
+const MAX_IMAGE_ATTACHMENT_BYTES = 10 * 1024 * 1024
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i
+
+const pendingAttachments = ref<PendingAttachment[]>([])
+const fileInputRef = ref<HTMLInputElement | null>(null)
+const draggingFiles = ref(false)
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function isImageFile(file: File): boolean {
+  if (file.type.startsWith('image/')) return true
+  return IMAGE_EXT_RE.test(file.name)
+}
+
+function guessImageMime(file: File): string {
+  if (file.type && file.type.startsWith('image/')) return file.type
+  const lower = file.name.toLowerCase()
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  if (lower.endsWith('.gif')) return 'image/gif'
+  return 'image/png'
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+    reader.onerror = () => reject(new Error(`读取文件失败：${file.name}`))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function addAttachmentFiles(files: FileList | File[]) {
+  const incoming = Array.from(files)
+  if (!incoming.length) return
+  errorText.value = null
+  const maxTextBytes = Math.max(1, behavior.value.maxTextAttachmentMib || 4) * 1024 * 1024
+  const errors: string[] = []
+
+  for (const file of incoming) {
+    if (pendingAttachments.value.length >= MAX_ATTACHMENTS) {
+      errors.push(`单次最多添加 ${MAX_ATTACHMENTS} 个附件`)
+      break
+    }
+    if (isImageFile(file)) {
+      if (file.size > MAX_IMAGE_ATTACHMENT_BYTES) {
+        errors.push(`${file.name} 超过 10 MB 图片大小限制`)
+        continue
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file)
+        const commaIdx = dataUrl.indexOf(',')
+        const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : ''
+        if (!base64) {
+          errors.push(`无法解析图片：${file.name}`)
+          continue
+        }
+        const mimeType = guessImageMime(file)
+        pendingAttachments.value.push({
+          id: `att_${Date.now()}_${Math.random().toString(16).slice(2, 7)}`,
+          name: file.name || 'image.png',
+          kind: 'image',
+          mimeType,
+          size: file.size,
+          previewUrl: dataUrl,
+          dataBase64: base64,
+        })
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : `读取图片失败：${file.name}`)
+      }
+      continue
+    }
+
+    if (file.size > maxTextBytes) {
+      errors.push(`${file.name} 超过 ${behavior.value.maxTextAttachmentMib || 4} MB 文本附件限制`)
+      continue
+    }
+    try {
+      const text = await file.text()
+      if (text.includes('\u0000')) {
+        errors.push(`暂不支持二进制文件：${file.name}（请选择图片、文本或代码文件）`)
+        continue
+      }
+      pendingAttachments.value.push({
+        id: `att_${Date.now()}_${Math.random().toString(16).slice(2, 7)}`,
+        name: file.name,
+        kind: 'text',
+        mimeType: file.type || 'text/plain',
+        size: file.size,
+        textContent: text,
+      })
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : `读取文件失败：${file.name}`)
+    }
+  }
+
+  if (errors.length) {
+    errorText.value = errors.join('；')
+  }
+}
+
+function removePendingAttachment(id: string) {
+  pendingAttachments.value = pendingAttachments.value.filter(a => a.id !== id)
+}
+
+function openAttachmentPicker() {
+  if (streaming.value) return
+  fileInputRef.value?.click()
+}
+
+async function handleFileInputChange(ev: Event) {
+  const input = ev.target as HTMLInputElement | null
+  if (!input?.files?.length) return
+  await addAttachmentFiles(input.files)
+  input.value = ''
+}
+
+function handleComposerPaste(ev: ClipboardEvent) {
+  const files = ev.clipboardData?.files
+  if (!files?.length) return
+  const imageFiles = Array.from(files).filter(isImageFile)
+  if (!imageFiles.length) return
+  ev.preventDefault()
+  void addAttachmentFiles(imageFiles)
+}
+
+function handleComposerDragOver(ev: DragEvent) {
+  if (ev.dataTransfer?.types?.includes('Files')) {
+    draggingFiles.value = true
+  }
+}
+
+function handleComposerDragLeave(ev: DragEvent) {
+  const current = ev.currentTarget as HTMLElement | null
+  const related = ev.relatedTarget as Node | null
+  if (current && related && current.contains(related)) return
+  draggingFiles.value = false
+}
+
+function handleComposerDrop(ev: DragEvent) {
+  draggingFiles.value = false
+  const files = ev.dataTransfer?.files
+  if (files?.length) {
+    void addAttachmentFiles(files)
+  }
+}
 
 /* ---------- @ 提及当前库笔记自动补全 ---------- */
 const mentionOpen = ref(false)
@@ -124,19 +351,22 @@ async function loadConfig() {
 function closeAllMenus() {
   modelMenuOpen.value = false
   thinkingMenuOpen.value = false
+  contextMenuOpen.value = false
   hoveredProviderId.value = null
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
-  if (!modelMenuOpen.value && !thinkingMenuOpen.value) return
+  if (!modelMenuOpen.value && !thinkingMenuOpen.value && !contextMenuOpen.value) return
   const target = event.target as Node | null
   if (!target) return
   if (
     modelTriggerRef.value?.contains(target) ||
     thinkingTriggerRef.value?.contains(target) ||
+    contextTriggerRef.value?.contains(target) ||
     providerMenuRef.value?.contains(target) ||
     modelSubmenuRef.value?.contains(target) ||
-    thinkingMenuRef.value?.contains(target)
+    thinkingMenuRef.value?.contains(target) ||
+    contextMenuRef.value?.contains(target)
   ) {
     return
   }
@@ -144,7 +374,7 @@ function onDocumentPointerDown(event: PointerEvent) {
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && (modelMenuOpen.value || thinkingMenuOpen.value)) {
+  if (event.key === 'Escape' && (modelMenuOpen.value || thinkingMenuOpen.value || contextMenuOpen.value)) {
     event.stopPropagation()
     closeAllMenus()
   }
@@ -153,20 +383,50 @@ function onWindowKeydown(event: KeyboardEvent) {
 onMounted(() => {
   void loadConfig()
   messages.value = loadAiHistory(props.vaultId)
+  void renderMermaidPreviews(true)
+  void nextTick(scrollMessagesToBottom)
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('resize', closeAllMenus)
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    themeObserver = new MutationObserver(() => {
+      void renderMermaidPreviews(true)
+    })
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-color-mode'],
+    })
+  }
 })
 
 watch(
   () => props.vaultId,
   nextId => {
     messages.value = loadAiHistory(nextId)
+    mermaidSvgMap.value = {}
+    void renderMermaidPreviews(true)
+    void nextTick(scrollMessagesToBottom)
+    contextOverridePath.value = null
+    closeAllMenus()
   },
+)
+
+watch(
+  [() => messages.value.length, streamText, streaming, repairStatusText, errorText],
+  () => {
+    scheduleScrollToBottom()
+  },
+  { flush: 'post' },
 )
 
 onBeforeUnmount(() => {
   void activeController?.cancel()
+  if (scrollRafId !== null && typeof window !== 'undefined') {
+    window.cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
+  }
+  themeObserver?.disconnect()
+  themeObserver = null
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   window.removeEventListener('keydown', onWindowKeydown)
   window.removeEventListener('resize', closeAllMenus)
@@ -206,6 +466,19 @@ const selectedModel = computed(() => {
     return behavior.value.activeModel
   }
   return p.defaultModel || models[0] || ''
+})
+
+function formatProviderDisplayName(name: string): string {
+  return name.replace(/\s*\((?:OpenAI|Anthropic)\)\s*$/i, '').trim() || name
+}
+
+const selectedModelLabel = computed(() => {
+  const provider = selectedProvider.value
+  const model = selectedModel.value
+  if (provider && model) {
+    return `${formatProviderDisplayName(provider.name)}/${model}`
+  }
+  return model || '选择模型'
 })
 
 const hoveredProvider = computed(() => {
@@ -258,12 +531,68 @@ function positionModelSubmenu() {
   }
 }
 
+const effectiveContextPath = computed<string | null>(() => {
+  if (contextOverridePath.value === '') return null
+  if (contextOverridePath.value !== null) return contextOverridePath.value
+  if (behavior.value.activeNoteContext === 'off') return null
+  return props.activeNotePath
+})
+
+const contextRangeLabel = computed(() => {
+  const modeVal = behavior.value.activeNoteContext
+  if (modeVal === '60' || modeVal === '120') return `${modeVal} 行`
+  return '全文'
+})
+
+const contextCandidates = computed(() => {
+  const list = props.vaultNotes ?? []
+  const q = contextSearch.value.trim().toLowerCase()
+  if (!q) return list
+  return list.filter(p => p.toLowerCase().includes(q))
+})
+
+async function toggleContextMenu() {
+  if (contextMenuOpen.value) {
+    closeAllMenus()
+    return
+  }
+  modelMenuOpen.value = false
+  thinkingMenuOpen.value = false
+  hoveredProviderId.value = null
+  contextSearch.value = ''
+  contextMenuStyle.value = computeAnchorAbove(contextTriggerRef.value, 280)
+  contextMenuOpen.value = true
+  await nextTick()
+  if (contextMenuRef.value) {
+    const actualWidth = contextMenuRef.value.offsetWidth || 280
+    contextMenuStyle.value = computeAnchorAbove(contextTriggerRef.value, actualWidth)
+  }
+  contextSearchInputRef.value?.focus()
+}
+
+function selectContextFile(path: string) {
+  contextOverridePath.value =
+    path === props.activeNotePath && behavior.value.activeNoteContext !== 'off' ? null : path
+  closeAllMenus()
+}
+
+function followActiveContext() {
+  contextOverridePath.value = null
+  closeAllMenus()
+}
+
+function clearContextFile() {
+  contextOverridePath.value = ''
+  closeAllMenus()
+}
+
 async function toggleModelMenu() {
   if (modelMenuOpen.value) {
     closeAllMenus()
     return
   }
   thinkingMenuOpen.value = false
+  contextMenuOpen.value = false
   hoveredProviderId.value = null
   providerMenuStyle.value = computeAnchorAbove(modelTriggerRef.value, 244)
   modelMenuOpen.value = true
@@ -281,6 +610,7 @@ async function toggleThinkingMenu() {
     return
   }
   modelMenuOpen.value = false
+  contextMenuOpen.value = false
   hoveredProviderId.value = null
   thinkingMenuStyle.value = computeAnchorAbove(thinkingTriggerRef.value, 148)
   thinkingMenuOpen.value = true
@@ -383,26 +713,41 @@ async function buildContextPrefix(userPrompt: string): Promise<string> {
   const maxBytes = Math.max(1, behavior.value.maxTextAttachmentMib || 4) * 1024 * 1024
   let usedRefs = 0
 
-  if (props.activeNotePath && props.activeNoteContent && behavior.value.activeNoteContext !== 'off') {
-    const lines = props.activeNoteContent.split(/\r?\n/)
-    let snippet = props.activeNoteContent
-    if (behavior.value.activeNoteContext === '60') {
-      snippet = lines.slice(0, 60).join('\n')
-    } else if (behavior.value.activeNoteContext === '120') {
-      snippet = lines.slice(0, 120).join('\n')
+  const contextPath = effectiveContextPath.value
+  if (contextPath) {
+    let rawText: string | null = null
+    if (contextPath === props.activeNotePath) {
+      rawText = props.activeNoteContent
+    } else if (props.readNoteText) {
+      rawText = await props.readNoteText(contextPath)
     }
-    if (snippet.length > maxBytes) {
-      snippet = snippet.slice(0, maxBytes)
+    if (rawText) {
+      const lines = rawText.split(/\r?\n/)
+      let snippet = rawText
+      if (behavior.value.activeNoteContext === '60') {
+        snippet = lines.slice(0, 60).join('\n')
+      } else if (behavior.value.activeNoteContext === '120') {
+        snippet = lines.slice(0, 120).join('\n')
+      }
+      if (snippet.length > maxBytes) {
+        snippet = snippet.slice(0, maxBytes)
+      }
+      const label = contextPath === props.activeNotePath ? '当前打开笔记' : '上下文笔记'
+      parts.push(`[${label}：${contextPath}]\n${snippet}`)
+      usedRefs += 1
     }
-    parts.push(`[当前打开笔记：${props.activeNotePath}]\n${snippet}`)
-    usedRefs += 1
   }
 
   const mentioned = extractMentionedPaths(userPrompt)
   if (mentioned.length && props.readNoteText) {
     for (const path of mentioned) {
       if (usedRefs >= maxRefs) break
-      if (path === props.activeNotePath && behavior.value.activeNoteContext === 'full') continue
+      if (
+        path === contextPath &&
+        (behavior.value.activeNoteContext === 'full' || behavior.value.activeNoteContext === 'off')
+      ) {
+        continue
+      }
       const text = await props.readNoteText(path)
       if (text == null) continue
       const clipped = text.length > maxBytes ? text.slice(0, maxBytes) : text
@@ -418,6 +763,7 @@ async function runGeneration(
   userPrompt: string,
   targetMode: AiGenerationMode,
   isRepair = false,
+  attachments: PendingAttachment[] = [],
 ) {
   const provider = selectedProvider.value
   const model = selectedModel.value.trim()
@@ -429,6 +775,10 @@ async function runGeneration(
   errorText.value = null
   const now = new Date().toISOString()
 
+  const storedAttachments: AiMessageAttachment[] | undefined = attachments.length
+    ? attachments.map(({ dataBase64: _b, textContent: _t, ...meta }) => meta)
+    : undefined
+
   if (!isRepair) {
     messages.value.push({
       id: `u_${Date.now()}`,
@@ -436,20 +786,45 @@ async function runGeneration(
       content: userPrompt,
       mode: targetMode,
       createdAt: now,
+      attachments: storedAttachments,
     })
     saveAiHistory(props.vaultId, messages.value, behavior.value.saveHistory)
   }
 
   const contextPrefix = isRepair ? '' : await buildContextPrefix(userPrompt)
+  const textAttachmentPrefix = attachments
+    .filter(a => a.kind === 'text' && a.textContent != null)
+    .map(a => `[附件：${a.name}]\n${a.textContent}`)
+    .join('\n\n')
+  const combinedPrefix = [
+    contextPrefix ? contextPrefix.replace(/\n\n---\n$/, '') : '',
+    textAttachmentPrefix,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const finalPrefix = combinedPrefix ? `${combinedPrefix}\n\n---\n` : ''
+  const imagePayload: AiChatImage[] = attachments
+    .filter(a => a.kind === 'image' && a.dataBase64)
+    .map(a => ({
+      mimeType: a.mimeType,
+      dataBase64: a.dataBase64!,
+      name: a.name,
+    }))
+
   const recentHistory: AiChatMessage[] = isRepair
     ? [{ role: 'user', content: userPrompt }]
-    : messages.value.slice(-10).map((m, idx, arr) => ({
-        role: m.role,
-        content: idx === arr.length - 1 && m.role === 'user' ? `${contextPrefix}${m.content}` : m.content,
-      }))
+    : messages.value.slice(-10).map((m, idx, arr) => {
+        const isLatestUser = idx === arr.length - 1 && m.role === 'user'
+        return {
+          role: m.role,
+          content: isLatestUser ? `${finalPrefix}${m.content}` : m.content,
+          images: isLatestUser && imagePayload.length ? imagePayload : undefined,
+        }
+      })
 
   streaming.value = true
   streamText.value = ''
+  repairStatusText.value = null
 
   try {
     const controller = startAiChatStream({
@@ -463,34 +838,77 @@ async function runGeneration(
       },
     })
     activeController = controller
-    const fullText = await controller.promise
-    const artifact = await extractArtifactFromResponse(targetMode, fullText)
+    let finalText = await controller.promise
+    let artifact = await extractArtifactFromResponse(targetMode, finalText)
+
+    // Mermaid 语法校验失败时自动发起 1 次自修复重试
+    if (!isRepair && artifact?.kind === 'mermaid' && !artifact.valid) {
+      const ext = extractMermaidSource(artifact.payload)
+      const repairPrompt = buildMermaidRepairPrompt(
+        ext.source,
+        artifact.warning || '语法校验失败',
+      )
+      repairStatusText.value = 'Mermaid 语法校验未通过，正在自动修复…'
+      streamText.value = ''
+      try {
+        const repairController = startAiChatStream({
+          providerId: provider.id,
+          model,
+          systemPrompt: buildSystemPrompt('mermaid'),
+          messages: [{ role: 'user', content: repairPrompt }],
+          thinkingLevel: thinkingLevel.value,
+          onDelta(delta) {
+            streamText.value += delta
+          },
+        })
+        activeController = repairController
+        const repairedText = await repairController.promise
+        const repairedArtifact = await extractArtifactFromResponse('mermaid', repairedText)
+        if (repairedArtifact) {
+          finalText = repairedText
+          artifact = repairedArtifact
+          if (repairedArtifact.valid) {
+            showNotice('Mermaid 语法已自动修复')
+          }
+        }
+      } catch {
+        /* 保留首次生成结果，用户仍可手动点击“自动修复” */
+      } finally {
+        repairStatusText.value = null
+      }
+    }
 
     messages.value.push({
       id: `a_${Date.now()}`,
       role: 'assistant',
-      content: fullText,
+      content: finalText,
       mode: targetMode,
       createdAt: new Date().toISOString(),
       artifact,
     })
     saveAiHistory(props.vaultId, messages.value, behavior.value.saveHistory)
+    if (artifact?.kind === 'mermaid' && artifact.valid) {
+      void renderMermaidPreviews()
+    }
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : String(error)
   } finally {
     streaming.value = false
     streamText.value = ''
+    repairStatusText.value = null
     activeController = null
   }
 }
 
 async function handleSend() {
   const text = draft.value.trim()
-  if (!text || streaming.value) return
+  const attachments = [...pendingAttachments.value]
+  if ((!text && !attachments.length) || streaming.value) return
   mentionOpen.value = false
   closeAllMenus()
   draft.value = ''
-  await runGeneration(text, mode.value)
+  pendingAttachments.value = []
+  await runGeneration(text || '请分析附件内容', mode.value, false, attachments)
 }
 
 function handleKeydown(ev: KeyboardEvent) {
@@ -573,6 +991,16 @@ async function handleCopy(text: string) {
   }
 }
 
+function handleMessagesClick(ev: MouseEvent) {
+  const target = ev.target instanceof Element ? ev.target : null
+  const copyBtn = target?.closest<HTMLButtonElement>('[data-ai-copy-code]')
+  if (!copyBtn) return
+  const block = copyBtn.closest('.ai-md-code-block')
+  const codeText = block?.querySelector('pre code')?.textContent ?? ''
+  if (!codeText) return
+  void handleCopy(codeText)
+}
+
 async function handleApproval(id: string, approved: boolean) {
   await respondMcpApproval(id, approved)
   emit('approvalHandled', id)
@@ -616,14 +1044,36 @@ async function handleApproval(id: string, approved: boolean) {
     </div>
 
     <!-- 消息列表 -->
-    <div class="ai-messages">
+    <div ref="messagesContainerRef" class="ai-messages" @click="handleMessagesClick">
       <div v-if="!messages.length && !streaming" class="ai-empty">
         <p class="ai-empty-title">在侧栏直接生成笔记与图表</p>
         <p class="ai-empty-sub">支持 Markdown 笔记、原生 <code>.mind</code> 思维导图、内嵌 <code>mindmap</code> 块与 <code>Mermaid</code> 流程图。输入 <code>@</code> 可引用库内笔记。</p>
       </div>
 
       <article v-for="msg in messages" :key="msg.id" class="ai-msg" :class="msg.role">
-        <div class="ai-msg-body">{{ msg.content }}</div>
+        <div v-if="msg.attachments?.length" class="ai-msg-attachments">
+          <div v-for="att in msg.attachments" :key="att.id" class="ai-msg-att-chip" :title="`${att.name} (${formatFileSize(att.size)})`">
+            <img v-if="att.kind === 'image' && att.previewUrl" :src="att.previewUrl" :alt="att.name" class="ai-msg-att-thumb" />
+            <svg v-else class="ai-msg-att-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <path d="M14 2v6h6" />
+            </svg>
+            <span class="ai-msg-att-name">{{ att.name }}</span>
+          </div>
+        </div>
+        <div
+          v-if="msg.role === 'assistant'"
+          class="ai-msg-body ai-md"
+          v-html="renderAiMarkdown(msg.content)"
+        />
+        <div v-else class="ai-msg-body">{{ msg.content }}</div>
+
+        <div
+          v-if="msg.artifact?.kind === 'mermaid' && mermaidSvgMap[msg.id]"
+          class="ai-mermaid-preview"
+          aria-label="Mermaid 流程图预览"
+          v-html="mermaidSvgMap[msg.id]"
+        />
 
         <div v-if="msg.artifact" class="ai-artifact-bar">
           <span class="ai-artifact-tag" :class="{ invalid: !msg.artifact.valid }">
@@ -658,7 +1108,7 @@ async function handleApproval(id: string, approved: boolean) {
               插入当前笔记
             </button>
             <button
-              v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file'"
+              v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file' || msg.artifact.kind === 'mermaid'"
               type="button"
               class="ai-mini-btn primary"
               @click="handleSaveArtifactAsFile(msg)"
@@ -677,7 +1127,13 @@ async function handleApproval(id: string, approved: boolean) {
       </article>
 
       <article v-if="streaming" class="ai-msg assistant streaming">
-        <div class="ai-msg-body">{{ streamText || '正在生成…' }}</div>
+        <div v-if="repairStatusText" class="ai-repair-hint">{{ repairStatusText }}</div>
+        <div
+          v-if="streamText"
+          class="ai-msg-body ai-md"
+          v-html="renderedStreamHtml"
+        />
+        <div v-else class="ai-msg-body">正在生成…</div>
       </article>
 
       <p v-if="errorText" class="ai-error">{{ errorText }}</p>
@@ -685,7 +1141,22 @@ async function handleApproval(id: string, approved: boolean) {
     </div>
 
     <!-- 输入区 -->
-    <div class="ai-composer">
+    <div
+      class="ai-composer"
+      :class="{ 'is-dragover': draggingFiles }"
+      @dragover.prevent="handleComposerDragOver"
+      @dragleave="handleComposerDragLeave"
+      @drop.prevent="handleComposerDrop"
+    >
+      <input
+        ref="fileInputRef"
+        type="file"
+        multiple
+        class="ai-file-input"
+        aria-hidden="true"
+        tabindex="-1"
+        @change="handleFileInputChange"
+      />
       <!-- @ 笔记提示列表 -->
       <div v-if="mentionOpen" class="ai-mention-popover" role="listbox" aria-label="引用当前库笔记">
         <div class="ai-mention-head">选择要引用的笔记</div>
@@ -706,8 +1177,79 @@ async function handleApproval(id: string, approved: boolean) {
         </button>
       </div>
 
-      <div v-if="activeNotePath && behavior.activeNoteContext !== 'off'" class="ai-ctx-pill">
-        上下文：{{ activeNotePath }}（{{ behavior.activeNoteContext === 'full' ? '全文' : `${behavior.activeNoteContext} 行` }}）
+      <div class="ai-ctx-bar">
+        <button
+          ref="contextTriggerRef"
+          type="button"
+          class="ai-ctx-trigger"
+          :class="{ open: contextMenuOpen, empty: !effectiveContextPath }"
+          aria-haspopup="menu"
+          :aria-expanded="contextMenuOpen"
+          :title="effectiveContextPath ? `上下文：${effectiveContextPath}（${contextRangeLabel}），点击切换文件` : '点击选择上下文文件'"
+          @click="toggleContextMenu"
+        >
+          <svg class="ai-ctx-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+          </svg>
+          <span class="ai-ctx-text">
+            <template v-if="effectiveContextPath">
+              上下文：{{ effectiveContextPath }}（{{ contextRangeLabel }}）
+            </template>
+            <template v-else>
+              上下文：无文件
+            </template>
+          </span>
+          <svg class="ai-ctx-caret" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+          </svg>
+        </button>
+        <button
+          v-if="effectiveContextPath"
+          type="button"
+          class="ai-ctx-clear"
+          title="清空上下文文件"
+          aria-label="清空上下文文件"
+          @click="clearContextFile"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />
+          </svg>
+        </button>
+      </div>
+      <div v-if="pendingAttachments.length" class="ai-attachments-bar" aria-label="已添加的附件">
+        <div
+          v-for="att in pendingAttachments"
+          :key="att.id"
+          class="ai-att-chip"
+          :title="`${att.name} (${formatFileSize(att.size)})`"
+        >
+          <img
+            v-if="att.kind === 'image' && att.previewUrl"
+            :src="att.previewUrl"
+            :alt="att.name"
+            class="ai-att-thumb"
+          />
+          <svg v-else class="ai-att-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+          </svg>
+          <span class="ai-att-meta">
+            <span class="ai-att-name">{{ att.name }}</span>
+            <span class="ai-att-size">{{ formatFileSize(att.size) }}</span>
+          </span>
+          <button
+            type="button"
+            class="ai-att-remove"
+            :aria-label="`移除附件 ${att.name}`"
+            title="移除附件"
+            @click="removePendingAttachment(att.id)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />
+            </svg>
+          </button>
+        </div>
       </div>
       <textarea
         ref="textareaRef"
@@ -717,6 +1259,7 @@ async function handleApproval(id: string, approved: boolean) {
         :placeholder="activePlaceholder"
         @input="updateMentionState"
         @click="updateMentionState"
+        @paste="handleComposerPaste"
         @keydown="handleKeydown"
       />
       <div class="ai-composer-foot">
@@ -728,13 +1271,13 @@ async function handleApproval(id: string, approved: boolean) {
             :class="{ open: modelMenuOpen }"
             aria-haspopup="menu"
             :aria-expanded="modelMenuOpen"
-            :title="selectedProvider && selectedModel ? `${selectedProvider.name} · ${selectedModel}` : '选择模型'"
+            :title="selectedProvider && selectedModel ? `${selectedProvider.name}/${selectedModel}` : '选择模型'"
             @click="toggleModelMenu"
           >
             <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" />
             </svg>
-            <span class="ai-pill-text">{{ selectedModel || '选择模型' }}</span>
+            <span class="ai-pill-text">{{ selectedModelLabel }}</span>
             <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
               <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
             </svg>
@@ -761,32 +1304,48 @@ async function handleApproval(id: string, approved: boolean) {
           </button>
         </div>
 
-        <button
-          v-if="streaming"
-          type="button"
-          class="ai-send-btn stop"
-          title="停止生成"
-          aria-label="停止生成"
-          @click="handleStop"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="7" y="7" width="10" height="10" rx="1.8" fill="currentColor" stroke="none" />
-          </svg>
-        </button>
-        <button
-          v-else
-          type="button"
-          class="ai-send-btn"
-          :disabled="!draft.trim()"
-          title="发送"
-          aria-label="发送"
-          @click="handleSend"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 19V5" />
-            <path d="m6 11 6-6 6 6" />
-          </svg>
-        </button>
+        <div class="ai-foot-right">
+          <button
+            type="button"
+            class="ai-attach-btn"
+            :class="{ active: pendingAttachments.length > 0 }"
+            :disabled="streaming"
+            title="添加附件（图片、文本或代码文件）"
+            aria-label="添加附件"
+            @click="openAttachmentPicker"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+          </button>
+
+          <button
+            v-if="streaming"
+            type="button"
+            class="ai-send-btn stop"
+            title="停止生成"
+            aria-label="停止生成"
+            @click="handleStop"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="7" y="7" width="10" height="10" rx="1.8" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button
+            v-else
+            type="button"
+            class="ai-send-btn"
+            :disabled="!draft.trim() && !pendingAttachments.length"
+            title="发送"
+            aria-label="发送"
+            @click="handleSend"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 19V5" />
+              <path d="m6 11 6-6 6 6" />
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -903,6 +1462,81 @@ async function handleApproval(id: string, approved: boolean) {
           </svg>
         </button>
       </div>
+
+      <!-- 上下文文件选择菜单 -->
+      <div
+        v-if="contextMenuOpen"
+        ref="contextMenuRef"
+        class="ai-float-menu ai-context-menu"
+        :style="contextMenuStyle"
+        role="menu"
+        aria-label="选择上下文文件"
+      >
+        <div class="ai-context-search-wrap">
+          <input
+            ref="contextSearchInputRef"
+            v-model="contextSearch"
+            type="text"
+            class="ai-context-search"
+            placeholder="搜索当前库文件…"
+            autocomplete="off"
+            @keydown.escape.stop="closeAllMenus"
+          />
+        </div>
+
+        <button
+          type="button"
+          role="menuitemradio"
+          :aria-checked="!effectiveContextPath"
+          class="ai-float-item"
+          :class="{ selected: !effectiveContextPath }"
+          @click="clearContextFile"
+        >
+          <span class="ai-float-label">不使用上下文文件</span>
+          <svg v-if="!effectiveContextPath" class="ai-float-check" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m3.5 8.2 3 3 6-6.2" />
+          </svg>
+        </button>
+
+        <button
+          v-if="activeNotePath && behavior.activeNoteContext !== 'off' && contextOverridePath !== null"
+          type="button"
+          role="menuitem"
+          class="ai-float-item"
+          @click="followActiveContext"
+        >
+          <span class="ai-float-label">跟随当前笔记（{{ activeNotePath }}）</span>
+        </button>
+
+        <div class="ai-float-sep" role="separator" />
+
+        <div class="ai-context-list">
+          <div v-if="!contextCandidates.length" class="ai-float-empty">
+            {{ contextSearch.trim() ? '没有匹配的文件' : '当前库暂无笔记文件' }}
+          </div>
+          <button
+            v-for="notePath in contextCandidates"
+            :key="notePath"
+            type="button"
+            role="menuitemradio"
+            :aria-checked="effectiveContextPath === notePath"
+            class="ai-float-item"
+            :class="{ selected: effectiveContextPath === notePath }"
+            :title="notePath"
+            @click="selectContextFile(notePath)"
+          >
+            <span class="ai-float-label">{{ notePath }}</span>
+            <svg
+              v-if="effectiveContextPath === notePath"
+              class="ai-float-check"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+            >
+              <path d="m3.5 8.2 3 3 6-6.2" />
+            </svg>
+          </button>
+        </div>
+      </div>
     </Teleport>
   </div>
 </template>
@@ -1018,6 +1652,186 @@ async function handleApproval(id: string, approved: boolean) {
   background: var(--panel, #fff);
   border: 1px solid var(--line, #e5e7eb);
 }
+.ai-md {
+  white-space: normal;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+.ai-md :deep(> :first-child) {
+  margin-top: 0;
+}
+.ai-md :deep(> :last-child) {
+  margin-bottom: 0;
+}
+.ai-md :deep(p) {
+  margin: 0 0 0.55em;
+}
+.ai-md :deep(h1),
+.ai-md :deep(h2),
+.ai-md :deep(h3),
+.ai-md :deep(h4),
+.ai-md :deep(h5),
+.ai-md :deep(h6) {
+  margin: 0.85em 0 0.4em;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--ink, #111827);
+}
+.ai-md :deep(h1) {
+  font-size: 1.25em;
+}
+.ai-md :deep(h2) {
+  font-size: 1.15em;
+}
+.ai-md :deep(h3) {
+  font-size: 1.05em;
+}
+.ai-md :deep(ul),
+.ai-md :deep(ol) {
+  margin: 0.35em 0 0.6em;
+  padding-left: 1.45em;
+}
+.ai-md :deep(li) {
+  margin: 0.2em 0;
+}
+.ai-md :deep(li > p) {
+  margin: 0;
+}
+.ai-md :deep(li.ai-md-task) {
+  list-style: none;
+  margin-left: -1.25em;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ai-md :deep(li.ai-md-task > input[type='checkbox']) {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.ai-md :deep(.ai-md-task-body) {
+  min-width: 0;
+  flex: 1;
+}
+.ai-md :deep(blockquote) {
+  margin: 0.5em 0;
+  padding: 4px 10px;
+  border-left: 3px solid color-mix(in srgb, var(--accent, #2563eb) 45%, var(--line, #d1d5db));
+  background: color-mix(in srgb, var(--bg, #f9fafb) 65%, transparent);
+  color: var(--muted, #4b5563);
+  border-radius: 0 6px 6px 0;
+}
+.ai-md :deep(code) {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface, #eceef1);
+  color: var(--ink, #111827);
+}
+.ai-md :deep(.ai-md-code-block) {
+  margin: 0.55em 0;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 7px;
+  background: var(--bg, #f9fafb);
+  overflow: hidden;
+}
+.ai-md :deep(.ai-md-code-head) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line, #e5e7eb);
+  background: color-mix(in srgb, var(--surface, #eceef1) 60%, var(--bg, #f9fafb));
+  font-size: 10.5px;
+  color: var(--muted, #6b7280);
+}
+.ai-md :deep(.ai-md-code-lang) {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  text-transform: lowercase;
+}
+.ai-md :deep(.ai-md-code-copy) {
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  padding: 1px 6px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.ai-md :deep(.ai-md-code-copy:hover) {
+  background: var(--surface, #e5e7eb);
+  color: var(--ink, #111827);
+}
+.ai-md :deep(pre) {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.ai-md :deep(pre code) {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  white-space: pre;
+  font-size: 11.5px;
+}
+.ai-md :deep(.ai-md-table-wrap) {
+  margin: 0.55em 0;
+  overflow-x: auto;
+}
+.ai-md :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.ai-md :deep(th),
+.ai-md :deep(td) {
+  border: 1px solid var(--line, #e5e7eb);
+  padding: 5px 8px;
+  text-align: left;
+}
+.ai-md :deep(th) {
+  background: color-mix(in srgb, var(--surface, #eceef1) 55%, var(--panel, #fff));
+  font-weight: 600;
+}
+.ai-md :deep(hr) {
+  border: none;
+  border-top: 1px solid var(--line, #e5e7eb);
+  margin: 0.75em 0;
+}
+.ai-md :deep(a) {
+  color: var(--accent, #2563eb);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ai-md :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  display: block;
+  margin: 0.4em 0;
+}
+.ai-mermaid-preview {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line, #e5e7eb);
+  background: var(--bg, #f9fafb);
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+}
+.ai-mermaid-preview :deep(svg) {
+  max-width: 100%;
+  height: auto;
+}
+.ai-repair-hint {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent, #2563eb);
+}
 .ai-artifact-bar {
   margin-top: 8px;
   padding-top: 7px;
@@ -1070,6 +1884,48 @@ async function handleApproval(id: string, approved: boolean) {
   font-size: 11.5px;
   color: var(--accent, #2563eb);
 }
+.ai-msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.ai-msg-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px 3px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--line, #d1d5db);
+  background: var(--panel, #fff);
+  font-size: 11px;
+  color: var(--ink, #111827);
+}
+.ai-msg-att-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.ai-msg-att-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.75;
+}
+.ai-msg-att-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
 .ai-composer {
   position: relative;
   border-top: 1px solid var(--line, #e5e7eb);
@@ -1077,6 +1933,92 @@ async function handleApproval(id: string, approved: boolean) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: background 0.14s ease;
+}
+.ai-composer.is-dragover {
+  background: color-mix(in srgb, var(--accent, #2563eb) 6%, transparent);
+}
+.ai-file-input {
+  display: none;
+}
+.ai-attachments-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+.ai-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 4px 3px 5px;
+  border: 1px solid var(--line, #d1d5db);
+  border-radius: 7px;
+  background: var(--panel, #fff);
+  color: var(--ink, #111827);
+  font-size: 11px;
+}
+.ai-att-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.ai-att-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted, #6b7280);
+}
+.ai-att-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.ai-att-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.ai-att-size {
+  font-size: 10px;
+  color: var(--muted, #6b7280);
+}
+.ai-att-remove {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+}
+.ai-att-remove:hover {
+  background: var(--surface, #eceef1);
+  color: var(--ink, #111827);
+}
+.ai-att-remove svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
 }
 .ai-mention-popover {
   position: absolute;
@@ -1130,12 +2072,90 @@ async function handleApproval(id: string, approved: boolean) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ai-ctx-pill {
-  font-size: 11px;
+.ai-ctx-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ai-ctx-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 7px;
+  margin-left: -4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--muted, #6b7280);
-  white-space: nowrap;
+  font-size: 11.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ai-ctx-trigger:hover,
+.ai-ctx-trigger.open {
+  background: var(--surface, #eceef1);
+  color: var(--ink, #111827);
+}
+.ai-ctx-trigger.empty {
+  opacity: 0.78;
+}
+.ai-ctx-icon {
+  width: 12.5px;
+  height: 12.5px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+.ai-ctx-text {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-ctx-caret {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+}
+.ai-ctx-clear {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.ai-ctx-clear:hover {
+  background: var(--surface, #eceef1);
+  color: var(--ink, #111827);
+}
+.ai-ctx-clear svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 .ai-textarea {
   width: 100%;
@@ -1166,6 +2186,44 @@ async function handleApproval(id: string, approved: boolean) {
   min-width: 0;
   flex: 1;
 }
+.ai-foot-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ai-attach-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface, #eceef1);
+  color: var(--ink, #374151);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.ai-attach-btn:hover:not(:disabled),
+.ai-attach-btn.active {
+  background: color-mix(in srgb, var(--surface, #e5e7eb) 78%, var(--line, #cbd5e1));
+  color: var(--ink, #111827);
+}
+.ai-attach-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ai-attach-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .ai-pill-btn {
   display: inline-flex;
   align-items: center;
@@ -1188,8 +2246,8 @@ async function handleApproval(id: string, approved: boolean) {
   color: var(--ink, #111827);
 }
 .ai-model-pill {
-  flex: 1 1 88px;
-  max-width: 240px;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .ai-thinking-pill {
   flex: 0 0 auto;
@@ -1358,5 +2416,39 @@ async function handleApproval(id: string, approved: boolean) {
   padding: 8px 10px;
   font-size: 12px;
   color: var(--muted, #6b7280);
+}
+.ai-context-menu {
+  width: 280px;
+  max-width: calc(100vw - 16px);
+}
+.ai-context-search-wrap {
+  padding: 3px 4px 5px;
+}
+.ai-context-search {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line, #d1d5db);
+  border-radius: 7px;
+  background: var(--bg, #f9fafb);
+  color: var(--ink, #111827);
+  padding: 5px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+.ai-context-search:focus {
+  border-color: var(--accent, #2563eb);
+}
+.ai-float-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--line, #e5e7eb);
+}
+.ai-context-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 </style>
