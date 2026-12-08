@@ -204,10 +204,60 @@ export type MindMapThemeId =
   | 'warmPaper'
   | 'cyberDark'
 
+export interface MindMapExpandBtnOptions {
+  alwaysShowExpandBtn: boolean
+  expandBtnSize: number
+  expandBtnStyle: {
+    color: string
+    fill: string
+    fontSize: number
+    strokeColor: string
+    fontColor: string
+  }
+  expandBtnIcon: {
+    open: string
+    close: string
+  }
+}
+
 export interface MindMapThemeBundle {
   id: MindMapThemeId
   themeConfig: Record<string, unknown>
   rainbowLines: { open: boolean; colorsList: string[] }
+  expandBtn: MindMapExpandBtnOptions
+}
+
+const MARKMAP_HOLLOW_RING_SVG =
+  '<svg viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>'
+
+function buildDefaultExpandBtn(dark: boolean): MindMapExpandBtnOptions {
+  return {
+    alwaysShowExpandBtn: false,
+    expandBtnSize: 20,
+    expandBtnStyle: {
+      color: '#808080',
+      fill: dark ? '#232629' : '#ffffff',
+      fontSize: 13,
+      strokeColor: dark ? '#94a3b8' : '#333333',
+      fontColor: dark ? '#e2e8f0' : '#333333',
+    },
+    expandBtnIcon: { open: '', close: '' },
+  }
+}
+
+function buildMarkmapExpandBtn(dark: boolean): MindMapExpandBtnOptions {
+  return {
+    alwaysShowExpandBtn: true,
+    expandBtnSize: 13,
+    expandBtnStyle: {
+      color: dark ? '#fb923c' : '#f97316',
+      fill: dark ? '#14171a' : '#f8fafc',
+      fontSize: 10,
+      strokeColor: dark ? '#fb923c' : '#f97316',
+      fontColor: dark ? '#fdba74' : '#ea580c',
+    },
+    expandBtnIcon: { open: '', close: MARKMAP_HOLLOW_RING_SVG },
+  }
 }
 
 const SUPPORTED_THEME_IDS = new Set<string>([
@@ -246,6 +296,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
     return {
       id,
       rainbowLines: { open: true, colorsList: MARKMAP_RAINBOW_COLORS },
+      expandBtn: buildMarkmapExpandBtn(dark),
       themeConfig: {
         backgroundColor: bg,
         lineColor: '#f97316',
@@ -286,6 +337,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
     return {
       id,
       rainbowLines: { open: true, colorsList: XMIND_RAINBOW_COLORS },
+      expandBtn: buildDefaultExpandBtn(dark),
       themeConfig: {
         backgroundColor: bg,
         lineColor: '#3b82f6',
@@ -322,6 +374,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
     return {
       id,
       rainbowLines: { open: false, colorsList: [] },
+      expandBtn: buildDefaultExpandBtn(dark),
       themeConfig: {
         backgroundColor: bg,
         lineColor,
@@ -360,6 +413,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
     return {
       id,
       rainbowLines: { open: false, colorsList: [] },
+      expandBtn: buildDefaultExpandBtn(dark),
       themeConfig: {
         backgroundColor: bg,
         lineColor: dark ? '#60a5fa' : '#3b82f6',
@@ -398,6 +452,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
     return {
       id,
       rainbowLines: { open: false, colorsList: [] },
+      expandBtn: buildDefaultExpandBtn(dark),
       themeConfig: {
         backgroundColor: bg,
         lineColor: dark ? '#c49066' : '#b5835a',
@@ -430,6 +485,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
     return {
       id,
       rainbowLines: { open: true, colorsList: CYBER_RAINBOW_COLORS },
+      expandBtn: buildDefaultExpandBtn(true),
       themeConfig: {
         backgroundColor: '#0f172a',
         lineColor: '#38bdf8',
@@ -469,6 +525,7 @@ export function buildMindMapThemeBundle(dark: boolean, templateId?: string): Min
   return {
     id: 'default',
     rainbowLines: { open: false, colorsList: [] },
+    expandBtn: buildDefaultExpandBtn(dark),
     themeConfig: {
       backgroundColor: bg,
       lineColor: dark ? '#64748b' : '#94a3b8',
@@ -594,10 +651,19 @@ export function mountMindMapViewer(
       open: bundle.rainbowLines.open,
       colorsList: [...bundle.rainbowLines.colorsList],
     }
-    instance.setThemeConfig({
-      ...bundle.themeConfig,
-      ...doc.theme.config,
-    })
+    instance.opt.alwaysShowExpandBtn = bundle.expandBtn.alwaysShowExpandBtn
+    instance.opt.expandBtnSize = bundle.expandBtn.expandBtnSize
+    instance.opt.expandBtnStyle = { ...bundle.expandBtn.expandBtnStyle }
+    instance.opt.expandBtnIcon = { ...bundle.expandBtn.expandBtnIcon }
+    if (bundle.id === 'markmap') {
+      instance.setThemeConfig({ ...bundle.themeConfig, ...doc.theme.config }, true)
+      instance.reRender()
+    } else {
+      instance.setThemeConfig({
+        ...bundle.themeConfig,
+        ...doc.theme.config,
+      })
+    }
   }
 
   const setFullscreen = (next: boolean) => {
@@ -680,6 +746,10 @@ export function mountMindMapViewer(
           rainbowLinesConfig: {
             ...bundle.rainbowLines,
           },
+          alwaysShowExpandBtn: bundle.expandBtn.alwaysShowExpandBtn,
+          expandBtnSize: bundle.expandBtn.expandBtnSize,
+          expandBtnStyle: { ...bundle.expandBtn.expandBtnStyle },
+          expandBtnIcon: { ...bundle.expandBtn.expandBtnIcon },
           readonly: true,
           fit: true,
           enableFreeDrag: false,

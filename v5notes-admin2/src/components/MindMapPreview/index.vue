@@ -137,10 +137,19 @@ const applyTheme = () => {
     open: bundle.rainbowLines.open,
     colorsList: [...bundle.rainbowLines.colorsList]
   };
-  mindMapInstance.setThemeConfig({
-    ...bundle.themeConfig,
-    ...currentDoc.theme.config
-  });
+  mindMapInstance.opt.alwaysShowExpandBtn = bundle.expandBtn.alwaysShowExpandBtn;
+  mindMapInstance.opt.expandBtnSize = bundle.expandBtn.expandBtnSize;
+  mindMapInstance.opt.expandBtnStyle = { ...bundle.expandBtn.expandBtnStyle };
+  mindMapInstance.opt.expandBtnIcon = { ...bundle.expandBtn.expandBtnIcon };
+  if (bundle.id === 'markmap') {
+    mindMapInstance.setThemeConfig({ ...bundle.themeConfig, ...currentDoc.theme.config }, true);
+    mindMapInstance.reRender();
+  } else {
+    mindMapInstance.setThemeConfig({
+      ...bundle.themeConfig,
+      ...currentDoc.theme.config
+    });
+  }
 };
 
 const mountMindMap = async () => {
@@ -190,6 +199,10 @@ const mountMindMap = async () => {
       rainbowLinesConfig: {
         ...bundle.rainbowLines
       },
+      alwaysShowExpandBtn: bundle.expandBtn.alwaysShowExpandBtn,
+      expandBtnSize: bundle.expandBtn.expandBtnSize,
+      expandBtnStyle: { ...bundle.expandBtn.expandBtnStyle },
+      expandBtnIcon: { ...bundle.expandBtn.expandBtnIcon },
       readonly: true,
       fit: true,
       enableFreeDrag: false,

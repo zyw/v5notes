@@ -38,7 +38,7 @@ import { exportMindMap, type MindMapExportFormat } from './exportHelper'
 
 let pluginsRegistered = false
 
-function ensureMindMapPlugins() {
+export function ensureMindMapPlugins() {
   if (pluginsRegistered) return
   pluginsRegistered = true
   MindMap.usePlugin(Drag)
@@ -51,7 +51,7 @@ function ensureMindMapPlugins() {
     .usePlugin(RainbowLines)
 }
 
-async function resolveTreeImages(
+export async function resolveTreeImages(
   node: MindMapNode,
   resolveVaultAsset?: (relativePath: string) => Promise<string>,
 ): Promise<MindMapNode> {
@@ -184,6 +184,10 @@ export async function mountMindMapEditor(
     rainbowLinesConfig: {
       ...initialThemeBundle.rainbowLines,
     },
+    alwaysShowExpandBtn: initialThemeBundle.expandBtn.alwaysShowExpandBtn,
+    expandBtnSize: initialThemeBundle.expandBtn.expandBtnSize,
+    expandBtnStyle: { ...initialThemeBundle.expandBtn.expandBtnStyle },
+    expandBtnIcon: { ...initialThemeBundle.expandBtn.expandBtnIcon },
     readonly: !editable,
     fit: true,
     enableFreeDrag: false,
@@ -192,12 +196,20 @@ export async function mountMindMapEditor(
     initRootNodePosition: ['center', 'center'],
   })
 
-  function applyThemeBundle(templateId: string, configOverrides: Record<string, unknown>, forceReRender = false) {
-    const bundle = resolveThemeBundle(templateId)
+  function syncThemeRuntimeOptions(bundle: ReturnType<typeof resolveThemeBundle>) {
     mindMap.opt.rainbowLinesConfig = {
       open: bundle.rainbowLines.open,
       colorsList: [...bundle.rainbowLines.colorsList],
     }
+    mindMap.opt.alwaysShowExpandBtn = bundle.expandBtn.alwaysShowExpandBtn
+    mindMap.opt.expandBtnSize = bundle.expandBtn.expandBtnSize
+    mindMap.opt.expandBtnStyle = { ...bundle.expandBtn.expandBtnStyle }
+    mindMap.opt.expandBtnIcon = { ...bundle.expandBtn.expandBtnIcon }
+  }
+
+  function applyThemeBundle(templateId: string, configOverrides: Record<string, unknown>, forceReRender = false) {
+    const bundle = resolveThemeBundle(templateId)
+    syncThemeRuntimeOptions(bundle)
     const mergedConfig = {
       ...bundle.themeConfig,
       ...configOverrides,
@@ -379,10 +391,7 @@ export async function mountMindMapEditor(
       toolbar.setLayout(parsed.doc.layout)
       toolbar.setTheme(nextThemeId)
       const bundle = resolveThemeBundle(nextThemeId)
-      mindMap.opt.rainbowLinesConfig = {
-        open: bundle.rainbowLines.open,
-        colorsList: [...bundle.rainbowLines.colorsList],
-      }
+      syncThemeRuntimeOptions(bundle)
       mindMap.setThemeConfig({ ...bundle.themeConfig, ...parsed.doc.theme.config }, true)
       mindMap.setData(resolvedRoot)
       mindMap.clearHistory?.()
@@ -491,7 +500,11 @@ export async function mountMindMapEditor(
 
     setTheme(theme: string): void {
       hostThemeHint = theme
-      applyThemeBundle(currentDoc.theme.template, currentDoc.theme.config, false)
+      applyThemeBundle(
+        currentDoc.theme.template,
+        currentDoc.theme.config,
+        currentDoc.theme.template === 'markmap',
+      )
     },
 
     getContentElement(): HTMLElement | null {

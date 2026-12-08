@@ -7,7 +7,11 @@ import {
   initialMindMapContent,
   isVaultRelativeImage,
   mindMapToMarkdown,
+  normalizeEmbedHeight,
+  parseMarkdownToMindMap,
+  parseMindMapBlockSource,
   parseMindMapDocument,
+  resolveVaultRelativePath,
   restoreVaultImagePaths,
   serializeMindMapDocument,
 } from '../src/serializer'
@@ -100,6 +104,62 @@ describe('serializer', () => {
     expect(restored.data.image).toBe('attachments/pic.png')
     expect('_vaultImagePath' in restored.data).toBe(false)
   })
+
+  it('parses inline Markdown heading trees and nested lists into MindMapNode', () => {
+    const tree = parseMarkdownToMindMap(`
+# v5md
+## 数据模型
+### Markdown 唯一源
+### 无私有 JSON
+## 编辑体验
+- 标记按需显形
+- 中文输入法友好
+  - 拼音不中断
+`)
+    expect(tree).not.toBeNull()
+    expect(tree?.data.text).toBe('v5md')
+    expect(tree?.children?.map((c) => c.data.text)).toEqual(['数据模型', '编辑体验'])
+    expect(tree?.children?.[0].children?.map((c) => c.data.text)).toEqual(['Markdown 唯一源', '无私有 JSON'])
+    expect(tree?.children?.[1].children?.[1].children?.[0].data.text).toBe('拼音不中断')
+  })
+
+  it('resolves vault-relative paths safely and rejects escaping above vault root', () => {
+    expect(resolveVaultRelativePath('docs/sub/note.md', './arch.mind')).toBe('docs/sub/arch.mind')
+    expect(resolveVaultRelativePath('docs/sub/note.md', '../maps/arch.mind')).toBe('docs/maps/arch.mind')
+    expect(resolveVaultRelativePath('docs/sub/note.md', 'shared/arch.mind')).toBe('shared/arch.mind')
+    expect(resolveVaultRelativePath('docs/note.md', '[[maps/arch.mind|架构]]')).toBe('maps/arch.mind')
+    expect(resolveVaultRelativePath('note.md', '../outside.mind')).toBeNull()
+  })
+
+  it('parses mindmap fence blocks for both .mind file references and inline Markdown trees', () => {
+    const bare = parseMindMapBlockSource('架构/v5md.mind')
+    expect(bare.kind).toBe('file')
+    if (bare.kind === 'file') {
+      expect(bare.target).toBe('架构/v5md.mind')
+      expect(bare.height).toBe('360px')
+    }
+
+    const directive = parseMindMapBlockSource('src="架构/v5md 设计.mind"\nheight=480px\ntheme=rainbowCurve')
+    expect(directive.kind).toBe('file')
+    if (directive.kind === 'file') {
+      expect(directive.target).toBe('架构/v5md 设计.mind')
+      expect(directive.height).toBe('480px')
+      expect(directive.theme).toBe('rainbowCurve')
+    }
+
+    const inline = parseMindMapBlockSource('height=420px\n# v5md\n## 插件生态\n### Mindmap 导图')
+    expect(inline.kind).toBe('inline')
+    if (inline.kind === 'inline') {
+      expect(inline.theme).toBe('markmap')
+      expect(inline.layout).toBe('logicalStructure')
+      expect(inline.height).toBe('420px')
+      expect(inline.root.data.text).toBe('v5md')
+      expect(inline.root.children?.[0].children?.[0].data.text).toBe('Mindmap 导图')
+    }
+
+    expect(normalizeEmbedHeight('100')).toBe('200px')
+    expect(normalizeEmbedHeight('1200px')).toBe('900px')
+  })
 })
 
 describe('themeBridge', () => {
@@ -115,6 +175,34 @@ describe('themeBridge', () => {
     })
     expect(darkCfg.backgroundColor).toBe('#181a1b')
     expect(darkCfg.root.fillColor).toBe('#4ade80')
+  })
+
+  it('provides 7 distinct theme presets including markmap rainbow underline style', () => {
+    expect(SUPPORTED_THEMES.length).toBe(7)
+    expect(normalizeMindMapThemeId('markmap')).toBe('markmap')
+    expect(normalizeMindMapThemeId('unknown-theme')).toBe('default')
+
+    const markmapLight = buildMindMapThemeBundle('markmap', {}, 'light')
+    expect(markmapLight.id).toBe('markmap')
+    expect(markmapLight.themeConfig.nodeUseLineStyle).toBe(true)
+    expect(markmapLight.themeConfig.lineStyle).toBe('curve')
+    expect(markmapLight.rainbowLines.open).toBe(true)
+    expect(markmapLight.rainbowLines.colorsList.length).toBeGreaterThanOrEqual(6)
+    expect(markmapLight.expandBtn.alwaysShowExpandBtn).toBe(true)
+    expect(markmapLight.expandBtn.expandBtnIcon.close).toContain('<svg')
+
+    const markmapDark = buildMindMapThemeBundle('markmap', {}, 'dark')
+    expect(markmapDark.themeConfig.backgroundColor).not.toBe(markmapLight.themeConfig.backgroundColor)
+    expect(markmapDark.expandBtn.expandBtnStyle.fill).toBe(markmapDark.themeConfig.backgroundColor)
+
+    const minimal = buildMindMapThemeBundle('minimalLine', {}, 'light')
+    expect(minimal.themeConfig.nodeUseLineStyle).toBe(true)
+    expect(minimal.rainbowLines.open).toBe(false)
+    expect(minimal.expandBtn.alwaysShowExpandBtn).toBe(false)
+
+    const cyber = buildMindMapThemeBundle('cyberDark', {}, 'light')
+    expect(cyber.themeConfig.backgroundColor).toBe('#0f172a')
+    expect(cyber.rainbowLines.open).toBe(true)
   })
 })
 
@@ -134,6 +222,7 @@ describe('built main.js host contract', () => {
     }
 
     const registeredEditors: any[] = []
+    const registeredBlocks: any[] = []
     const registeredCommands: any[] = []
 
     class MockPlugin {
@@ -145,6 +234,9 @@ describe('built main.js host contract', () => {
       }
       registerEditorProvider(spec: any) {
         registeredEditors.push(spec)
+      }
+      registerMarkdownBlock(spec: any) {
+        registeredBlocks.push(spec)
       }
       addCommand(cmd: any) {
         registeredCommands.push(cmd)
@@ -170,6 +262,13 @@ describe('built main.js host contract', () => {
       expect(registeredEditors[0].docKind).toBe('mindmap')
       expect(registeredEditors[0].docKindSpec.extension).toBe('.mind')
       expect(typeof registeredEditors[0].mount).toBe('function')
+
+      expect(registeredBlocks).toHaveLength(1)
+      expect(registeredBlocks[0].id).toBe('mindmap')
+      expect(registeredBlocks[0].lang).toBe('mindmap')
+      expect(typeof registeredBlocks[0].mount).toBe('function')
+      expect(registeredBlocks[0].toolbar?.length).toBe(1)
+      expect(registeredBlocks[0].slash?.length).toBe(2)
       expect(registeredCommands).toHaveLength(1)
     } finally {
       if (typeof prevDoc === 'undefined') delete (globalThis as any).document

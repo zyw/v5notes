@@ -31,4 +31,4 @@ npm test             # 运行单元测试与宿主加载契约测试
    ```bash
    npm run pack:zip
    ```
-   在 `dist/v5-mindmap-1.0.0.zip` 生成安装包，于 Vault Client「设置 → 插件与安全 → 导入本地扩展」选择导入。
+   在 `dist/v5-mindmap-1.1.0.zip` 生成安装包，于 Vault Client「设置 → 插件与安全 → 导入本地扩展」选择导入。

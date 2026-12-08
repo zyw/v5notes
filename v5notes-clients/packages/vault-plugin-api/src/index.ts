@@ -174,6 +174,15 @@ export interface EditorFindResult {
   error: string | null
 }
 
+export interface VaultFilePickOptions {
+  /** File extension filter including the dot, e.g. `.mind`. */
+  extension?: string
+  /** Dialog title shown to the user. */
+  title?: string
+  /** Message displayed when no matching files exist in the vault. */
+  emptyMessage?: string
+}
+
 export interface EditorMountOptions {
   markdown: string
   editable: boolean
@@ -192,6 +201,16 @@ export interface EditorMountOptions {
   onPickAudio?: () => void | false
   /** Resolve a vault-relative resource path to a displayable URL, or '' when missing. */
   resolveVaultAsset?: (relativePath: string) => Promise<string>
+  /** Returns the active note's vault-relative path (evaluated live when switching notes). */
+  getNotePath?: () => string | null
+  /** Read a UTF-8 text file in the current vault by vault-relative path, or null if missing. */
+  readVaultText?: (relativePath: string) => Promise<string | null>
+  /** Open another note/document in the current vault by vault-relative path. */
+  openVaultFile?: (relativePath: string) => Promise<void>
+  /** List vault-relative file paths in the current vault, optionally filtered by extension. */
+  listVaultFiles?: (extension?: string) => Promise<string[]>
+  /** Prompt the user to select a file from the current vault, returning its relative path or null. */
+  pickVaultFile?: (options?: VaultFilePickOptions) => Promise<string | null>
   onReady?: () => void
 }
 
@@ -279,6 +298,80 @@ export interface EditorProviderSpec {
   mount(container: HTMLElement, options: EditorMountOptions): EditorSession | Promise<EditorSession>
 }
 
+export interface MarkdownBlockToolbarItem {
+  id?: string
+  command: string
+  label: string
+  /** Trusted inline SVG markup for the editor toolbar button. */
+  icon: string
+  group?: string
+  order?: number
+}
+
+export interface MarkdownBlockSlashItem {
+  id?: string
+  title: string
+  command: string
+  keywords?: string[]
+  order?: number
+}
+
+export interface MarkdownBlockCommandContext {
+  insertText(text: string): boolean
+  replaceSelection(text: string): boolean
+  focus(): void
+  /** Vault-relative path of the active Markdown note, or null. */
+  notePath: string | null
+  listVaultFiles?(extension?: string): Promise<string[]>
+  pickVaultFile?(options?: VaultFilePickOptions): Promise<string | null>
+}
+
+export interface MarkdownBlockCommand {
+  run(ctx: MarkdownBlockCommandContext, ...args: unknown[]): unknown | Promise<unknown>
+}
+
+export interface MarkdownBlockContext {
+  /** Raw fenced code block body without opening/closing fence lines. */
+  source: string
+  /** Normalized lowercase fence language (e.g. `mindmap`). */
+  lang: string
+  editable: boolean
+  /** Active editor visual theme name (e.g. `paper`, `tokyo-night`). */
+  theme: string
+  /** Active note's vault-relative path, used to resolve relative references. */
+  notePath: string | null
+  /** Aborted when superseded by a newer render pass or unmount. */
+  signal: AbortSignal
+  /** Read a UTF-8 text file in the current vault, or null if missing. */
+  readVaultFile(relativePath: string): Promise<string | null>
+  /** Resolve a vault-relative attachment path to a displayable URL. */
+  resolveVaultAsset(relativePath: string): Promise<string>
+  /** Open a vault-relative file in the workspace. */
+  openVaultFile(relativePath: string): Promise<void>
+}
+
+export interface MarkdownBlockHandle {
+  /** Optional incremental update when source/theme/editable changes on a live slot. */
+  update?(ctx: MarkdownBlockContext): void | Promise<void>
+  /** Clean up observers, listeners, and canvas instances. */
+  destroy(): void
+}
+
+/**
+ * Requires `editor:extend`. Contributes a custom fenced-code block renderer
+ * (plus optional toolbar/slash insert commands) to the Markdown editor.
+ */
+export interface MarkdownBlockSpec {
+  /** Stable id within the plugin, e.g. `mindmap`. */
+  id: string
+  /** Fenced code language(s), e.g. `'mindmap'`. */
+  lang: string | string[]
+  toolbar?: MarkdownBlockToolbarItem[]
+  slash?: MarkdownBlockSlashItem[]
+  commands?: Record<string, MarkdownBlockCommand>
+  mount(container: HTMLElement, ctx: MarkdownBlockContext): MarkdownBlockHandle | Promise<MarkdownBlockHandle>
+}
+
 export abstract class Plugin {
   readonly app: App
   readonly manifest: PluginManifest
@@ -288,6 +381,7 @@ export abstract class Plugin {
   private readonly _settingTabs: SettingTabSpec[] = []
   private readonly _views: ViewSpec[] = []
   private readonly _editors: EditorProviderSpec[] = []
+  private readonly _markdownBlocks: MarkdownBlockSpec[] = []
 
   constructor(app: App, manifest: PluginManifest) {
     this.app = app
@@ -331,6 +425,11 @@ export abstract class Plugin {
     this._editors.push(spec)
   }
 
+  /** Requires `editor:extend`. Registers a custom Markdown fenced-code block renderer. */
+  registerMarkdownBlock(spec: MarkdownBlockSpec): void {
+    this._markdownBlocks.push(spec)
+  }
+
   /** Host-only: registered commands before unload. */
   getRegisteredCommands(): readonly PluginCommand[] {
     return this._commands
@@ -354,6 +453,11 @@ export abstract class Plugin {
   /** Host-only. */
   getRegisteredEditorProviders(): readonly EditorProviderSpec[] {
     return this._editors
+  }
+
+  /** Host-only. */
+  getRegisteredMarkdownBlocks(): readonly MarkdownBlockSpec[] {
+    return this._markdownBlocks
   }
 
   /** Host-only: run all disposers. */

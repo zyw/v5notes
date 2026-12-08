@@ -1,7 +1,7 @@
 import { createApp, h, nextTick, ref, watch } from 'vue'
 import { createVideoPlugin, serializeVideoBlock, type VideoApi } from '@v5md/plugin-video'
 import { V5Editor } from '@v5md/vue'
-import type { Editor, V5mdPlugin } from '@v5md/view'
+import type { Editor, V5mdPlugin, V5mdPluginHandle } from '@v5md/view'
 import type {
   EditorFindOptions,
   EditorFindResult,
@@ -10,6 +10,8 @@ import type {
   PickedImage,
   PickedMedia,
 } from '@v5notes/vault-plugin-api'
+import { listHostMarkdownBlocks, markdownBlocksRevision } from '../../extension/runtime'
+import { createMarkdownBlockBridge, type MarkdownBlockBridge } from './markdownBlockBridge'
 import { RelativeImageRewriter } from './relativeImages'
 
 /** Loaded only when the note canvas mounts, so host tests do not pull the editor. */
@@ -59,6 +61,48 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
     }),
   }
 
+  const buildBlockBridge = (): MarkdownBlockBridge =>
+    createMarkdownBlockBridge(listHostMarkdownBlocks(), {
+      getTheme: () => theme.value,
+      getNotePath: () => options.getNotePath?.() ?? null,
+      readVaultFile: (relativePath) => options.readVaultText?.(relativePath) ?? Promise.resolve(null),
+      resolveVaultAsset: (relativePath) => options.resolveVaultAsset?.(relativePath) ?? Promise.resolve(''),
+      openVaultFile: (relativePath) => options.openVaultFile?.(relativePath) ?? Promise.resolve(),
+      listVaultFiles: options.listVaultFiles,
+      pickVaultFile: options.pickVaultFile,
+    })
+
+  let blockBridge = buildBlockBridge()
+  let dynamicBlockHandles: V5mdPluginHandle<unknown>[] = []
+
+  const stopBlockWatch = watch(markdownBlocksRevision, () => {
+    if (!editor) return
+    for (const handle of dynamicBlockHandles) {
+      try {
+        handle.dispose()
+      } catch {
+        /* ignore */
+      }
+    }
+    dynamicBlockHandles = []
+    for (const plugin of blockBridge.plugins) {
+      try {
+        editor.getPlugin(plugin.name)?.dispose()
+      } catch {
+        /* ignore */
+      }
+    }
+    blockBridge.destroyAll()
+    blockBridge = buildBlockBridge()
+    for (const plugin of blockBridge.plugins) {
+      try {
+        dynamicBlockHandles.push(editor.use(plugin))
+      } catch (error) {
+        console.error('[v5md] failed to install markdown block plugin', plugin.name, error)
+      }
+    }
+  })
+
   const app = createApp({
     name: 'V5EditorMount',
     setup() {
@@ -74,7 +118,7 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
           locale: options.locale ?? 'zh-CN',
           theme: theme.value,
           placeholder: options.placeholder ?? '开始写作…',
-          plugins: [videoPlugin],
+          plugins: [videoPlugin, ...blockBridge.plugins],
           resolveAssetUrl: relativeImages.resolveAssetUrl,
           onUploadImage: options.onUploadImage,
           // Claim the toolbar image button for the host's attachment picker.
@@ -157,6 +201,7 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
     },
     setTheme(value: string) {
       theme.value = value || 'paper'
+      blockBridge.notifyThemeChange(theme.value)
     },
     getContentElement() {
       return editor?.getContentElement() ?? null
@@ -211,6 +256,16 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
       return editor.replaceAllMatches(query, replacement, findOptions)
     },
     destroy() {
+      stopBlockWatch()
+      for (const handle of dynamicBlockHandles) {
+        try {
+          handle.dispose()
+        } catch {
+          /* ignore */
+        }
+      }
+      dynamicBlockHandles = []
+      blockBridge.destroyAll()
       relativeImages.destroy()
       app.unmount()
       container.replaceChildren()

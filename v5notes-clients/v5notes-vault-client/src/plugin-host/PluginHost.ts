@@ -1,6 +1,10 @@
 import {
   Plugin,
   type EditorProviderSpec,
+  type MarkdownBlockCommand,
+  type MarkdownBlockSlashItem,
+  type MarkdownBlockSpec,
+  type MarkdownBlockToolbarItem,
   type PluginCommand,
   type PluginDataScope,
   type PluginManifest,
@@ -82,6 +86,16 @@ export interface HostEditorProvider {
   /** Document kind this provider owns; `markdown` for plugins that omit it. */
   docKind: string
   mount: EditorProviderSpec['mount']
+}
+
+export interface HostMarkdownBlock {
+  pluginId: string
+  id: string
+  lang: string[]
+  toolbar?: MarkdownBlockToolbarItem[]
+  slash?: MarkdownBlockSlashItem[]
+  commands?: Record<string, MarkdownBlockCommand>
+  mount: MarkdownBlockSpec['mount']
 }
 
 /** One row per document kind with a loaded provider: the kind's active editor. */
@@ -221,6 +235,7 @@ export interface PluginHost {
   listSettingTabs(): HostSettingTab[]
   listViews(): HostView[]
   listEditorProviders(): HostEditorProvider[]
+  listMarkdownBlocks(): HostMarkdownBlock[]
   /** Core kinds plus plugin-declared kinds that currently have a live editor. */
   listDocKinds(): DocKindSpec[]
   /** Plugin-declared kinds with the owning plugin id, for durable remembering. */
@@ -250,6 +265,7 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
   const settingTabs = new Map<string, HostSettingTab>()
   const views = new Map<string, HostView>()
   const editors = new Map<string, HostEditorProvider>()
+  const markdownBlocks = new Map<string, HostMarkdownBlock>()
   /** Document kinds introduced by plugins, keyed by plugin id. */
   const customKinds = new Map<string, DocKindSpec>()
 
@@ -268,6 +284,9 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
     }
     for (const [key, editor] of [...editors.entries()]) {
       if (editor.pluginId === pluginId) editors.delete(key)
+    }
+    for (const [key, block] of [...markdownBlocks.entries()]) {
+      if (block.pluginId === pluginId) markdownBlocks.delete(key)
     }
     customKinds.delete(pluginId)
   }
@@ -366,6 +385,23 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
           id: spec.id,
           name: spec.name,
           docKind,
+          mount: spec.mount,
+        })
+      },
+      registerMarkdownBlock: (pluginId: string, spec: MarkdownBlockSpec) => {
+        const id = spec.id?.trim()
+        if (!id) throw new Error('Markdown 块扩展缺少 id')
+        const langs = (Array.isArray(spec.lang) ? spec.lang : [spec.lang])
+          .map((item) => String(item || '').trim().toLowerCase())
+          .filter(Boolean)
+        if (!langs.length) throw new Error(`Markdown 块扩展 ${id} 至少需要声明一个 lang`)
+        markdownBlocks.set(`${pluginId}:${id}`, {
+          pluginId,
+          id,
+          lang: langs,
+          toolbar: spec.toolbar,
+          slash: spec.slash,
+          commands: spec.commands,
           mount: spec.mount,
         })
       },
@@ -528,6 +564,7 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
     settingTabs.clear()
     views.clear()
     editors.clear()
+    markdownBlocks.clear()
     community = await deps.readCommunityPlugins()
     await loadCore()
     await loadVaultPlugins()
@@ -547,6 +584,7 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
       settingTabs.clear()
       views.clear()
       editors.clear()
+      markdownBlocks.clear()
     },
     list() {
       return [...infos.values()].sort((a, b) => Number(b.core) - Number(a.core) || a.id.localeCompare(b.id))
@@ -565,6 +603,9 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
     },
     listEditorProviders() {
       return [...editors.values()].sort((a, b) => Number(b.id === V5_EDITOR_ID) - Number(a.id === V5_EDITOR_ID) || a.name.localeCompare(b.name))
+    },
+    listMarkdownBlocks() {
+      return [...markdownBlocks.values()]
     },
     listDeclaredKinds() {
       return [...customKinds.entries()].map(([pluginId, kind]) => ({ ...kind, pluginId }))

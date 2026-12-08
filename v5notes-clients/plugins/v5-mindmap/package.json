@@ -1,6 +1,6 @@
 {
   "name": "vault-plugin-v5-mindmap",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "基于 SimpleMindMap 的思维导图编辑器（.mind）",

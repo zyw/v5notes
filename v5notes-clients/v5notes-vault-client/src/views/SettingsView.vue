@@ -54,6 +54,7 @@ import {
   listDocKinds,
   listHostSettingTabs,
   listPluginInfos,
+  notifyMarkdownBlocksChanged,
   setSafeModeAndReload,
   startExtensionRuntime,
 } from '../extension/runtime'
@@ -950,6 +951,7 @@ async function togglePlugin(id: string, enabled: boolean) {
   extensionBusy.value = true
   try {
     await host.setEnabled(id, enabled)
+    notifyMarkdownBlocksChanged()
     refreshExtensionState()
   } catch (error) {
     pluginMessage.value = error instanceof Error ? error.message : String(error)

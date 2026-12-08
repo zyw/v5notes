@@ -9,6 +9,7 @@ import {
   type ThemeApi,
   type VaultAdapter,
   type EditorProviderSpec,
+  type MarkdownBlockSpec,
   type ViewSpec,
   type WorkspaceApi,
 } from '@v5notes/vault-plugin-api'
@@ -33,6 +34,7 @@ export interface PluginHostHooks {
   registerSettingTab?: (pluginId: string, spec: SettingTabSpec) => void
   registerView?: (pluginId: string, spec: ViewSpec) => void
   registerEditorProvider?: (pluginId: string, spec: EditorProviderSpec) => void
+  registerMarkdownBlock?: (pluginId: string, spec: MarkdownBlockSpec) => void
 }
 
 /**
@@ -172,6 +174,13 @@ export function attachDataMethods(
     assertPermission(granted, 'editor:provide', '提供编辑器')
     originalEditor(spec)
     hooks.registerEditorProvider?.(pluginId, spec)
+  }
+
+  const originalMarkdownBlock = instance.registerMarkdownBlock.bind(instance)
+  instance.registerMarkdownBlock = (spec: MarkdownBlockSpec) => {
+    assertPermission(granted, 'editor:extend', '扩展 Markdown 编辑器块')
+    originalMarkdownBlock(spec)
+    hooks.registerMarkdownBlock?.(pluginId, spec)
   }
 }
 

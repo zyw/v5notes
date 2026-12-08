@@ -18,7 +18,7 @@ const API_ENTRY = resolve(HERE, '../../../packages/vault-plugin-api/src/index.ts
 const checkOnly = process.argv.includes('--check');
 
 const FORBIDDEN = ['network', 'publish', 'sync:control', 'fs:arbitrary', 'shell'];
-const RESERVED = ['ui:status', 'editor:extend', 'clipboard'];
+const RESERVED = ['ui:status', 'clipboard'];
 
 function fail(message) {
   console.error('\n✗ ' + message + '\n');

@@ -16,6 +16,7 @@ import type {
   HostView,
   HostEditorProvider,
   HostEditorKind,
+  HostMarkdownBlock,
 } from '../plugin-host'
 import {
   CORE_REGISTRY,
@@ -131,6 +132,7 @@ export async function startExtensionRuntime(rootPath: string | null): Promise<vo
   }
   await syncRememberedKinds()
   docKindsRevision.value += 1
+  markdownBlocksRevision.value += 1
 
   // Safe Mode was on before start(): re-apply the current choice so the host
   // knows to skip community code. The theme itself (内置主题 / 明暗) stays.
@@ -206,6 +208,10 @@ export function listEditorProviders(): HostEditorProvider[] {
   return pluginHost?.listEditorProviders() ?? []
 }
 
+export function listHostMarkdownBlocks(): HostMarkdownBlock[] {
+  return pluginHost?.listMarkdownBlocks() ?? []
+}
+
 export function getActiveEditorProvider(docKind?: string): HostEditorProvider | null {
   return pluginHost?.getActiveEditor(docKind) ?? null
 }
@@ -252,6 +258,13 @@ async function syncRememberedKinds(): Promise<void> {
 /** Bumped whenever the live kind set changes, so long-lived owners can rebind. */
 export const docKindsRevision = ref(0)
 
+/** Bumped whenever plugin Markdown block extensions change, so mounted editors hot-sync. */
+export const markdownBlocksRevision = ref(0)
+
+export function notifyMarkdownBlocksChanged(): void {
+  markdownBlocksRevision.value += 1
+}
+
 /** Write an installed package, then enable a plugin or reload the theme host. */
 async function activateInstalled(result: { id: string; kind: 'plugin' | 'theme' }): Promise<void> {
   if (!pluginHost || !themeHost) {
@@ -261,6 +274,7 @@ async function activateInstalled(result: { id: string; kind: 'plugin' | 'theme' 
     await pluginHost.setEnabled(result.id, true)
     await syncRememberedKinds()
     docKindsRevision.value += 1
+    markdownBlocksRevision.value += 1
   } else {
     await themeHost.start()
   }
@@ -321,6 +335,7 @@ export async function uninstallPlugin(id: string, vaultRoot: string | null): Pro
   await forgetKindsForPlugin(id).catch(() => undefined)
   await syncRememberedKinds()
   docKindsRevision.value += 1
+  markdownBlocksRevision.value += 1
   if (bookkeepingError) {
     throw new Error(`文件已删除，启用记录未清理：${bookkeepingError}`)
   }
@@ -349,6 +364,8 @@ export async function setSafeModeAndReload(enabled: boolean): Promise<void> {
     return
   }
   await pluginHost.setSafeMode(enabled)
+  docKindsRevision.value += 1
+  markdownBlocksRevision.value += 1
   if (enabled) {
     await themeHost.setActive(themeHost.getActive())
   } else {

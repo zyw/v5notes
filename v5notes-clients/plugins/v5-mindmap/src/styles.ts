@@ -234,6 +234,123 @@ const PLUGIN_CSS = `
 .v5mm-root[data-editable='false'] .v5mm-edit-only {
   display: none;
 }
+
+/* ---------- Markdown 嵌入式思维导图卡片 ---------- */
+.v5mm-embed {
+  position: relative;
+  width: 100%;
+  height: 360px;
+  min-height: 200px;
+  margin: 12px 0;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(15, 23, 42, 0.12));
+  background: var(--bg, #f8fafc);
+  overflow: hidden;
+  user-select: none;
+}
+
+.v5mm-embed-canvas {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.v5mm-embed-canvas svg {
+  display: block;
+}
+
+.v5mm-embed-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 8px;
+  background: var(--panel, rgba(255, 255, 255, 0.92));
+  border: 1px solid var(--line, rgba(15, 23, 42, 0.12));
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(6px);
+  z-index: 10;
+  opacity: 0.78;
+  transition: opacity 140ms ease;
+}
+
+.v5mm-embed:hover .v5mm-embed-bar,
+.v5mm-embed:focus-within .v5mm-embed-bar {
+  opacity: 1;
+}
+
+.v5mm-embed-badge {
+  max-width: 180px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--muted, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v5mm-embed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink, #24292e);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.v5mm-embed-btn:hover {
+  background: var(--surface, rgba(15, 23, 42, 0.07));
+}
+
+.v5mm-embed-btn.is-primary {
+  color: var(--accent, #2f6f4e);
+  font-weight: 500;
+}
+
+.v5mm-embed-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted, #64748b);
+  background: var(--bg, #f8fafc);
+  z-index: 5;
+}
+
+.v5mm-embed-status[data-visible='false'] {
+  display: none;
+}
+
+.v5mm-embed-status.is-error {
+  color: var(--danger, #b91c1c);
+}
+
+.v5mm-embed-status code {
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface, rgba(15, 23, 42, 0.06));
+  color: var(--ink, #24292e);
+}
 `
 
 export function acquirePluginStyles(): () => void {

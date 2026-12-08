@@ -15,6 +15,7 @@ export {
   type HostSettingTab,
   type HostView,
   type HostEditorProvider,
+  type HostMarkdownBlock,
   type VaultPluginPackage,
 } from './PluginHost'
 export { createPluginApi, assertNoTokenLeak } from './createPluginApi'

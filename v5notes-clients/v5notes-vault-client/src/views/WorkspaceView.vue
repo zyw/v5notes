@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { listMatches, type FindOptions, type OutlineEntry } from '@v5md/core'
-import type { EditorSession } from '@v5notes/vault-plugin-api'
+import type { EditorSession, VaultFilePickOptions } from '@v5notes/vault-plugin-api'
 import AttachmentPickerDialog from '../components/AttachmentPickerDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorModeDock from '../components/EditorModeDock.vue'
@@ -37,6 +37,7 @@ import {
 import { saveExportFile, type FileFilter } from '../vault/fileSave'
 import NameDialog from '../components/NameDialog.vue'
 import MoveDialog, { type MoveTargetOption } from '../components/MoveDialog.vue'
+import VaultFilePickerDialog from '../components/VaultFilePickerDialog.vue'
 import TreeIcon from '../components/TreeIcon.vue'
 import { closeTreeMenu } from '../components/treeMenu'
 import VaultTree from '../components/VaultTree.vue'
@@ -728,6 +729,57 @@ const confirmDialog = ref<{
   title: string
 } | null>(null)
 
+const vaultFilePicker = ref<{
+  title: string
+  files: string[]
+  emptyMessage?: string
+  resolve: (path: string | null) => void
+} | null>(null)
+
+function collectFilesFromTree(nodes: VaultTreeNode[], extension?: string): string[] {
+  const suffix = extension ? extension.trim().toLowerCase() : ''
+  const out: string[] = []
+  const walk = (list: VaultTreeNode[]) => {
+    for (const node of list) {
+      if (node.kind === 'dir') {
+        walk(node.children ?? [])
+      } else if (!suffix || node.path.toLowerCase().endsWith(suffix)) {
+        out.push(node.path)
+      }
+    }
+  }
+  walk(nodes)
+  out.sort((a, b) => a.localeCompare(b, 'zh'))
+  return out
+}
+
+async function listVaultFilesByExtension(extension?: string): Promise<string[]> {
+  const latestTree = await vaultFs.listTree(props.vault.rootPath, noteKinds.value)
+  return collectFilesFromTree(latestTree, extension)
+}
+
+async function openVaultFilePicker(pickOptions?: VaultFilePickOptions): Promise<string | null> {
+  if (vaultFilePicker.value) {
+    vaultFilePicker.value.resolve(null)
+    vaultFilePicker.value = null
+  }
+  const files = await listVaultFilesByExtension(pickOptions?.extension)
+  return new Promise<string | null>((resolve) => {
+    vaultFilePicker.value = {
+      title: pickOptions?.title || '选择库内文件',
+      files,
+      emptyMessage: pickOptions?.emptyMessage,
+      resolve,
+    }
+  })
+}
+
+function closeVaultFilePicker(picked: string | null) {
+  const current = vaultFilePicker.value
+  vaultFilePicker.value = null
+  current?.resolve(picked)
+}
+
 const dirty = computed(() => selectedPath.value != null && content.value !== savedContent.value)
 const vaultColor = computed<VaultColorSwatch>(() => {
   void props.colorRevision
@@ -977,6 +1029,21 @@ async function ensureEditorMounted() {
         return ''
       }
     },
+    getNotePath: () => selectedPath.value,
+    readVaultText: async (relativePath) => {
+      try {
+        const normalized = normalizeVaultPath(relativePath).displayPath
+        if (!(await vaultFs.exists(props.vault.rootPath, normalized))) return null
+        return await vaultFs.readText(props.vault.rootPath, normalized)
+      } catch {
+        return null
+      }
+    },
+    openVaultFile: async (relativePath) => {
+      await openNoteByPath(relativePath)
+    },
+    listVaultFiles: (extension) => listVaultFilesByExtension(extension),
+    pickVaultFile: (pickOptions) => openVaultFilePicker(pickOptions),
     onFindRequest: () => openFind(),
     onReady: () => refreshOutline(),
   })
@@ -1861,7 +1928,7 @@ function onKeydown(event: KeyboardEvent) {
     if (sidebarMenuOpen.value) sidebarMenuOpen.value = false
     if (createMenuOpen.value) closeCreateMenu()
   }
-  const modalBlocking = !!nameDialog.value || !!confirmDialog.value || attachmentOpen.value
+  const modalBlocking = !!nameDialog.value || !!confirmDialog.value || attachmentOpen.value || !!vaultFilePicker.value
   if (!modalBlocking && matchesShortcut(event, getShortcutChord('app.sync'))) {
     event.preventDefault()
     void triggerSync()
@@ -3048,6 +3115,15 @@ defineExpose({
       :error="moveDialog?.error"
       @cancel="moveDialog = null"
       @submit="submitMove"
+    />
+
+    <VaultFilePickerDialog
+      :open="!!vaultFilePicker"
+      :title="vaultFilePicker?.title || '选择库内文件'"
+      :files="vaultFilePicker?.files || []"
+      :empty-message="vaultFilePicker?.emptyMessage"
+      @cancel="closeVaultFilePicker(null)"
+      @select="closeVaultFilePicker($event)"
     />
 
     <ConfirmDialog
