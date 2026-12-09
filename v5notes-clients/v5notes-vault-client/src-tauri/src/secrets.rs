@@ -1,9 +1,12 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// 返回本地凭据存储目录（`<app_config_dir>/secrets`）。
 /// 在 Unix 上目录权限为 `0700`，凭据文件权限为 `0600`（仅当前系统用户可读），
@@ -53,7 +56,8 @@ pub fn write_secret_file(path: &Path, content: &str) -> Result<(), String> {
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("secret");
-    let tmp_path = dir.join(format!(".{file_name}.tmp.{}", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = dir.join(format!(".{file_name}.tmp.{}.{seq}", std::process::id()));
 
     let mut opts = OpenOptions::new();
     opts.write(true).create(true).truncate(true);

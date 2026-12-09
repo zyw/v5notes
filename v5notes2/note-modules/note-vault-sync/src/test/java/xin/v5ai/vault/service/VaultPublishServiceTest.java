@@ -758,4 +758,25 @@ class VaultPublishServiceTest {
         verify(shareNoteMapper, times(2)).updateById(any(VaultShareNote.class));
         verify(publishAssetMapper, times(2)).delete(any());
     }
+
+    @Test
+    void getSiteByVaultFallsBackToCloudVaultIdAcrossDevices() {
+        VaultPublishSite existing = new VaultPublishSite();
+        existing.setId(3001L);
+        existing.setUserId(42L);
+        existing.setVaultId(99001L);
+        existing.setLocalVaultKey("lv-device-a");
+        existing.setSlug("cross-device-site");
+        existing.setTitle("跨设备站点");
+        existing.setVisibility("public");
+
+        when(publishSiteMapper.selectOne(any())).thenReturn(null, existing);
+        when(publishPageMapper.selectList(any())).thenReturn(List.of());
+
+        VaultPublishSiteVo found = service.getSiteByVault(42L, "lv-device-b", 99001L);
+        assertNotNull(found);
+        assertEquals("3001", found.getSiteId());
+        assertEquals("cross-device-site", found.getSlug());
+        verify(publishSiteMapper, times(2)).selectOne(any());
+    }
 }

@@ -175,6 +175,43 @@ async fn handle_health() -> Json<Value> {
     Json(json!({ "status": "ok", "service": "v5notes-vault-mcp" }))
 }
 
+fn is_loopback_host(raw: &str) -> bool {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let host = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        trimmed.split(':').next().unwrap_or("")
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
+}
+
+fn check_host_and_origin(headers: &HeaderMap) -> Result<(), &'static str> {
+    if let Some(host) = headers.get("host").and_then(|v| v.to_str().ok()) {
+        if !is_loopback_host(host) {
+            return Err("拒绝非本机回环地址的 Host 请求");
+        }
+    }
+    if let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) {
+        let lower = origin.trim().to_ascii_lowercase();
+        let allowed = if let Some(rest) = lower
+            .strip_prefix("http://")
+            .or_else(|| lower.strip_prefix("https://"))
+        {
+            let authority = rest.split('/').next().unwrap_or("");
+            is_loopback_host(authority)
+        } else {
+            lower == "tauri://localhost" || lower == "null"
+        };
+        if !allowed {
+            return Err("拒绝非本机来源的 Origin 请求");
+        }
+    }
+    Ok(())
+}
+
 fn check_bearer_auth(headers: &HeaderMap, expected: &str) -> bool {
     if expected.is_empty() {
         return false;
@@ -200,6 +237,13 @@ async fn handle_mcp_rpc(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
+    if let Err(msg) = check_host_and_origin(&headers) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(jsonrpc_err(Value::Null, -32003, msg)),
+        );
+    }
+
     let expected_token = state.token.lock().map(|g| g.clone()).unwrap_or_default();
     if !check_bearer_auth(&headers, &expected_token) {
         return (
@@ -372,5 +416,22 @@ mod tests {
         headers.insert("authorization", HeaderValue::from_static("Bearer secret-123"));
         assert!(check_bearer_auth(&headers, "secret-123"));
         assert!(!check_bearer_auth(&headers, "secret-456"));
+    }
+
+    #[test]
+    fn host_and_origin_guard_allows_loopback_and_rejects_remote() {
+        let mut ok_headers = HeaderMap::new();
+        ok_headers.insert("host", HeaderValue::from_static("127.0.0.1:41932"));
+        ok_headers.insert("origin", HeaderValue::from_static("http://localhost:1420"));
+        assert!(check_host_and_origin(&ok_headers).is_ok());
+
+        let mut bad_host = HeaderMap::new();
+        bad_host.insert("host", HeaderValue::from_static("remote.invalid:41932"));
+        assert!(check_host_and_origin(&bad_host).is_err());
+
+        let mut bad_origin = HeaderMap::new();
+        bad_origin.insert("host", HeaderValue::from_static("127.0.0.1:41932"));
+        bad_origin.insert("origin", HeaderValue::from_static("https://remote.invalid"));
+        assert!(check_host_and_origin(&bad_origin).is_err());
     }
 }

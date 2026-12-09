@@ -30,7 +30,6 @@ import xin.v5ai.vault.util.VaultQuotaRules;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class VaultSyncServiceImpl implements IVaultSyncService {
@@ -38,8 +37,9 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     /** Max changes per manifest page; client pages via hasMore until exhausted (design §8.2). */
     public static final int MANIFEST_PAGE_LIMIT = 500;
 
-    /** Per-user monitor to serialize concurrent createVault quota checks on the same node. */
-    private final ConcurrentHashMap<Long, Object> userCreateLocks = new ConcurrentHashMap<>();
+    /** Fixed-size striped locks to serialize concurrent createVault quota checks without unbounded growth. */
+    private static final int USER_CREATE_LOCK_STRIPES = 256;
+    private final Object[] userCreateLocks = initLockStripes(USER_CREATE_LOCK_STRIPES);
 
     private final VaultSpaceMapper spaceMapper;
     private final VaultReplicaMapper replicaMapper;
@@ -75,32 +75,40 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public VaultSpaceVo createVault(Long userId, VaultCreateBo bo) {
         String name = bo.getName() == null ? "" : bo.getName().trim();
         if (name.isEmpty() || name.length() > 100) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "库名称无效");
         }
-        Object lock = userCreateLocks.computeIfAbsent(userId, k -> new Object());
+        Object lock = userCreateLocks[Math.floorMod(Long.hashCode(userId), USER_CREATE_LOCK_STRIPES)];
         synchronized (lock) {
-            ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
-            if (resolvedQuota.vaultLimit() > 0) {
-                List<VaultSpace> existingSpaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
-                    .eq(VaultSpace::getUserId, userId)
-                    .last("FOR UPDATE"));
-                long existingCount = existingSpaces == null ? 0L : existingSpaces.size();
-                if (VaultQuotaRules.wouldExceedVaults(existingCount, resolvedQuota.vaultLimit())) {
-                    throw new VaultBusinessException(403, VaultErrorCodes.QUOTA_VAULTS_EXCEEDED,
-                        "云端库数已达上限（" + resolvedQuota.vaultLimit() + " 个），请删除闲置云端库或升级套餐");
-                }
+            TransactionTemplate txTemplate = transactionTemplateProvider == null
+                ? null : transactionTemplateProvider.getIfAvailable();
+            if (txTemplate != null) {
+                return txTemplate.execute(status -> createVaultInternal(userId, name));
             }
-            VaultSpace space = new VaultSpace();
-            space.setUserId(userId);
-            space.setName(name);
-            space.setUsedBytes(0L);
-            spaceMapper.insert(space);
-            return toSpaceVo(space, true);
+            return createVaultInternal(userId, name);
         }
+    }
+
+    private VaultSpaceVo createVaultInternal(Long userId, String name) {
+        ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
+        if (resolvedQuota.vaultLimit() > 0) {
+            List<VaultSpace> existingSpaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
+                .eq(VaultSpace::getUserId, userId)
+                .last("FOR UPDATE"));
+            long existingCount = existingSpaces == null ? 0L : existingSpaces.size();
+            if (VaultQuotaRules.wouldExceedVaults(existingCount, resolvedQuota.vaultLimit())) {
+                throw new VaultBusinessException(403, VaultErrorCodes.QUOTA_VAULTS_EXCEEDED,
+                    "云端库数已达上限（" + resolvedQuota.vaultLimit() + " 个），请删除闲置云端库或升级套餐");
+            }
+        }
+        VaultSpace space = new VaultSpace();
+        space.setUserId(userId);
+        space.setName(name);
+        space.setUsedBytes(0L);
+        spaceMapper.insert(space);
+        return toSpaceVo(space, true);
     }
 
     @Override
@@ -152,6 +160,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
                 }
             }
         }
+        changeMapper.delete(new LambdaQueryWrapper<VaultChange>().eq(VaultChange::getVaultId, vaultId));
         space.setUsedBytes(0L);
         space.setUpdateTime(LocalDateTime.now());
         spaceMapper.updateById(space);
@@ -378,9 +387,9 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             if (liveByIdentity != null && (liveByIdentity.getDeleted() == null || liveByIdentity.getDeleted() == 0)) {
                 throw conflict(liveByIdentity);
             }
-            // Re-check under row lock: two devices first-uploading the same identity
-            // concurrently must not both insert (design §8.2 active-identity uniqueness).
-            VaultFile concurrent = findLiveByIdentityForUpdate(vaultId, normalized.identityKey());
+            // Re-check under the vault_space row lock already acquired by lockOwnedVault:
+            // two devices first-uploading the same identity concurrently must not both insert.
+            VaultFile concurrent = findLiveByIdentity(vaultId, normalized.identityKey());
             if (concurrent != null) {
                 throw conflict(concurrent);
             }
@@ -615,11 +624,18 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         // machine count is reported alongside it for display only.
         int replicas = 0;
         int devices = 0;
-        for (VaultSpace space : spaces) {
+        if (!spaces.isEmpty()) {
+            List<Long> spaceIds = spaces.stream().map(VaultSpace::getId).toList();
             List<VaultReplica> bound = replicaMapper.selectList(new LambdaQueryWrapper<VaultReplica>()
-                .eq(VaultReplica::getVaultId, space.getId()));
-            replicas += bound.size();
-            devices += (int) bound.stream().map(VaultReplica::getDeviceId).distinct().count();
+                .in(VaultReplica::getVaultId, spaceIds));
+            if (bound != null) {
+                replicas = bound.size();
+                devices = (int) bound.stream()
+                    .map(VaultReplica::getDeviceId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .count();
+            }
         }
         ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
         VaultQuotaVo vo = new VaultQuotaVo();
@@ -670,20 +686,12 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             .last("LIMIT 1"));
     }
 
-    /**
-     * Row-locked existence check for the active identity (design §8.2 uniqueness).
-     *
-     * <p>The soft-deleted history rows share the identity key, so a plain UNIQUE index
-     * cannot enforce "at most one live row per (vault_id, identity_key)". Instead, on
-     * first upload we lock the vault_space row (serializing writers per vault) and
-     * re-check before insert. Concurrent first-uploads of the same identity then
-     * serialize: the loser sees the winner's row and gets {@code 409}.</p>
-     */
-    private VaultFile findLiveByIdentityForUpdate(Long vaultId, String identityKey) {
-        spaceMapper.selectOne(new LambdaQueryWrapper<VaultSpace>()
-            .eq(VaultSpace::getId, vaultId)
-            .last("FOR UPDATE"));
-        return findLiveByIdentity(vaultId, identityKey);
+    private static Object[] initLockStripes(int count) {
+        Object[] stripes = new Object[count];
+        for (int i = 0; i < count; i++) {
+            stripes[i] = new Object();
+        }
+        return stripes;
     }
 
     private boolean hasLiveFiles(Long vaultId) {

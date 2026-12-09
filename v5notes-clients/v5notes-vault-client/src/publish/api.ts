@@ -259,8 +259,12 @@ export function createPublishApi(
     getFeatures(): Promise<PublishFeatures> {
       return request<PublishFeatures>('GET', '/vault/v1/publish/features')
     },
-    listShares(localVaultKey?: string): Promise<VaultShareItem[]> {
-      const query = localVaultKey ? `?localVaultKey=${encodeURIComponent(localVaultKey)}` : ''
+    listShares(localVaultKey?: string, vaultId?: string | null): Promise<VaultShareItem[]> {
+      const params = new URLSearchParams()
+      if (localVaultKey) params.set('localVaultKey', localVaultKey)
+      if (vaultId) params.set('vaultId', vaultId)
+      const qs = params.toString()
+      const query = qs ? `?${qs}` : ''
       return request<VaultShareItem[]>('GET', `/vault/v1/shares${query}`)
     },
     upsertShare(payload: VaultShareUpsertPayload): Promise<VaultShareItem> {
@@ -275,10 +279,13 @@ export function createPublishApi(
     batchRevokeShares(shareIds: string[]): Promise<{ revokedCount: number }> {
       return request<{ revokedCount: number }>('POST', '/vault/v1/shares/batch-revoke', { shareIds })
     },
-    getSiteByVault(localVaultKey: string): Promise<VaultPublishSiteItem | null> {
+    getSiteByVault(localVaultKey: string, vaultId?: string | null): Promise<VaultPublishSiteItem | null> {
+      const params = new URLSearchParams()
+      params.set('localVaultKey', localVaultKey)
+      if (vaultId) params.set('vaultId', vaultId)
       return request<VaultPublishSiteItem | null>(
         'GET',
-        `/vault/v1/sites/by-vault?localVaultKey=${encodeURIComponent(localVaultKey)}`,
+        `/vault/v1/sites/by-vault?${params.toString()}`,
       )
     },
     upsertSite(payload: VaultPublishSiteUpsertPayload): Promise<VaultPublishSiteItem> {

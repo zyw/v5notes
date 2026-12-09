@@ -555,8 +555,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       const bytes = await downloadAttachment(content.download, {
         baseUrl: v3UrlPrefix(auth.server),
         token: auth.token,
+        getToken: () => deps.getAuth().token,
         clientId: auth.clientId,
         onUnauthorized: deps.onUnauthorized,
+        refresh: deps.refresh,
         transport: deps.transport,
       })
       const actualHash = normalizeContentHash(await sha256Hex(bytes))
@@ -687,8 +689,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         const downloaded = await downloadAttachment(remote.download, {
           baseUrl: v3UrlPrefix(auth.server),
           token: auth.token,
+          getToken: () => deps.getAuth().token,
           clientId: auth.clientId,
           onUnauthorized: deps.onUnauthorized,
+          refresh: deps.refresh,
           transport: deps.transport,
         })
         const downloadedHash = normalizeContentHash(await sha256Hex(downloaded))

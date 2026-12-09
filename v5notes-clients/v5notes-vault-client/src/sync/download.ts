@@ -18,10 +18,14 @@ export interface DownloadOptions {
   baseUrl?: string
   /** Bearer token, required for proxy mode. */
   token?: string
+  /** Optional dynamic token getter used after a successful session refresh. */
+  getToken?: () => string
   /** Client id paired with the token, required by Sa-Token on proxy endpoints. */
   clientId?: string
   /** Invoked when the proxy endpoint rejects the session (HTTP 401 or 200 JSON code 401). */
   onUnauthorized?: () => void
+  /** Optional session refresh hook; when present, a proxy 401 triggers one refresh-and-retry. */
+  refresh?: () => Promise<boolean>
   /** Bytes already on disk for resuming; range requests start here. */
   previous?: Uint8Array
   transport?: typeof fetch
@@ -107,20 +111,25 @@ export async function downloadAttachment(
     descriptor.mode !== 'direct'
     && (!/^https?:\/\//i.test(descriptor.url) || isSameOriginAsBase(url, options.baseUrl))
 
-  const headers: Record<string, string> = {}
-  // Proxy mode talks to our own endpoint; never send bearer token or clientid to third-party origins.
-  if (isProxyAuthTarget) {
-    if (options.token) headers.Authorization = `Bearer ${options.token}`
-    if (options.clientId) headers.clientid = options.clientId
-  }
-  if (canResume) {
-    headers.Range = `bytes=${previous!.byteLength}-`
+  function buildHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {}
+    // Proxy mode talks to our own endpoint; never send bearer token or clientid to third-party origins.
+    if (isProxyAuthTarget) {
+      const activeToken = options.getToken ? options.getToken() : options.token
+      if (activeToken) headers.Authorization = `Bearer ${activeToken}`
+      if (options.clientId) headers.clientid = options.clientId
+    }
+    if (canResume) {
+      headers.Range = `bytes=${previous!.byteLength}-`
+    }
+    return headers
   }
 
+  let authRetried = false
   let lastError: unknown
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      const response = await transport(url, { method: 'GET', headers })
+      const response = await transport(url, { method: 'GET', headers: buildHeaders() })
       if (response.status === 206 && canResume) {
         const tail = new Uint8Array(await response.arrayBuffer())
         const merged = new Uint8Array(previous!.byteLength + tail.byteLength)
@@ -134,6 +143,13 @@ export async function downloadAttachment(
           const envelope = parseProxyErrorEnvelope(response, bytes)
           if (envelope) {
             if (envelope.code === 401) {
+              if (options.refresh && !authRetried) {
+                authRetried = true
+                if (await options.refresh()) {
+                  attempt -= 1
+                  continue
+                }
+              }
               options.onUnauthorized?.()
               throw new DownloadError(envelope.msg || '登录已过期', false)
             }
@@ -148,7 +164,15 @@ export async function downloadAttachment(
         return downloadAttachment(descriptor, { ...options, previous: undefined })
       }
       if (response.status === 401 && isProxyAuthTarget) {
+        if (options.refresh && !authRetried) {
+          authRetried = true
+          if (await options.refresh()) {
+            attempt -= 1
+            continue
+          }
+        }
         options.onUnauthorized?.()
+        throw new DownloadError('登录已过期', false)
       }
       const body = await response.text().catch(() => '')
       const retryable = response.status >= 500 || response.status === 429

@@ -162,13 +162,18 @@ const hubShareCounts = computed(() =>
 )
 
 watch(
-  () => [account.loggedIn.value, account.server.value, vault.value?.rootPath] as const,
-  async ([loggedIn, _server, rootPath]) => {
+  () => [
+    account.loggedIn.value,
+    account.server.value,
+    vault.value?.rootPath,
+    sync.syncStatus.value?.cloudVaultId || vault.value?.config.binding?.cloudVaultId || null,
+  ] as const,
+  async ([loggedIn, _server, rootPath, cloudVaultId]) => {
     if (loggedIn) {
       void refreshCloudVaults()
       await publish.probeFeatures()
       void publish.refreshAllShares()
-      if (rootPath) void publish.refreshVaultState(rootPath)
+      if (rootPath) void publish.refreshVaultState(rootPath, cloudVaultId)
     } else {
       cloudVaults.value = []
       await publish.probeFeatures()

@@ -168,4 +168,91 @@ describe('downloadAttachment', () => {
     ).rejects.toThrow()
     expect(attempts).toBe(1)
   })
+
+  it('refreshes token and retries once on proxy HTTP 401', async () => {
+    let token = 'expired'
+    const seenTokens: string[] = []
+    const onUnauthorized = vi.fn()
+    const refresh = vi.fn(async () => {
+      token = 'fresh'
+      return true
+    })
+    const transport = (async (_url: string, init?: RequestInit) => {
+      const headers = (init?.headers as Record<string, string>) ?? {}
+      seenTokens.push(headers.Authorization ?? '')
+      if (headers.Authorization === 'Bearer expired') {
+        return new Response('unauthorized', { status: 401 })
+      }
+      return new Response(bodyOf('refreshed-bytes'), { status: 200 })
+    }) as unknown as typeof fetch
+
+    const bytes = await downloadAttachment(
+      { mode: 'proxy', url: '/vault/v1/vaults/1/assets/9/content' },
+      {
+        transport,
+        token,
+        getToken: () => token,
+        clientId: 'cid-1',
+        baseUrl: 'https://api.example',
+        onUnauthorized,
+        refresh,
+      },
+    )
+
+    expect(new TextDecoder().decode(bytes)).toBe('refreshed-bytes')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(seenTokens).toEqual(['Bearer expired', 'Bearer fresh'])
+  })
+
+  it('refreshes token and retries once on proxy HTTP 200 JSON 401 envelope', async () => {
+    let token = 'expired'
+    const onUnauthorized = vi.fn()
+    const refresh = vi.fn(async () => {
+      token = 'fresh'
+      return true
+    })
+    const transport = (async (_url: string, init?: RequestInit) => {
+      const headers = (init?.headers as Record<string, string>) ?? {}
+      if (headers.Authorization === 'Bearer expired') {
+        return new Response(JSON.stringify({ code: 401, msg: '登录已过期', data: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(bodyOf('ok-after-refresh'), { status: 200 })
+    }) as unknown as typeof fetch
+
+    const bytes = await downloadAttachment(
+      { mode: 'proxy', url: '/vault/v1/vaults/1/assets/9/content' },
+      {
+        transport,
+        token,
+        getToken: () => token,
+        clientId: 'cid-1',
+        baseUrl: 'https://api.example',
+        onUnauthorized,
+        refresh,
+      },
+    )
+
+    expect(new TextDecoder().decode(bytes)).toBe('ok-after-refresh')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('calls onUnauthorized when refresh fails on proxy 401', async () => {
+    const onUnauthorized = vi.fn()
+    const refresh = vi.fn(async () => false)
+    const transport = (async () => new Response('unauthorized', { status: 401 })) as unknown as typeof fetch
+
+    await expect(
+      downloadAttachment(
+        { mode: 'proxy', url: '/vault/v1/vaults/1/assets/9/content' },
+        { transport, token: 'expired', baseUrl: 'https://api.example', onUnauthorized, refresh },
+      ),
+    ).rejects.toThrow('登录已过期')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
 })

@@ -75,6 +75,7 @@ export function usePublish(account: AccountHandle) {
   const allSharesLoading = ref(false)
   const site = ref<VaultPublishSiteItem | null>(null)
   const activeVaultKey = ref('')
+  const activeCloudVaultId = ref<string | null>(null)
 
   const clientId = import.meta.env.VITE_CLIENT_ID || '428a8310cd442757ae699df5d894f051'
 
@@ -140,9 +141,14 @@ export function usePublish(account: AccountHandle) {
     return features.value
   }
 
-  async function refreshVaultState(rootPath: string | null | undefined): Promise<void> {
+  async function refreshVaultState(
+    rootPath: string | null | undefined,
+    cloudVaultId?: string | null,
+  ): Promise<void> {
     const vaultKey = computeLocalVaultKey(rootPath)
+    const normalizedCloudId = cloudVaultId?.trim() || null
     activeVaultKey.value = vaultKey
+    activeCloudVaultId.value = normalizedCloudId
     if (!vaultKey || !account.loggedIn.value) {
       sharesByPath.value = {}
       site.value = null
@@ -151,8 +157,12 @@ export function usePublish(account: AccountHandle) {
     loading.value = true
     try {
       const [shareRes, siteRes] = await Promise.allSettled([
-        features.value.shareEnabled ? api.listShares(vaultKey) : Promise.resolve([] as VaultShareItem[]),
-        features.value.sitePublishEnabled ? api.getSiteByVault(vaultKey) : Promise.resolve(null),
+        features.value.shareEnabled
+          ? api.listShares(vaultKey, normalizedCloudId)
+          : Promise.resolve([] as VaultShareItem[]),
+        features.value.sitePublishEnabled
+          ? api.getSiteByVault(vaultKey, normalizedCloudId)
+          : Promise.resolve(null),
       ])
       if (activeVaultKey.value !== vaultKey) return
       if (shareRes.status === 'fulfilled') {
@@ -185,7 +195,10 @@ export function usePublish(account: AccountHandle) {
       if (activeVaultKey.value) {
         const nextMap: Record<string, VaultShareItem> = {}
         for (const item of list) {
-          if (item.localVaultKey === activeVaultKey.value) {
+          if (
+            item.localVaultKey === activeVaultKey.value ||
+            (activeCloudVaultId.value && item.vaultId === activeCloudVaultId.value)
+          ) {
             nextMap[item.sourcePath] = item
           }
         }
@@ -199,6 +212,7 @@ export function usePublish(account: AccountHandle) {
 
   function clearVaultState(): void {
     activeVaultKey.value = ''
+    activeCloudVaultId.value = null
     sharesByPath.value = {}
     allShares.value = []
     site.value = null

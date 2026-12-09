@@ -50,8 +50,9 @@ public class VaultPublishController extends BaseController {
     }
 
     @GetMapping("/shares")
-    public R<List<VaultShareVo>> listShares(@RequestParam(value = "localVaultKey", required = false) String localVaultKey) {
-        return R.ok(publishService.listShares(LoginHelper.getUserId(), localVaultKey));
+    public R<List<VaultShareVo>> listShares(@RequestParam(value = "localVaultKey", required = false) String localVaultKey,
+                                            @RequestParam(value = "vaultId", required = false) String vaultId) {
+        return R.ok(publishService.listShares(LoginHelper.getUserId(), localVaultKey, parseOptionalId(vaultId, "vaultId")));
     }
 
     @PostMapping("/shares")
@@ -78,8 +79,9 @@ public class VaultPublishController extends BaseController {
     }
 
     @GetMapping("/sites/by-vault")
-    public R<VaultPublishSiteVo> getSiteByVault(@RequestParam("localVaultKey") String localVaultKey) {
-        return R.ok(publishService.getSiteByVault(LoginHelper.getUserId(), localVaultKey));
+    public R<VaultPublishSiteVo> getSiteByVault(@RequestParam("localVaultKey") String localVaultKey,
+                                                @RequestParam(value = "vaultId", required = false) String vaultId) {
+        return R.ok(publishService.getSiteByVault(LoginHelper.getUserId(), localVaultKey, parseOptionalId(vaultId, "vaultId")));
     }
 
     @PutMapping("/sites")
@@ -146,5 +148,12 @@ public class VaultPublishController extends BaseController {
         } catch (NumberFormatException ex) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, field + " 无效");
         }
+    }
+
+    private static Long parseOptionalId(String raw, String field) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return parseId(raw.trim(), field);
     }
 }

@@ -1304,7 +1304,11 @@ onMounted(async () => {
   void props.account.probeAuthFeatures()
   void props.publish?.probeFeatures().then(() => {
     if (props.account.loggedIn.value) void props.publish?.refreshAllShares()
-    if (props.vault?.rootPath) return props.publish?.refreshVaultState(props.vault.rootPath)
+    if (props.vault?.rootPath) {
+      const cloudVaultId =
+        props.sync?.syncStatus.value?.cloudVaultId || props.vault.config.binding?.cloudVaultId || null
+      return props.publish?.refreshVaultState(props.vault.rootPath, cloudVaultId)
+    }
   })
   syncPublishFieldsFromSite()
   void loadAutostart()
@@ -1342,7 +1346,9 @@ watch(
     await loadVaultColor(path)
     await loadVaultMcpAccess(path)
     if (path && props.publish) {
-      await props.publish.refreshVaultState(path)
+      const cloudVaultId =
+        props.sync?.syncStatus.value?.cloudVaultId || props.vault?.config.binding?.cloudVaultId || null
+      await props.publish.refreshVaultState(path, cloudVaultId)
     }
     syncPublishFieldsFromSite()
     publishSaved.value = false

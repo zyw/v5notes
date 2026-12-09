@@ -119,7 +119,7 @@ async function refreshShareStatus() {
     if (!props.publish.featuresProbed.value) {
       await props.publish.probeFeatures()
     }
-    await props.publish.refreshVaultState(props.rootPath)
+    await props.publish.refreshVaultState(props.rootPath, props.cloudVaultId || null)
   } catch {
     // Keep existing cached state if network refresh fails
   } finally {

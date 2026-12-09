@@ -16,6 +16,10 @@ public interface IVaultPublishService {
 
     List<VaultShareVo> listShares(Long userId, String localVaultKey);
 
+    default List<VaultShareVo> listShares(Long userId, String localVaultKey, Long vaultId) {
+        return listShares(userId, localVaultKey);
+    }
+
     VaultShareVo upsertShare(Long userId, VaultShareUpsertBo bo);
 
     VaultShareVo patchShare(Long userId, Long shareId, VaultSharePatchBo bo);
@@ -25,6 +29,10 @@ public interface IVaultPublishService {
     int batchRevokeShares(Long userId, List<Long> shareIds);
 
     VaultPublishSiteVo getSiteByVault(Long userId, String localVaultKey);
+
+    default VaultPublishSiteVo getSiteByVault(Long userId, String localVaultKey, Long vaultId) {
+        return getSiteByVault(userId, localVaultKey);
+    }
 
     VaultPublishSiteVo upsertSite(Long userId, VaultPublishSiteUpsertBo bo);
 

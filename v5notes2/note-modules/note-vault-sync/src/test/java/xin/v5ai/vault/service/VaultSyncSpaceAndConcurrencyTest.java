@@ -10,12 +10,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.VaultAssetRef;
+import xin.v5ai.vault.domain.VaultChange;
 import xin.v5ai.vault.domain.VaultFile;
+import xin.v5ai.vault.domain.VaultReplica;
 import xin.v5ai.vault.domain.VaultSpace;
 import xin.v5ai.vault.domain.bo.VaultCreateBo;
 import xin.v5ai.vault.domain.bo.VaultFileDeleteBo;
 import xin.v5ai.vault.domain.bo.VaultFilePutBo;
 import xin.v5ai.vault.domain.bo.VaultRenameBo;
+import xin.v5ai.vault.domain.vo.VaultQuotaVo;
 import xin.v5ai.vault.domain.vo.VaultSpaceVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.exception.VaultConflictException;
@@ -43,6 +46,8 @@ class VaultSyncSpaceAndConcurrencyTest {
         Configuration cfg = new Configuration();
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultFile.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultSpace.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultChange.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultReplica.class);
     }
 
     @Mock
@@ -114,9 +119,35 @@ class VaultSyncSpaceAndConcurrencyTest {
         verify(replicaMapper).delete(any());
         verify(fileMapper).update(any(), any());
         verify(assetService).releaseReference(101L, ref);
+        verify(changeMapper).delete(any());
         assertEquals(0L, space.getUsedBytes());
         verify(spaceMapper).updateById(space);
         verify(spaceMapper).deleteById(10L);
+    }
+
+    @Test
+    void quotaCountsDistinctDevicesGloballyAcrossSpacesInSingleQuery() {
+        VaultSpace s1 = ownedSpace(10L, 7L, "Work", 100L);
+        VaultSpace s2 = ownedSpace(20L, 7L, "Personal", 200L);
+        when(spaceMapper.selectList(any())).thenReturn(List.of(s1, s2));
+
+        VaultReplica r1 = new VaultReplica();
+        r1.setVaultId(10L);
+        r1.setDeviceId("mac-1");
+        VaultReplica r2 = new VaultReplica();
+        r2.setVaultId(20L);
+        r2.setDeviceId("mac-1");
+        VaultReplica r3 = new VaultReplica();
+        r3.setVaultId(20L);
+        r3.setDeviceId("win-2");
+        when(replicaMapper.selectList(any())).thenReturn(List.of(r1, r2, r3));
+
+        VaultQuotaVo vo = service().quota(7L);
+        assertEquals(300L, vo.getUsedBytes());
+        assertEquals(2, vo.getVaultUsed());
+        assertEquals(3, vo.getReplicaUsed());
+        assertEquals(2, vo.getDeviceUsed());
+        verify(replicaMapper).selectList(any());
     }
 
     @Test

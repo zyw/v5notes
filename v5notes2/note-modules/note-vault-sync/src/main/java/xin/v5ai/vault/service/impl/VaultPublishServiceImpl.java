@@ -360,11 +360,22 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     @Override
     public List<VaultShareVo> listShares(Long userId, String localVaultKey) {
+        return listShares(userId, localVaultKey, null);
+    }
+
+    @Override
+    public List<VaultShareVo> listShares(Long userId, String localVaultKey, Long vaultId) {
         LambdaQueryWrapper<VaultShareNote> wrapper = new LambdaQueryWrapper<VaultShareNote>()
             .eq(VaultShareNote::getUserId, userId)
             .eq(VaultShareNote::getStatus, STATUS_ACTIVE);
-        if (localVaultKey != null && !localVaultKey.isBlank()) {
+        boolean hasKey = localVaultKey != null && !localVaultKey.isBlank();
+        if (hasKey && vaultId != null) {
+            String trimmedKey = localVaultKey.trim();
+            wrapper.and(w -> w.eq(VaultShareNote::getLocalVaultKey, trimmedKey).or().eq(VaultShareNote::getVaultId, vaultId));
+        } else if (hasKey) {
             wrapper.eq(VaultShareNote::getLocalVaultKey, localVaultKey.trim());
+        } else if (vaultId != null) {
+            wrapper.eq(VaultShareNote::getVaultId, vaultId);
         }
         wrapper.orderByDesc(VaultShareNote::getLastSyncedAt);
         List<VaultShareNote> rows = shareNoteMapper.selectList(wrapper);
@@ -544,8 +555,13 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     @Override
     public VaultPublishSiteVo getSiteByVault(Long userId, String localVaultKey) {
+        return getSiteByVault(userId, localVaultKey, null);
+    }
+
+    @Override
+    public VaultPublishSiteVo getSiteByVault(Long userId, String localVaultKey, Long vaultId) {
         String key = normalizeVaultKey(localVaultKey);
-        VaultPublishSite site = findOwnedSiteByVaultKey(userId, key);
+        VaultPublishSite site = findOwnedSiteByVaultKeyOrVaultId(userId, key, vaultId);
         if (site == null) {
             return null;
         }
@@ -564,7 +580,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         Long vaultId = parseOptionalId(bo.getVaultId());
         String homePath = bo.getHomePath() == null || bo.getHomePath().isBlank() ? null : normalizeRelPath(bo.getHomePath());
 
-        VaultPublishSite existing = findOwnedSiteByVaultKey(userId, key);
+        VaultPublishSite existing = findOwnedSiteByVaultKeyOrVaultId(userId, key, vaultId);
         VaultPublishSite slugOwner = publishSiteMapper.selectOne(new LambdaQueryWrapper<VaultPublishSite>()
             .eq(VaultPublishSite::getSlug, slug)
             .last("LIMIT 1"));
@@ -1694,6 +1710,17 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         return publishSiteMapper.selectOne(new LambdaQueryWrapper<VaultPublishSite>()
             .eq(VaultPublishSite::getUserId, userId)
             .eq(VaultPublishSite::getLocalVaultKey, localVaultKey)
+            .last("LIMIT 1"));
+    }
+
+    private VaultPublishSite findOwnedSiteByVaultKeyOrVaultId(Long userId, String localVaultKey, Long vaultId) {
+        VaultPublishSite byKey = findOwnedSiteByVaultKey(userId, localVaultKey);
+        if (byKey != null || vaultId == null) {
+            return byKey;
+        }
+        return publishSiteMapper.selectOne(new LambdaQueryWrapper<VaultPublishSite>()
+            .eq(VaultPublishSite::getUserId, userId)
+            .eq(VaultPublishSite::getVaultId, vaultId)
             .last("LIMIT 1"));
     }
 
