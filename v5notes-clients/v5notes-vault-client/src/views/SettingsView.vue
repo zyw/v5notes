@@ -128,6 +128,8 @@ const emit = defineEmits<{
   'appearance-changed': []
   /** Opens a specific note from a share management row. */
   'open-note': [payload: { rootPath: string; path: string }]
+  /** Notifies the shell that a cloud vault was created, renamed, or deleted. */
+  'cloud-vaults-changed': [payload?: { deletedCloudVaultId?: string; renamed?: VaultSpaceSummary }]
 }>()
 
 const prefs = ref<AppearancePrefs>(loadAppearancePrefs())
@@ -1855,7 +1857,16 @@ watch(publishDraft, () => {
               <span v-else-if="account.server.value" class="state" :title="account.server.value">{{ account.server.value.replace(/^https?:\/\//, '') }}</span>
             </div>
             <div class="p-body">
-              <AccountPanel :account="account" :vault="vault" :sync="sync" mode="sync" subject="同步" hide-server />
+              <AccountPanel
+                :account="account"
+                :vault="vault"
+                :sync="sync"
+                :cloud-vaults="cloudVaults"
+                mode="sync"
+                subject="同步"
+                hide-server
+                @cloud-vaults-changed="emit('cloud-vaults-changed', $event)"
+              />
             </div>
           </section>
 
@@ -3996,6 +4007,16 @@ button.status-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--a
   border-radius: 6px;
   background: color-mix(in srgb, var(--surface) 70%, var(--panel));
   color: color-mix(in srgb, var(--muted) 80%, var(--ink));
+}
+.settings-workspace :deep(.account-panel .bound-cloud-btn) {
+  color: var(--ink);
+}
+.settings-workspace :deep(.account-panel .bound-cloud-btn:hover:not(:disabled)) {
+  color: var(--accent);
+}
+.settings-workspace :deep(.account-panel .bound-cloud-btn.is-danger),
+.settings-workspace :deep(.account-panel .bound-cloud-btn.is-danger:hover:not(:disabled)) {
+  color: var(--danger);
 }
 </style>
 

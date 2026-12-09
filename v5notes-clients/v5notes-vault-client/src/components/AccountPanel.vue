@@ -42,6 +42,8 @@ const props = withDefaults(defineProps<{
   vault?: OpenedVault | null
   /** Global coordinator from App.vue; local engine only as a fallback. */
   sync?: SyncCoordinatorHandles | null
+  /** Cloud vault summaries from shell for resolving bound cloud vault name. */
+  cloudVaults?: readonly VaultSpaceSummary[]
   /** 'account' shows identity only; 'sync' shows what acts on syncing. */
   mode?: 'account' | 'sync'
   /** A section that already shows the server address leaves it out here. */
@@ -53,6 +55,10 @@ const props = withDefaults(defineProps<{
   hideServer: false,
   subject: '账户',
 })
+
+const emit = defineEmits<{
+  'cloud-vaults-changed': [payload?: { deletedCloudVaultId?: string; renamed?: VaultSpaceSummary }]
+}>()
 
 const serverBusy = ref(false)
 const serverError = ref('')
@@ -81,6 +87,19 @@ const localReplicaId = ref<string | null>(null)
 /** Cloud library this local vault is bound to; null until 绑定并同步. */
 const cloudVaultId = ref<string | null>(null)
 const bound = computed(() => Boolean(cloudVaultId.value))
+const boundCloudVault = computed<VaultSpaceSummary | null>(() => {
+  const id = cloudVaultId.value
+  if (!id) return null
+  const matched = props.cloudVaults?.find(v => v.vaultId === id)
+    ?? bindCloudVaults.value.find(v => v.vaultId === id)
+  if (matched) return matched
+  return {
+    vaultId: id,
+    name: props.vault?.name || '云端库',
+    usedBytes: 0,
+    empty: false,
+  }
+})
 const bindDialogOpen = ref(false)
 const bindCloudVaults = ref<VaultSpaceSummary[]>([])
 const bindLoading = ref(false)
@@ -463,6 +482,8 @@ async function onConfirmRenameCloudVault(rawName: string) {
       item.vaultId === target.vaultId ? updated : item,
     )
     renameCloudTarget.value = null
+    setSyncMessage(`云端库已重命名为「${updated.name}」`)
+    emit('cloud-vaults-changed', { renamed: updated })
   } catch (cause) {
     renameCloudError.value = cause instanceof Error ? cause.message : '重命名云端库失败'
   } finally {
@@ -478,10 +499,23 @@ async function onConfirmDeleteCloudVault() {
   try {
     await deleteCloudVault(props.account, target.vaultId)
     bindCloudVaults.value = bindCloudVaults.value.filter(item => item.vaultId !== target.vaultId)
+    if (target.vaultId === cloudVaultId.value) {
+      const unbind = async () => {
+        const status = await makeEngine().unbindLocal()
+        reportCycle(status, '已删除云端库并解除本地绑定，本地笔记已保留')
+      }
+      await (props.sync?.runExclusive(unbind) ?? unbind())
+      cloudVaultId.value = null
+      replicas.value = []
+      setSyncMessage('已删除云端库并解除本地绑定，本地笔记已保留')
+    }
     deleteCloudTarget.value = null
     await props.account.refreshProfileAndPlan()
+    emit('cloud-vaults-changed', { deletedCloudVaultId: target.vaultId })
   } catch (cause) {
-    bindError.value = cause instanceof Error ? cause.message : '删除云端库失败'
+    const msg = cause instanceof Error ? cause.message : '删除云端库失败'
+    bindError.value = msg
+    setSyncMessage(msg)
     deleteCloudTarget.value = null
   } finally {
     cloudActionBusy.value = false
@@ -537,6 +571,7 @@ async function onConfirmBind(
     await (props.sync?.runExclusive(cycle) ?? cycle())
     await refreshReplicas()
     await props.account.refreshProfileAndPlan()
+    emit('cloud-vaults-changed')
     bindDialogOpen.value = false
   } catch (cause) {
     const msg = cause instanceof Error ? cause.message : '绑定并同步失败'
@@ -793,6 +828,35 @@ onBeforeUnmount(() => {
       </template>
 
       <div v-if="props.mode === 'sync'" class="sync-guide">
+        <div v-if="bound && boundCloudVault" class="bound-cloud-bar">
+          <div class="bound-cloud-info">
+            <span class="bound-cloud-ico" aria-hidden="true">
+              <svg viewBox="0 0 16 16"><path d="M3.4 10.8a2.5 2.5 0 0 1 .4-4.9A3.5 3.5 0 0 1 10 4.4a2.8 2.8 0 0 1 2.7 2.7 2.2 2.2 0 0 1 .1 4.4H3.8z"/></svg>
+            </span>
+            <div class="bound-cloud-copy">
+              <strong>{{ boundCloudVault.name }}</strong>
+              <span>云端 ID · {{ boundCloudVault.vaultId.slice(-6) }}</span>
+            </div>
+          </div>
+          <div class="bound-cloud-actions">
+            <button
+              type="button"
+              class="bound-cloud-btn"
+              :disabled="syncBusy || cloudActionBusy"
+              @click="onRequestRenameCloudVault(boundCloudVault)"
+            >
+              重命名云端库
+            </button>
+            <button
+              type="button"
+              class="bound-cloud-btn is-danger"
+              :disabled="syncBusy || cloudActionBusy"
+              @click="deleteCloudTarget = boundCloudVault"
+            >
+              仅删除云端库
+            </button>
+          </div>
+        </div>
         <div class="login-actions">
           <button
             type="button"
@@ -1160,7 +1224,9 @@ onBeforeUnmount(() => {
       <ConfirmDialog
         :open="Boolean(deleteCloudTarget)"
         :title="`删除云端库「${deleteCloudTarget?.name ?? ''}」？`"
-        message="将清空该云端库的同步记录与已绑定副本，释放云端空间与库数量配额；各设备上的本地笔记文件不会被删除。"
+        :message="deleteCloudTarget?.vaultId === cloudVaultId
+          ? '将删除该云端库的全部云端笔记与同步记录、释放云端空间并解除当前本地库的云端绑定。本地文件夹中的笔记不会被删除。'
+          : '将清空该云端库的同步记录与已绑定副本，释放云端空间与库数量配额；各设备上的本地笔记文件不会被删除。'"
         confirm-label="确认删除"
         :busy="cloudActionBusy"
         danger

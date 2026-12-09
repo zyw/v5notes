@@ -23,16 +23,20 @@ const props = defineProps<{
   cloudVaults?: readonly VaultSpaceSummary[]
   localCloudMap?: ReadonlyMap<string, string>
   shareCounts?: ReadonlyMap<string, number>
+  cloudActionBusy?: boolean
 }>()
 
 const emit = defineEmits<{
   back: []
   create: []
   'pull-cloud': [cloudVaultId?: string]
+  'rename-cloud': [vault: VaultSpaceSummary]
+  'delete-cloud': [vault: VaultSpaceSummary]
   'open-existing': []
   scan: []
   reprobe: []
   'open-vault': [rootPath: string]
+  'open-vault-sync': [rootPath: string]
   'open-vault-shares': [rootPath: string]
   'toggle-pin': [rootPath: string]
   'toggle-hidden': [rootPath: string]
@@ -114,6 +118,11 @@ function isSyncing(rootPath: string): boolean {
 function onCardClick(event: MouseEvent, entry: VaultRegistryEntry) {
   if ((event.target as HTMLElement).closest('button')) return
   emit('open-vault', entry.rootPath)
+}
+
+function onCloudCardClick(event: MouseEvent, cv: VaultSpaceSummary) {
+  if ((event.target as HTMLElement).closest('button')) return
+  emit('pull-cloud', cv.vaultId)
 }
 
 function confirmUnregister() {
@@ -215,7 +224,15 @@ function confirmUnregister() {
                 <span class="vc-name">{{ entry.name }}</span>
                 <span v-if="activeVault?.rootPath === entry.rootPath" class="vc-pill current">当前</span>
                 <span v-if="isSyncing(entry.rootPath)" class="vc-pill syncing">同步中</span>
-                <span v-else-if="localSyncedPaths.has(entry.rootPath)" class="vc-pill cloud">云同步</span>
+                <button
+                  v-else-if="localSyncedPaths.has(entry.rootPath)"
+                  type="button"
+                  class="vc-pill cloud"
+                  title="管理该库的云同步（重命名 / 仅删除云端库）"
+                  @click.stop="emit('open-vault-sync', entry.rootPath)"
+                >
+                  云同步
+                </button>
                 <button
                   v-if="(shareCounts?.get(entry.rootPath) ?? 0) > 0"
                   type="button"
@@ -311,7 +328,7 @@ function confirmUnregister() {
             :key="cv.vaultId"
             class="vault-card cloud-remote"
             :style="{ '--card-color': resolveCloudVaultColor(cv.vaultId) }"
-            @click="emit('pull-cloud', cv.vaultId)"
+            @click="onCloudCardClick($event, cv)"
           >
             <div class="vc-top">
               <VaultBadge
@@ -335,7 +352,32 @@ function confirmUnregister() {
               <div class="vc-actions">
                 <button
                   type="button"
+                  class="vc-act"
+                  title="重命名云端库"
+                  :aria-label="`重命名云端库 ${cv.name}`"
+                  :disabled="cloudActionBusy"
+                  @click.stop="emit('rename-cloud', cv)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="vc-act danger-act"
+                  title="删除云端库"
+                  :aria-label="`删除云端库 ${cv.name}`"
+                  :disabled="cloudActionBusy"
+                  @click.stop="emit('delete-cloud', cv)"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
                   class="vc-open-text"
+                  :disabled="cloudActionBusy"
                   @click.stop="emit('pull-cloud', cv.vaultId)"
                 >
                   拉取到本地

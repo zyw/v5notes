@@ -9,10 +9,10 @@
   text-rendering: optimizeLegibility;
 
   /* One scrollbar look for every scroll container (shell, tree, editor, settings, dialogs). */
-  --scrollbar-size: 10px;
-  --scrollbar-thumb: color-mix(in srgb, var(--ink) 24%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 42%, transparent);
-  --scrollbar-thumb-active: color-mix(in srgb, var(--accent) 60%, transparent);
+  --scrollbar-size: 8px;
+  --scrollbar-thumb: color-mix(in srgb, var(--ink) 16%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 34%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 * { box-sizing: border-box; }
@@ -5515,6 +5515,114 @@ button.dock-save:hover:not(:disabled) {
   outline-offset: 1px;
 }
 
+.bound-cloud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  font-family: var(--font-ui);
+}
+
+.bound-cloud-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.bound-cloud-ico {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+}
+
+.bound-cloud-ico svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bound-cloud-copy {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.bound-cloud-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bound-cloud-copy span {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.bound-cloud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+.bound-cloud-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--line) 94%, transparent);
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.bound-cloud-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  color: var(--accent);
+}
+
+.bound-cloud-btn.is-danger {
+  border-color: color-mix(in srgb, var(--danger) 36%, var(--line));
+  color: var(--danger);
+}
+
+.bound-cloud-btn.is-danger:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.bound-cloud-btn:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+}
+
 .device-head {
   display: flex;
   align-items: center;
@@ -8197,10 +8305,11 @@ button.dock-save:hover:not(:disabled) {
 
 /* Cloud Pull & Cloud Bind Dialogs */
 .modal-card.cloud-dialog-card {
-  width: min(500px, 100%);
+  width: min(504px, 100%);
   padding: 20px 22px;
   display: grid;
-  gap: 14px;
+  gap: 16px;
+  font-family: var(--font-ui);
 }
 
 .cloud-dialog-head {
@@ -8212,7 +8321,9 @@ button.dock-save:hover:not(:disabled) {
 
 .cloud-dialog-head h2 {
   margin: 0;
-  font-size: 1.05rem;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
 }
 
 .cloud-dialog-head-actions {
@@ -8231,16 +8342,50 @@ button.dock-save:hover:not(:disabled) {
 .cloud-label {
   display: block;
   font-size: 0.78rem;
-  font-weight: 650;
-  color: var(--ink);
-  margin-bottom: 6px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+  margin-bottom: 8px;
 }
 
 .cloud-list {
-  max-height: 250px;
+  max-height: 268px;
   overflow-y: auto;
   display: grid;
-  gap: 8px;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  background: color-mix(in srgb, var(--bg) 68%, var(--panel));
+  scrollbar-gutter: stable;
+}
+
+.cloud-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.cloud-list::-webkit-scrollbar-track {
+  margin: 6px 0;
+  background: transparent;
+}
+
+.cloud-list::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--ink) 14%, transparent);
+  background-clip: content-box;
+}
+
+.cloud-list:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+
+.cloud-list::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--ink) 42%, transparent);
+}
+
+.cloud-list::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .cloud-row {
@@ -8248,49 +8393,72 @@ button.dock-save:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--bg);
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+  background: var(--panel);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.12s, background 0.12s;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .cloud-row:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+}
+
+.cloud-row:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 52%, transparent);
+  outline-offset: -2px;
 }
 
 .cloud-row.selected {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 78%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 2px 8px color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-.cloud-row.is-bound {
-  opacity: 0.78;
+.cloud-row.is-bound:not(.selected) {
+  background: color-mix(in srgb, var(--panel) 78%, var(--bg));
+}
+
+.cloud-row.is-bound:not(.selected) .cloud-name {
+  color: color-mix(in srgb, var(--ink) 84%, var(--muted));
 }
 
 .cloud-radio {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  border: 1.5px solid var(--muted);
+  border: 1.5px solid color-mix(in srgb, var(--muted) 68%, var(--line));
+  background: var(--panel);
   display: grid;
   place-items: center;
   flex: 0 0 auto;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cloud-row:hover .cloud-radio {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--muted));
 }
 
 .cloud-row.selected .cloud-radio {
   border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 .cloud-row.selected .cloud-radio::after {
   content: '';
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--panel);
 }
 
 .cloud-badge {
@@ -8314,7 +8482,8 @@ button.dock-save:hover:not(:disabled) {
 
 .cloud-name {
   font-size: 0.86rem;
-  font-weight: 650;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -8324,44 +8493,51 @@ button.dock-save:hover:not(:disabled) {
 .cloud-meta {
   margin-top: 2px;
   font-size: 0.74rem;
+  line-height: 1.25;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .cloud-pill {
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
+  line-height: 1.2;
   flex: 0 0 auto;
 }
 
 .cloud-pill.synced {
-  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   color: var(--accent);
 }
 
 .cloud-pill.empty {
   background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   color: var(--muted);
 }
 
 .cloud-open-btn {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
   background: var(--panel);
   color: var(--ink);
   cursor: pointer;
   flex: 0 0 auto;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
 }
 
 .cloud-open-btn:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
   color: var(--accent);
 }
 

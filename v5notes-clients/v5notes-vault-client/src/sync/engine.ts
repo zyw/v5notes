@@ -1270,6 +1270,22 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     return api.listVersions(vaultId, path)
   }
 
+  async function unbindLocal(): Promise<SyncEngineStatus> {
+    await hydrateRetryQueue()
+    const config = await readVaultJson()
+    config.binding.cloudVaultId = null
+    config.binding.lastCursor = null
+    await writeVaultJson(config)
+    await writeSyncState({ schemaVersion: SYNC_STATE_SCHEMA_VERSION, files: {} })
+    retryQueue.load(null)
+    await persistRetryQueue()
+    overQuota = false
+    conflictPaths = []
+    skippedTooLarge = []
+    setStatus('idle', '已解除云端绑定', null)
+    return getStatusSnapshot(config)
+  }
+
   function getStatusSnapshot(config?: VaultJson): SyncEngineStatus {
     return {
       status,
@@ -1287,6 +1303,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
 
   return {
     bind,
+    unbindLocal,
     pushPull,
     flushRetryQueue,
     startBackgroundSync,

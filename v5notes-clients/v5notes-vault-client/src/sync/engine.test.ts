@@ -1151,3 +1151,62 @@ describe('push 409 conflict resolution & self-healing', () => {
     expect(updatedState.files).toEqual({})
   })
 })
+
+describe('unbindLocal', () => {
+  it('clears cloud binding, sync state, and retry queue while keeping local note files intact', async () => {
+    metaFiles.clear()
+    const { fs, files } = makeFs({ 'keep-me.md': '# local note' })
+    const boundConfig = makeVaultJson()
+    boundConfig.binding.cloudVaultId = '9001'
+    boundConfig.binding.lastCursor = '555'
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(boundConfig))
+    metaFiles.set(`${ROOT}/.v5notes/sync-state.json`, JSON.stringify({
+      schemaVersion: 1,
+      files: {
+        'keep-me.md': {
+          fileId: 'f-1',
+          identityKey: 'keep-me.md',
+          localHash: 'sha256:' + 'a'.repeat(64),
+          remoteRev: 2,
+          status: 'clean',
+          size: 12,
+          mtimeMs: 0,
+        },
+      },
+    }))
+    metaFiles.set(`${ROOT}/.v5notes/retry-queue.json`, JSON.stringify({
+      schemaVersion: 1,
+      items: [{
+        id: 'retry-1',
+        kind: 'push',
+        path: 'keep-me.md',
+        attempts: 1,
+        nextAttemptAt: 0,
+        lastError: 'network',
+        lastErrorCode: null,
+        createdAt: 0,
+        dead: false,
+      }],
+    }))
+
+    const api = makeApi()
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.unbindLocal()
+
+    expect(status.status).toBe('idle')
+    expect(status.cloudVaultId).toBeNull()
+    expect(status.lastCursor).toBeNull()
+    expect(status.retryQueueSize).toBe(0)
+    expect(files.get('keep-me.md')).toBe('# local note')
+
+    const savedConfig = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/vault.json`)!) as VaultJson
+    expect(savedConfig.binding.cloudVaultId).toBeNull()
+    expect(savedConfig.binding.lastCursor).toBeNull()
+
+    const savedState = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(savedState.files).toEqual({})
+
+    const savedQueue = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/retry-queue.json`)!)
+    expect(savedQueue.items).toEqual([])
+  })
+})

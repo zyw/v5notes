@@ -4,14 +4,24 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useAccount } from './account'
 import { countActiveSharesByRootPath, usePublish } from './publish'
-import { findUnsyncedCloudVaults, listCloudVaults, pruneLocalCloudMap, useSyncCoordinator, type VaultSpaceSummary } from './sync'
+import {
+  deleteCloudVault,
+  findUnsyncedCloudVaults,
+  listCloudVaults,
+  pruneLocalCloudMap,
+  renameCloudVault,
+  useSyncCoordinator,
+  type VaultSpaceSummary,
+} from './sync'
 import WelcomeView from './views/WelcomeView.vue'
 import VaultHubView from './views/VaultHubView.vue'
 import SettingsView from './views/SettingsView.vue'
 import WorkspaceView from './views/WorkspaceView.vue'
 import VaultBadge from './components/VaultBadge.vue'
 import CloudPullDialog from './components/CloudPullDialog.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
 import CreateVaultDialog from './components/CreateVaultDialog.vue'
+import NameDialog from './components/NameDialog.vue'
 import GlobalSearchModal from './components/GlobalSearchModal.vue'
 import VaultAppearanceDialog from './components/VaultAppearanceDialog.vue'
 import VaultQuickSwitcher from './components/VaultQuickSwitcher.vue'
@@ -88,6 +98,10 @@ const cloudPullOpen = ref(false)
 const cloudPullPreselect = ref<string | null>(null)
 const cloudVaults = ref<VaultSpaceSummary[]>([])
 const localCloudMap = ref<Map<string, string>>(new Map())
+const renameCloudTarget = ref<VaultSpaceSummary | null>(null)
+const renameCloudError = ref<string | null>(null)
+const deleteCloudTarget = ref<VaultSpaceSummary | null>(null)
+const cloudActionBusy = ref(false)
 const scanDialogOpen = ref(false)
 const quickSwitcherOpen = ref(false)
 const globalSearchOpen = ref(false)
@@ -389,6 +403,66 @@ function handleCloudPulled(opened: OpenedVault) {
   showAppToast(`已从云端拉取「${opened.name}」`, 3000)
 }
 
+function openRenameCloudDialog(target: VaultSpaceSummary) {
+  renameCloudError.value = null
+  renameCloudTarget.value = target
+}
+
+async function confirmRenameCloudVault(rawName: string) {
+  const target = renameCloudTarget.value
+  if (!target || cloudActionBusy.value) return
+  const trimmed = rawName.trim()
+  if (!trimmed) {
+    renameCloudError.value = '请输入云端库名称'
+    return
+  }
+  if (trimmed.length > 100) {
+    renameCloudError.value = '名称不能超过 100 个字符'
+    return
+  }
+  if (trimmed === target.name) {
+    renameCloudTarget.value = null
+    return
+  }
+  cloudActionBusy.value = true
+  renameCloudError.value = null
+  try {
+    const updated = await renameCloudVault(account, target.vaultId, trimmed)
+    cloudVaults.value = cloudVaults.value.map(v =>
+      v.vaultId === updated.vaultId ? { ...v, name: updated.name } : v,
+    )
+    renameCloudTarget.value = null
+    showAppToast(`已重命名为「${updated.name}」`)
+  } catch (error) {
+    renameCloudError.value = explain(error)
+  } finally {
+    cloudActionBusy.value = false
+  }
+}
+
+function openDeleteCloudDialog(target: VaultSpaceSummary) {
+  deleteCloudTarget.value = target
+}
+
+async function confirmDeleteCloudVault() {
+  const target = deleteCloudTarget.value
+  if (!target || cloudActionBusy.value) return
+  cloudActionBusy.value = true
+  banner.value = null
+  try {
+    await deleteCloudVault(account, target.vaultId)
+    cloudVaults.value = cloudVaults.value.filter(v => v.vaultId !== target.vaultId)
+    deleteCloudTarget.value = null
+    void account.refreshProfileAndPlan()
+    showAppToast(`已删除云端库「${target.name}」`)
+  } catch (error) {
+    deleteCloudTarget.value = null
+    banner.value = explain(error)
+  } finally {
+    cloudActionBusy.value = false
+  }
+}
+
 async function switchToVault(rootPath: string): Promise<void> {
   addMenuOpen.value = false
   hoveredVaultId.value = null
@@ -594,6 +668,48 @@ async function openVaultSharesFromHub(rootPath: string) {
   } catch (error) {
     banner.value = explain(error)
   }
+}
+
+async function openVaultSyncFromHub(rootPath: string) {
+  try {
+    const opened = await vaultWorkspace.openForSettings(rootPath)
+    settingsVault.value = opened
+    sync.vault.value = opened
+    page.value = 'settings'
+    await nextTick()
+    settingsRef.value?.navigateToSection('vault', 'v-sync')
+  } catch (error) {
+    banner.value = explain(error)
+  }
+}
+
+function handleCloudVaultsChanged(payload?: { deletedCloudVaultId?: string; renamed?: VaultSpaceSummary }) {
+  if (payload?.renamed) {
+    const updated = payload.renamed
+    cloudVaults.value = cloudVaults.value.map(v =>
+      v.vaultId === updated.vaultId ? { ...v, name: updated.name } : v,
+    )
+    showAppToast(`云端库已重命名为「${updated.name}」`)
+  }
+  if (payload?.deletedCloudVaultId) {
+    const deletedId = payload.deletedCloudVaultId
+    cloudVaults.value = cloudVaults.value.filter(v => v.vaultId !== deletedId)
+    if (localCloudMap.value.has(deletedId)) {
+      const next = new Map(localCloudMap.value)
+      next.delete(deletedId)
+      localCloudMap.value = next
+    }
+    if (vault.value?.config.binding?.cloudVaultId === deletedId) {
+      vault.value.config.binding.cloudVaultId = null
+      vault.value.config.binding.lastCursor = null
+    }
+    if (settingsVault.value?.config.binding?.cloudVaultId === deletedId) {
+      settingsVault.value.config.binding.cloudVaultId = null
+      settingsVault.value.config.binding.lastCursor = null
+    }
+    showAppToast('已删除云端库并解除本地绑定，本地笔记已保留')
+  }
+  void refreshCloudVaults()
 }
 
 function onVaultDeletedFromSettings(rootPath: string) {
@@ -1138,6 +1254,8 @@ function onWindowKeydown(event: KeyboardEvent) {
     event.key === 'Escape' &&
     !createOpen.value &&
     !cloudPullOpen.value &&
+    !renameCloudTarget.value &&
+    !deleteCloudTarget.value &&
     !scanDialogOpen.value &&
     !quickSwitcherOpen.value &&
     !globalSearchOpen.value &&
@@ -1462,13 +1580,17 @@ onUnmounted(() => {
           :cloud-vaults="cloudVaults"
           :local-cloud-map="localCloudMap"
           :share-counts="hubShareCounts"
+          :cloud-action-busy="cloudActionBusy"
           @back="page = 'workspace'"
           @create="openCreateDialog"
           @pull-cloud="openCloudPullDialog($event)"
+          @rename-cloud="openRenameCloudDialog"
+          @delete-cloud="openDeleteCloudDialog"
           @open-existing="openExistingVault"
           @scan="openScanDialog"
           @reprobe="probeAllEntries"
           @open-vault="switchToVault"
+          @open-vault-sync="openVaultSyncFromHub"
           @open-vault-shares="openVaultSharesFromHub"
           @toggle-pin="togglePin"
           @toggle-hidden="toggleHidden"
@@ -1499,6 +1621,7 @@ onUnmounted(() => {
           @switch-vault="switchVaultFromSettings"
           @delete-vault="onVaultDeletedFromSettings"
           @appearance-changed="colorRevision += 1"
+          @cloud-vaults-changed="handleCloudVaultsChanged"
           @open-note="handleGlobalOpenNote({ ...$event, edit: false })"
         />
 
@@ -1646,6 +1769,29 @@ onUnmounted(() => {
       @close="cloudPullOpen = false"
       @open-local="handleCloudOpenLocal"
       @pulled="handleCloudPulled"
+    />
+
+    <NameDialog
+      :open="renameCloudTarget !== null"
+      title="重命名云端库"
+      label="新名称"
+      :initial-value="renameCloudTarget?.name ?? ''"
+      submit-label="保存"
+      :busy="cloudActionBusy"
+      :error="renameCloudError"
+      @cancel="renameCloudTarget = null"
+      @submit="confirmRenameCloudVault"
+    />
+
+    <ConfirmDialog
+      :open="deleteCloudTarget !== null"
+      :title="`永久删除云端库「${deleteCloudTarget?.name ?? ''}」？`"
+      message="将删除该云端库的所有云端笔记与同步记录并释放空间，且无法恢复。任何已拉取到本地的文件不会被删除。"
+      confirm-label="确认删除"
+      :busy="cloudActionBusy"
+      danger
+      @cancel="deleteCloudTarget = null"
+      @confirm="confirmDeleteCloudVault"
     />
 
     <VaultAppearanceDialog
