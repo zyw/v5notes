@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +38,9 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     /** Max changes per manifest page; client pages via hasMore until exhausted (design §8.2). */
     public static final int MANIFEST_PAGE_LIMIT = 500;
 
+    /** Default per-file retained version snapshots when not configured. */
+    public static final int DEFAULT_MAX_VERSIONS_PER_FILE = 20;
+
     /** Fixed-size striped locks to serialize concurrent createVault quota checks without unbounded growth. */
     private static final int USER_CREATE_LOCK_STRIPES = 256;
     private final Object[] userCreateLocks = initLockStripes(USER_CREATE_LOCK_STRIPES);
@@ -48,6 +52,8 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     private final IVaultAssetService assetService;
     private final ObjectProvider<TransactionTemplate> transactionTemplateProvider;
     private final ObjectProvider<IVaultQuotaService> quotaServiceProvider;
+    private final ObjectProvider<VaultFileVersionMapper> fileVersionMapperProvider;
+    private final int maxVersionsPerFile;
 
     public VaultSyncServiceImpl(VaultSpaceMapper spaceMapper,
                                 VaultReplicaMapper replicaMapper,
@@ -57,7 +63,6 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         this(spaceMapper, replicaMapper, fileMapper, changeMapper, assetService, null, null);
     }
 
-    @Autowired
     public VaultSyncServiceImpl(VaultSpaceMapper spaceMapper,
                                 VaultReplicaMapper replicaMapper,
                                 VaultFileMapper fileMapper,
@@ -65,6 +70,20 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
                                 IVaultAssetService assetService,
                                 ObjectProvider<TransactionTemplate> transactionTemplateProvider,
                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider) {
+        this(spaceMapper, replicaMapper, fileMapper, changeMapper, assetService,
+            transactionTemplateProvider, quotaServiceProvider, null, DEFAULT_MAX_VERSIONS_PER_FILE);
+    }
+
+    @Autowired
+    public VaultSyncServiceImpl(VaultSpaceMapper spaceMapper,
+                                VaultReplicaMapper replicaMapper,
+                                VaultFileMapper fileMapper,
+                                VaultChangeMapper changeMapper,
+                                IVaultAssetService assetService,
+                                ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+                                ObjectProvider<IVaultQuotaService> quotaServiceProvider,
+                                ObjectProvider<VaultFileVersionMapper> fileVersionMapperProvider,
+                                @Value("${v5notes.vault.version-history.max-per-file:20}") int maxVersionsPerFile) {
         this.spaceMapper = spaceMapper;
         this.replicaMapper = replicaMapper;
         this.fileMapper = fileMapper;
@@ -72,6 +91,8 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         this.assetService = assetService;
         this.transactionTemplateProvider = transactionTemplateProvider;
         this.quotaServiceProvider = quotaServiceProvider;
+        this.fileVersionMapperProvider = fileVersionMapperProvider;
+        this.maxVersionsPerFile = Math.max(1, maxVersionsPerFile);
     }
 
     @Override
@@ -161,6 +182,10 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             }
         }
         changeMapper.delete(new LambdaQueryWrapper<VaultChange>().eq(VaultChange::getVaultId, vaultId));
+        VaultFileVersionMapper versionMapper = fileVersionMapper();
+        if (versionMapper != null) {
+            versionMapper.delete(new LambdaQueryWrapper<VaultFileVersion>().eq(VaultFileVersion::getVaultId, vaultId));
+        }
         space.setUsedBytes(0L);
         space.setUpdateTime(LocalDateTime.now());
         spaceMapper.updateById(space);
@@ -454,6 +479,10 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         space.setUsedBytes(Math.max(0, used + delta));
         spaceMapper.updateById(space);
 
+        if (!isAsset) {
+            recordFileVersionSnapshot(file, new String(bytes, StandardCharsets.UTF_8), now);
+        }
+
         VaultChange change = appendChange(vaultId, file.getId(), "upsert", file.getPath(), null,
             file.getContentHash(), file.getSizeBytes(), file.getRev());
         return toMeta(file, change.getId());
@@ -473,8 +502,21 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.FILE_NOT_FOUND, "文件不存在");
         }
         if (rev != null && !Objects.equals(file.getRev(), rev)) {
-            // Requested rev no longer current (design §8.2): surface the live metadata so
-            // the client can decide to refetch instead of silently writing stale content.
+            VaultFileVersion snapshot = findFileVersion(vaultId, file.getId(), rev);
+            if (snapshot != null && !"asset".equals(snapshot.getFileType())) {
+                VaultFileContentVo historical = new VaultFileContentVo();
+                historical.setFileId(String.valueOf(file.getId()));
+                historical.setPath(file.getPath());
+                historical.setRemoteRev(snapshot.getRev());
+                historical.setContentHash(snapshot.getContentHash());
+                historical.setSize(snapshot.getSizeBytes());
+                historical.setType(snapshot.getFileType());
+                String snapshotBody = fileVersionMapper().selectContentById(snapshot.getId());
+                historical.setBody(snapshotBody == null ? "" : snapshotBody);
+                return historical;
+            }
+            // Requested rev no longer current and no retained snapshot (design §8.2):
+            // surface live metadata so sync clients refetch instead of writing stale bytes.
             throw conflict(file);
         }
         VaultFileContentVo vo = new VaultFileContentVo();
@@ -607,13 +649,97 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     @Override
     public List<VaultFileVersionVo> listFileVersions(Long userId, Long vaultId, String path) {
         requireOwnedVault(userId, vaultId);
-        // Validate path so clients get consistent errors; history storage is deferred.
+        VaultPathRules.NormalizedVaultPath normalized;
         try {
-            VaultPathRules.normalize(path);
+            normalized = VaultPathRules.normalize(path);
         } catch (IllegalArgumentException ex) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, ex.getMessage());
         }
-        return List.of();
+        VaultFile file = findLiveByIdentity(vaultId, normalized.identityKey());
+        if (file == null) {
+            return List.of();
+        }
+        VaultFileVersionMapper versionMapper = fileVersionMapper();
+        if (versionMapper == null) {
+            return List.of();
+        }
+        List<VaultFileVersion> rows = versionMapper.selectList(new LambdaQueryWrapper<VaultFileVersion>()
+            .eq(VaultFileVersion::getVaultId, vaultId)
+            .eq(VaultFileVersion::getFileId, file.getId())
+            .orderByDesc(VaultFileVersion::getRev));
+        if (rows == null || rows.isEmpty()) {
+            if ("asset".equals(file.getFileType())) {
+                return List.of();
+            }
+            VaultFileVersionVo currentOnly = new VaultFileVersionVo();
+            currentOnly.setFileId(String.valueOf(file.getId()));
+            currentOnly.setRev(nullToZero(file.getRev()));
+            currentOnly.setContentHash(file.getContentHash());
+            currentOnly.setSize(nullToZero(file.getSizeBytes()));
+            currentOnly.setCapturedAt(file.getUpdateTime() != null ? file.getUpdateTime() : file.getCreateTime());
+            return List.of(currentOnly);
+        }
+        List<VaultFileVersionVo> out = new ArrayList<>(rows.size());
+        for (VaultFileVersion row : rows) {
+            VaultFileVersionVo vo = new VaultFileVersionVo();
+            vo.setFileId(String.valueOf(row.getFileId()));
+            vo.setRev(nullToZero(row.getRev()));
+            vo.setContentHash(row.getContentHash());
+            vo.setSize(nullToZero(row.getSizeBytes()));
+            vo.setCapturedAt(row.getCapturedAt());
+            out.add(vo);
+        }
+        return out;
+    }
+
+    private VaultFileVersionMapper fileVersionMapper() {
+        return fileVersionMapperProvider == null ? null : fileVersionMapperProvider.getIfAvailable();
+    }
+
+    private VaultFileVersion findFileVersion(Long vaultId, Long fileId, Long rev) {
+        VaultFileVersionMapper versionMapper = fileVersionMapper();
+        if (versionMapper == null) {
+            return null;
+        }
+        return versionMapper.selectOne(new LambdaQueryWrapper<VaultFileVersion>()
+            .eq(VaultFileVersion::getVaultId, vaultId)
+            .eq(VaultFileVersion::getFileId, fileId)
+            .eq(VaultFileVersion::getRev, rev)
+            .last("LIMIT 1"));
+    }
+
+    private void recordFileVersionSnapshot(VaultFile file, String textContent, Date capturedAt) {
+        VaultFileVersionMapper versionMapper = fileVersionMapper();
+        if (versionMapper == null || file.getId() == null || file.getRev() == null) {
+            return;
+        }
+        VaultFileVersion snapshot = new VaultFileVersion();
+        snapshot.setId(IdWorker.getId());
+        snapshot.setVaultId(file.getVaultId());
+        snapshot.setFileId(file.getId());
+        snapshot.setRev(file.getRev());
+        snapshot.setFileType(file.getFileType());
+        snapshot.setContentHash(file.getContentHash());
+        snapshot.setSizeBytes(file.getSizeBytes());
+        snapshot.setContent(textContent);
+        snapshot.setCapturedAt(capturedAt);
+        versionMapper.insert(snapshot);
+
+        List<VaultFileVersion> retained = versionMapper.selectList(new LambdaQueryWrapper<VaultFileVersion>()
+            .select(VaultFileVersion::getId, VaultFileVersion::getRev)
+            .eq(VaultFileVersion::getVaultId, file.getVaultId())
+            .eq(VaultFileVersion::getFileId, file.getId())
+            .orderByDesc(VaultFileVersion::getRev));
+        if (retained != null && retained.size() > maxVersionsPerFile) {
+            List<Long> excessIds = retained.subList(maxVersionsPerFile, retained.size()).stream()
+                .map(VaultFileVersion::getId)
+                .filter(Objects::nonNull)
+                .toList();
+            if (!excessIds.isEmpty()) {
+                versionMapper.delete(new LambdaQueryWrapper<VaultFileVersion>()
+                    .in(VaultFileVersion::getId, excessIds));
+            }
+        }
     }
 
     private VaultQuotaVo buildQuota(Long userId) {

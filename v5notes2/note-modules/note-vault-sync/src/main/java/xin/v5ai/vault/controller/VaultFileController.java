@@ -71,7 +71,7 @@ public class VaultFileController extends BaseController {
         return R.ok(vaultSyncService.getContent(LoginHelper.getUserId(), parseVaultId(vaultId), path, rev));
     }
 
-    /** Phase 5 stub — returns empty until version retention is persisted. */
+    /** Returns retained historical snapshots for a file, newest revision first. */
     @GetMapping("/files/versions")
     public R<List<VaultFileVersionVo>> versions(@PathVariable String vaultId,
                                                 @RequestParam("path") String path) {

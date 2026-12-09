@@ -5,8 +5,7 @@ import lombok.Data;
 import java.util.Date;
 
 /**
- * Phase 5 stub for optional version history (design §8.3 / Phase 5).
- * Full retention is deferred; API returns an empty list until implemented.
+ * Historical version metadata for note/config files (design §8.3).
  */
 @Data
 public class VaultFileVersionVo {
