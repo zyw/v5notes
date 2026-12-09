@@ -45,6 +45,7 @@ import type {
   SyncStatus,
   VaultChange,
   VaultReplicaInfo,
+  VaultFileContent,
   VaultFileVersion,
   VaultQuota,
 } from './types'
@@ -1274,6 +1275,13 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     return api.listVersions(vaultId, path)
   }
 
+  async function getFileVersionContent(path: string, rev: number): Promise<VaultFileContent | null> {
+    const config = await readVaultJson()
+    const vaultId = config.binding.cloudVaultId
+    if (!vaultId) return null
+    return api.getContent(vaultId, path, rev)
+  }
+
   async function unbindLocal(): Promise<SyncEngineStatus> {
     await hydrateRetryQueue()
     const config = await readVaultJson()
@@ -1319,6 +1327,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     kickReplica,
     describeFileHash,
     listFileVersions,
+    getFileVersionContent,
     getRetryQueue: () => retryQueue.list(),
     getStatus: () => getStatusSnapshot(),
     subscribe(listener: (s: SyncEngineStatus) => void) {

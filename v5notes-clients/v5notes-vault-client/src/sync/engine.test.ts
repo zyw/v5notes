@@ -30,6 +30,7 @@ import type {
   VaultChange,
   VaultFileContent,
   VaultFileMeta,
+  VaultFileVersion,
   VaultManifest,
   VaultQuota,
 } from './types'
@@ -138,6 +139,7 @@ interface ApiOverrides {
   onDelete?: (args: { path: string; baseRev: number }) => VaultFileMeta | never
   onRename?: (args: { from: string; to: string; baseRev: number }) => VaultFileMeta | never
   onGetContent?: (path: string, rev?: number | null) => VaultFileContent
+  onListVersions?: (path: string) => VaultFileVersion[]
 }
 
 function makeApi(overrides: ApiOverrides = {}): VaultSyncApi & { calls: string[] } {
@@ -217,7 +219,9 @@ function makeApi(overrides: ApiOverrides = {}): VaultSyncApi & { calls: string[]
         maxFileBytes: 25 * 1024 * 1024,
       }
     },
-    async listFileVersions() {
+    async listVersions(_vaultId: string, path: string) {
+      calls.push(`versions:${path}`)
+      if (overrides.onListVersions) return overrides.onListVersions(path)
       return []
     },
   }
@@ -1208,5 +1212,55 @@ describe('unbindLocal', () => {
 
     const savedQueue = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/retry-queue.json`)!)
     expect(savedQueue.items).toEqual([])
+  })
+})
+
+describe('version history helpers', () => {
+  it('fetches file versions and specific revision content for a bound vault', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs()
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const versions: VaultFileVersion[] = [
+      { fileId: 'f-notes/demo.md', rev: 3, contentHash: 'sha256:' + '3'.repeat(64), size: 30, capturedAt: '2026-12-09T06:00:00Z' },
+      { fileId: 'f-notes/demo.md', rev: 2, contentHash: 'sha256:' + '2'.repeat(64), size: 20, capturedAt: '2026-12-09T05:00:00Z' },
+    ]
+    const api = makeApi({
+      onListVersions: () => versions,
+      onGetContent: (path, rev) => ({
+        fileId: 'f-' + path,
+        path,
+        remoteRev: rev ?? 1,
+        contentHash: 'sha256:' + '2'.repeat(64),
+        size: 20,
+        body: '# snapshot v2',
+        base64Body: null,
+      }),
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const list = await engine.listFileVersions('notes/demo.md')
+    expect(list).toEqual(versions)
+    expect(api.calls).toContain('versions:notes/demo.md')
+
+    const snapshot = await engine.getFileVersionContent('notes/demo.md', 2)
+    expect(snapshot?.remoteRev).toBe(2)
+    expect(snapshot?.body).toBe('# snapshot v2')
+    expect(api.calls).toContain('content:notes/demo.md:2')
+  })
+
+  it('returns empty list and null snapshot when the vault is unbound', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs()
+    const unbound = makeVaultJson()
+    unbound.binding.cloudVaultId = null
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(unbound))
+
+    const api = makeApi()
+    const engine = createSyncEngine(makeDeps(fs, api))
+
+    expect(await engine.listFileVersions('notes/demo.md')).toEqual([])
+    expect(await engine.getFileVersionContent('notes/demo.md', 2)).toBeNull()
+    expect(api.calls).toEqual([])
   })
 })

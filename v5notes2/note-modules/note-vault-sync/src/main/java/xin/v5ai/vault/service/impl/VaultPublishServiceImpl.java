@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.redisson.api.RAtomicLong;
 import org.redisson.api.RedissonClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -106,9 +108,12 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private final VaultPublishReviewNotifier reviewNotifier;
     private final VaultPublishReviewLogMapper reviewLogMapper;
     private final VaultUserQuotaMapper userQuotaMapper;
+    private static final Logger log = LoggerFactory.getLogger(VaultPublishServiceImpl.class);
+    static final int MAX_FALLBACK_RATE_KEYS = 4096;
+
     private final VaultPublishReportMapper reportMapper;
     private final VaultContentModerationService moderationService;
-    private final ConcurrentHashMap<String, Deque<Long>> fallbackRateWindows = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, FallbackRateBucket> fallbackRateWindows = new ConcurrentHashMap<>();
 
     @Autowired
     public VaultPublishServiceImpl(
@@ -332,6 +337,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 throw new IllegalStateException("SHA-256 unavailable", ex);
             }
         }
+        log.warn("v5notes.vault.publish.unlock-secret 未配置，当前使用进程内随机密钥签发解锁凭证；重启或多实例部署将导致既有解锁凭证失效");
         byte[] bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         return bytes;
@@ -1622,16 +1628,65 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 // Redis 不可用时降级为进程内滑动窗口限流
             }
         }
-        long now = System.currentTimeMillis();
-        Deque<Long> deque = fallbackRateWindows.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (deque) {
-            while (!deque.isEmpty() && now - deque.peekFirst() > windowMs) {
-                deque.pollFirst();
+        enforceFallbackSlidingWindow(key, limit, windowMs, System.currentTimeMillis(), message);
+    }
+
+    void enforceFallbackSlidingWindow(String key, int limit, long windowMs, long now, String message) {
+        if (fallbackRateWindows.size() >= MAX_FALLBACK_RATE_KEYS && !fallbackRateWindows.containsKey(key)) {
+            pruneFallbackRateWindows(now);
+        }
+        FallbackRateBucket bucket = fallbackRateWindows.computeIfAbsent(key, k -> new FallbackRateBucket(windowMs, now));
+        synchronized (bucket) {
+            bucket.windowMs = windowMs;
+            bucket.lastAccessMs = now;
+            while (!bucket.timestamps.isEmpty() && now - bucket.timestamps.peekFirst() > windowMs) {
+                bucket.timestamps.pollFirst();
             }
-            if (deque.size() >= limit) {
+            if (bucket.timestamps.size() >= limit) {
                 throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, message);
             }
-            deque.addLast(now);
+            bucket.timestamps.addLast(now);
+        }
+    }
+
+    int getFallbackRateWindowSize() {
+        return fallbackRateWindows.size();
+    }
+
+    private void pruneFallbackRateWindows(long now) {
+        for (Map.Entry<String, FallbackRateBucket> entry : fallbackRateWindows.entrySet()) {
+            FallbackRateBucket bucket = entry.getValue();
+            boolean emptyAfterPrune;
+            synchronized (bucket) {
+                while (!bucket.timestamps.isEmpty() && now - bucket.timestamps.peekFirst() > bucket.windowMs) {
+                    bucket.timestamps.pollFirst();
+                }
+                emptyAfterPrune = bucket.timestamps.isEmpty();
+            }
+            if (emptyAfterPrune) {
+                fallbackRateWindows.remove(entry.getKey(), bucket);
+            }
+        }
+        int excess = fallbackRateWindows.size() - (MAX_FALLBACK_RATE_KEYS - 1);
+        if (excess <= 0) {
+            return;
+        }
+        List<Map.Entry<String, FallbackRateBucket>> entries = new ArrayList<>(fallbackRateWindows.entrySet());
+        entries.sort(Comparator.comparingLong(e -> e.getValue().lastAccessMs));
+        for (int i = 0; i < excess && i < entries.size(); i++) {
+            Map.Entry<String, FallbackRateBucket> victim = entries.get(i);
+            fallbackRateWindows.remove(victim.getKey(), victim.getValue());
+        }
+    }
+
+    private static final class FallbackRateBucket {
+        final Deque<Long> timestamps = new ArrayDeque<>();
+        volatile long windowMs;
+        volatile long lastAccessMs;
+
+        FallbackRateBucket(long windowMs, long lastAccessMs) {
+            this.windowMs = windowMs;
+            this.lastAccessMs = lastAccessMs;
         }
     }
 

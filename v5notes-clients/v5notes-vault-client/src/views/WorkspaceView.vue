@@ -11,6 +11,7 @@ import { listPendingMcpApprovals, subscribeMcpApprovals, type McpApprovalRequest
 import EditorModeDock from '../components/EditorModeDock.vue'
 import EditorPalette from '../components/EditorPalette.vue'
 import NoteShareDialog from '../components/NoteShareDialog.vue'
+import NoteVersionHistoryDialog from '../components/NoteVersionHistoryDialog.vue'
 import VaultBadge from '../components/VaultBadge.vue'
 import type { useAccount } from '../account/useAccount'
 import type { PublishHandle } from '../publish'
@@ -137,6 +138,22 @@ const emit = defineEmits<{
 }>()
 
 const shareDialogOpen = ref(false)
+const versionHistoryOpen = ref(false)
+
+async function handleRestoreVersion(restoredContent: string, rev: number) {
+  if (!selectedPath.value) return
+  if (restoredContent === content.value) {
+    versionHistoryOpen.value = false
+    showToast(`当前内容已与版本 v${rev} 一致`)
+    return
+  }
+  content.value = restoredContent
+  const saved = await saveCurrent()
+  if (saved) {
+    versionHistoryOpen.value = false
+    showToast(`已恢复到版本 v${rev}`)
+  }
+}
 const currentNotePublished = computed(() => {
   if (!selectedPath.value || !props.publish) return false
   return Boolean(
@@ -2148,7 +2165,7 @@ function onKeydown(event: KeyboardEvent) {
     if (sidebarMenuOpen.value) sidebarMenuOpen.value = false
     if (createMenuOpen.value) closeCreateMenu()
   }
-  const modalBlocking = !!nameDialog.value || !!confirmDialog.value || attachmentOpen.value || !!vaultFilePicker.value
+  const modalBlocking = !!nameDialog.value || !!confirmDialog.value || attachmentOpen.value || !!vaultFilePicker.value || shareDialogOpen.value || versionHistoryOpen.value
   if (!modalBlocking && matchesShortcut(event, getShortcutChord('app.sync'))) {
     event.preventDefault()
     void triggerSync()
@@ -3015,6 +3032,21 @@ defineExpose({
             </button>
 
             <button
+              v-if="props.sync && selectedPath"
+              type="button"
+              class="toolbar-icon history-btn"
+              aria-label="版本历史"
+              title="查看云端版本历史"
+              @click="versionHistoryOpen = true"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M4.2 10a5.8 5.8 0 1 0 1.7-4.1L4 7.8" />
+                <path d="M4 4.5v3.3h3.3" />
+                <path d="M10 6.8v3.5l2.4 1.5" />
+              </svg>
+            </button>
+
+            <button
               v-if="props.sync"
               type="button"
               class="toolbar-icon sync-btn"
@@ -3465,6 +3497,20 @@ defineExpose({
       @open-login="shareDialogOpen = false; emit('open-login')"
       @open-site-settings="shareDialogOpen = false; emit('open-site-settings')"
       @open-share-manager="shareDialogOpen = false; emit('open-share-manager')"
+    />
+
+    <NoteVersionHistoryDialog
+      v-if="props.sync && selectedPath"
+      :open="versionHistoryOpen"
+      :engine="props.sync.currentEngine()"
+      :logged-in="Boolean(props.sync.loggedIn.value)"
+      :cloud-vault-id="props.sync.syncStatus.value?.cloudVaultId || null"
+      :note-path="selectedPath"
+      :note-title="noteTitle"
+      :current-content="content"
+      @close="versionHistoryOpen = false"
+      @restore="handleRestoreVersion"
+      @open-settings="versionHistoryOpen = false; emit('settings')"
     />
 
     <EditorContextMenu
