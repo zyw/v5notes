@@ -227,15 +227,6 @@ const pendingSelection = ref<AiSelectionSnapshot | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const draggingFiles = ref(false)
 
-function formatSelectionPreview(text: string): string {
-  const compact = text.replace(/\s+/g, ' ').trim()
-  return compact.length > 42 ? `${compact.slice(0, 42)}…` : compact
-}
-
-function clearPendingSelection() {
-  pendingSelection.value = null
-}
-
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -897,16 +888,12 @@ async function runGeneration(
   }
 
   const contextPrefix = isRepair ? '' : await buildContextPrefix(userPrompt)
-  const selectionPrefix = selectionContext
-    ? `[选中片段（来自 ${selectionContext.notePath}）]\n${selectionContext.text}`
-    : ''
   const textAttachmentPrefix = attachments
     .filter(a => a.kind === 'text' && a.textContent != null)
     .map(a => `[附件：${a.name}]\n${a.textContent}`)
     .join('\n\n')
   const combinedPrefix = [
     contextPrefix ? contextPrefix.replace(/\n\n---\n$/, '') : '',
-    selectionPrefix,
     textAttachmentPrefix,
   ]
     .filter(Boolean)
@@ -1229,9 +1216,16 @@ function attachSelection(snapshot: AiSelectionSnapshot) {
   errorText.value = null
   pendingSelection.value = snapshot
   closeAllMenus()
-  showNotice('已附带选中片段到输入框')
+  draft.value = draft.value.trim()
+    ? `${draft.value.trimEnd()}\n\n${snapshot.text}`
+    : snapshot.text
+  showNotice('已发送到 AI 对话框')
   void nextTick(() => {
-    textareaRef.value?.focus()
+    const el = textareaRef.value
+    if (!el) return
+    el.focus()
+    const pos = draft.value.length
+    el.setSelectionRange(pos, pos)
   })
 }
 
@@ -1239,14 +1233,13 @@ async function handleSend() {
   const text = draft.value.trim()
   const attachments = [...pendingAttachments.value]
   const selectionCtx = pendingSelection.value
-  if ((!text && !attachments.length && !selectionCtx) || streaming.value) return
+  if ((!text && !attachments.length) || streaming.value) return
   mentionOpen.value = false
   closeAllMenus()
   draft.value = ''
   pendingAttachments.value = []
   pendingSelection.value = null
-  const fallbackPrompt = selectionCtx ? '请分析并优化这段选中内容' : '请分析附件内容'
-  await runGeneration(text || fallbackPrompt, mode.value, false, attachments, selectionCtx)
+  await runGeneration(text || '请分析附件内容', mode.value, false, attachments, selectionCtx)
 }
 
 function handleKeydown(ev: KeyboardEvent) {
@@ -1711,28 +1704,6 @@ async function handleApproval(id: string, approved: boolean) {
           </svg>
         </button>
       </div>
-      <div v-if="pendingSelection" class="ai-selection-bar" aria-label="已附带的编辑器选区">
-        <div class="ai-selection-chip" :title="pendingSelection.text">
-          <svg class="ai-selection-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 7h14M5 12h10M5 17h12" />
-          </svg>
-          <span class="ai-selection-text">
-            选中片段：{{ formatSelectionPreview(pendingSelection.text) }}
-          </span>
-          <span class="ai-selection-len">{{ pendingSelection.text.length }} 字</span>
-          <button
-            type="button"
-            class="ai-att-remove"
-            aria-label="移除选中片段"
-            title="移除选中片段"
-            @click="clearPendingSelection"
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />
-            </svg>
-          </button>
-        </div>
-      </div>
       <div v-if="pendingAttachments.length" class="ai-attachments-bar" aria-label="已添加的附件">
         <div
           v-for="att in pendingAttachments"
@@ -1852,7 +1823,7 @@ async function handleApproval(id: string, approved: boolean) {
               v-else
               type="button"
               class="ai-send-btn"
-              :disabled="!draft.trim() && !pendingAttachments.length && !pendingSelection"
+              :disabled="!draft.trim() && !pendingAttachments.length"
               title="发送"
               aria-label="发送"
               @click="handleSend"
@@ -2665,43 +2636,6 @@ async function handleApproval(id: string, approved: boolean) {
 }
 .ai-file-input {
   display: none;
-}
-.ai-selection-bar {
-  display: flex;
-  min-width: 0;
-}
-.ai-selection-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 3px 4px 3px 7px;
-  border: 1px solid color-mix(in srgb, var(--accent, #2f5b48) 38%, var(--line, #d1d5db));
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--accent, #2f5b48) 7%, var(--panel, #fff));
-  color: var(--ink, #111827);
-  font-size: 11px;
-}
-.ai-selection-icon {
-  width: 13px;
-  height: 13px;
-  flex-shrink: 0;
-  fill: none;
-  stroke: var(--accent, #2f5b48);
-  stroke-width: 1.85;
-  stroke-linecap: round;
-}
-.ai-selection-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.ai-selection-len {
-  flex-shrink: 0;
-  font-size: 10px;
-  color: var(--muted, #6b7280);
 }
 .ai-attachments-bar {
   display: flex;
