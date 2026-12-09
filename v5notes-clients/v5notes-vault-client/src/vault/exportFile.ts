@@ -76,20 +76,11 @@ export function buildMarkdownDocument(note: ExportNoteContent): string {
   return note.markdown.endsWith('\n') ? note.markdown : `${note.markdown}\n`
 }
 
-/**
- * Export colours are deliberately fixed to Paper, independent of the editor
- * theme the user picked for reading.
- *
- * TODO(待开发): exporting in the selected editor theme. The editor theme reaches
- * the export only through CSS variables; the fixed `.v5md[data-theme='paper']`
- * blocks in both documents and the fixed page background below have to become
- * theme-driven (and the PDF/PNG renderer given the same variables) first.
- */
 export const EXPORT_HTML_THEME = 'paper'
 
 /**
  * A standalone HTML file: the editor theme CSS and KaTeX styles are inlined so
- * the page keeps its typography without network access.
+ * the page keeps its typography and colours without network access.
  */
 export function buildRenderedDocument(name: string, body: string, theme = EXPORT_HTML_THEME): string {
   return `<!doctype html>
@@ -100,17 +91,15 @@ export function buildRenderedDocument(name: string, body: string, theme = EXPORT
 <title>${escapeHtml(name)}</title>
 <style>${inlineStyles()}</style>
 <style>
-html { background: #ffffff; }
-body { margin: 0; padding: 48px 24px; background: #ffffff; color: #2c2c2c; font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+html { margin: 0; min-height: 100%; }
+body.v5md-export-shell { margin: 0; min-height: 100%; padding: 48px 24px; background: var(--v5-bg, #ffffff); color: var(--v5-fg, #2c2c2c); font-family: var(--v5-font-sans, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif); }
 .page { max-width: 760px; margin: 0 auto; }
 .page img { max-width: 100%; height: auto; }
 </style>
 </head>
-<body>
+<body class="v5md-host v5md v5md-export-shell" data-theme="${escapeHtml(theme)}">
 <main class="page">
-<div class="v5md-host v5md" data-theme="${escapeHtml(theme)}">
 ${body}
-</div>
 </main>
 </body>
 </html>
@@ -259,18 +248,25 @@ function sanitizeExportHtml(html: string): string {
   return doc.body.innerHTML
 }
 
+function resolveExportPageBackground(page: HTMLElement): string {
+  const bg = getComputedStyle(page).backgroundColor
+  if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') return bg
+  return '#ffffff'
+}
+
 async function mountExportPage(
   html: string,
   width: number,
   resolveAsset: (source: string) => string,
   loadImage: ImageDataLoader,
+  theme = EXPORT_HTML_THEME,
 ) {
   const page = document.createElement('div')
   page.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml')
-  // Fixed export palette (see EXPORT_HTML_THEME): PDF/PNG do not follow the
-  // editor theme yet, so the rasterised page keeps the same colours as HTML.
-  page.setAttribute('data-export-theme', EXPORT_HTML_THEME)
-  page.setAttribute('style', `box-sizing:border-box;width:${width}px;padding:48px 56px;background:#ffffff;color:#2c2c2c;`)
+  page.setAttribute('class', 'v5md-host v5md')
+  page.setAttribute('data-theme', theme)
+  page.setAttribute('data-export-theme', theme)
+  page.setAttribute('style', `box-sizing:border-box;width:${width}px;padding:48px 56px;background:var(--v5-bg, #ffffff);color:var(--v5-fg, #2c2c2c);`)
   page.innerHTML = sanitizeExportHtml(html)
   const missingImages = await inlineImages(page, resolveAsset, loadImage)
   const host = document.createElement('div')
@@ -373,7 +369,7 @@ function paintImages(context: CanvasRenderingContext2D, images: PaintedImage[], 
 async function rasterizePage(page: HTMLElement, width: number, height: number, scale: number): Promise<HTMLCanvasElement> {
   const images = paintableImages(page)
   const serialized = serializePage(page)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}">${serialized}</foreignObject></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject x="0" y="0" width="${width}" height="${height}"><style xmlns="http://www.w3.org/1999/xhtml">${inlineStyles()}</style>${serialized}</foreignObject></svg>`
   const image = new Image()
   await new Promise<void>((resolve, reject) => {
     image.onload = () => resolve()
@@ -385,7 +381,7 @@ async function rasterizePage(page: HTMLElement, width: number, height: number, s
   canvas.height = Math.round(height * scale)
   const context = canvas.getContext('2d')
   if (!context) throw new Error('当前环境不支持画布渲染')
-  context.fillStyle = '#ffffff'
+  context.fillStyle = resolveExportPageBackground(page)
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
   paintImages(context, images, scale)
@@ -401,6 +397,7 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number)
 export interface RenderNoteOptions {
   width?: number
   scale?: number
+  theme?: string
   /** Rewrites vault-relative image sources into loadable URLs. */
   resolveAsset?: (source: string) => string
   /** Overrides the default fetch; the desktop shell may load images another way. */
@@ -416,7 +413,7 @@ export async function renderNotePng(html: string, options: RenderNoteOptions = {
   const width = options.width ?? 820
   let scale = options.scale ?? 2
   const resolveAsset = options.resolveAsset ?? (value => value)
-  const mounted = await mountExportPage(html, width, resolveAsset, options.loadImage ?? fetchImageDataUrl)
+  const mounted = await mountExportPage(html, width, resolveAsset, options.loadImage ?? fetchImageDataUrl, options.theme ?? EXPORT_HTML_THEME)
   try {
     const height = mounted.height()
     if (height <= 0) throw new Error('正文为空，无法导出图片')
@@ -444,7 +441,7 @@ export async function renderNotePdf(html: string, options: RenderNoteOptions = {
   let scale = options.scale ?? 2
   const pageHeight = Math.round(width * A4_RATIO)
   const resolveAsset = options.resolveAsset ?? (value => value)
-  const mounted = await mountExportPage(html, width, resolveAsset, options.loadImage ?? fetchImageDataUrl)
+  const mounted = await mountExportPage(html, width, resolveAsset, options.loadImage ?? fetchImageDataUrl, options.theme ?? EXPORT_HTML_THEME)
   try {
     const height = mounted.height()
     if (height <= 0) throw new Error('正文为空，无法导出 PDF')
@@ -453,6 +450,7 @@ export async function renderNotePdf(html: string, options: RenderNoteOptions = {
     while (width * scale * height * scale > maxArea || height * scale > maxSide) scale *= 0.85
     const total = Math.max(1, Math.ceil(height / pageHeight))
     const tall = await rasterizePage(mounted.page, width, height, scale)
+    const background = resolveExportPageBackground(mounted.page)
 
     const pages: PdfPage[] = []
     for (let index = 0; index < total; index += 1) {
@@ -461,7 +459,7 @@ export async function renderNotePdf(html: string, options: RenderNoteOptions = {
       slice.height = Math.round(pageHeight * scale)
       const context = slice.getContext('2d')
       if (!context) throw new Error('当前环境不支持 PDF 导出')
-      context.fillStyle = '#ffffff'
+      context.fillStyle = background
       context.fillRect(0, 0, slice.width, slice.height)
       context.drawImage(
         tall,

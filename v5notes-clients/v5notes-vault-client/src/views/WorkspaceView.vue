@@ -30,7 +30,6 @@ import {
 } from '../models/editorCommands'
 import { useEditorTheme } from '../editor/useEditorTheme'
 import {
-  EXPORT_HTML_THEME,
   buildMarkdownDocument,
   buildRenderedDocument,
   exportFileName,
@@ -849,7 +848,7 @@ async function exportNote(format: ExportFormat): Promise<void> {
     } else if (format === 'html') {
       result = await saveExportFile(
         fileName,
-        buildRenderedDocument(payload.name, payload.html, EXPORT_HTML_THEME),
+        buildRenderedDocument(payload.name, payload.html, editorTheme.value),
         exportFilters(format),
       )
     } else {
@@ -858,8 +857,8 @@ async function exportNote(format: ExportFormat): Promise<void> {
       await nextTick()
       await editorSession.value?.waitForImages?.()
       const rendered = format === 'image'
-        ? await renderNotePng(payload.html, { resolveAsset: resolveExportAsset })
-        : await renderNotePdf(payload.html, { resolveAsset: resolveExportAsset })
+        ? await renderNotePng(payload.html, { theme: editorTheme.value, resolveAsset: resolveExportAsset })
+        : await renderNotePdf(payload.html, { theme: editorTheme.value, resolveAsset: resolveExportAsset })
       missing = rendered.missingImages
       pages = format === 'pdf' ? ('pages' in rendered ? Number(rendered.pages) : 0) : 0
       result = await saveExportFile(
@@ -1227,7 +1226,7 @@ async function ensureEditorMounted() {
     markdown: content.value,
     editable: editorMode.value !== 'preview',
     locale: 'zh-CN',
-    theme: 'paper',
+    theme: editorTheme.value,
     placeholder: '开始写作…',
     onChange: (markdown) => {
       if (markdown === content.value) return

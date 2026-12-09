@@ -61,6 +61,8 @@ public interface VaultAdminMapper {
 
     long selectExpiredTombstoneCount(@Param("cutoff") Date cutoff);
 
+    int deleteExpiredTombstoneVersions(@Param("cutoff") Date cutoff);
+
     int deleteExpiredTombstones(@Param("cutoff") Date cutoff);
 
     Map<String, Object> selectOrphanAssetStats(@Param("cutoff") Date cutoff);

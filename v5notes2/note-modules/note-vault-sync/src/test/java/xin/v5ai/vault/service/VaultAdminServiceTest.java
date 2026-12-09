@@ -245,6 +245,9 @@ class VaultAdminServiceTest {
         when(adminMapper.deleteExpiredTombstones(any())).thenReturn(5);
         VaultCleanupResultVo tombstoneRes = withStorage.cleanupExpiredTombstones();
         assertEquals(5L, tombstoneRes.getDeletedCount());
+        var order = inOrder(adminMapper);
+        order.verify(adminMapper).deleteExpiredTombstoneVersions(any());
+        order.verify(adminMapper).deleteExpiredTombstones(any());
     }
 
     @Test

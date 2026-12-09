@@ -475,6 +475,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
     public VaultCleanupResultVo cleanupExpiredTombstones() {
         VaultQuotaPolicyVo policy = currentPolicy();
         Date cutoff = cutoffDaysAgo(policy.getTombstoneRetentionDays());
+        adminMapper.deleteExpiredTombstoneVersions(cutoff);
         int deleted = adminMapper.deleteExpiredTombstones(cutoff);
         return new VaultCleanupResultVo(Math.max(0L, deleted), 0L, 0L);
     }

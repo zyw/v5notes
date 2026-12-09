@@ -338,6 +338,14 @@
         WHERE deleted = 1 AND update_time &lt; #{cutoff}
     </select>
 
+    <delete id="deleteExpiredTombstoneVersions">
+        DELETE FROM vault_file_version
+        WHERE file_id IN (
+            SELECT id FROM vault_file
+            WHERE deleted = 1 AND update_time &lt; #{cutoff}
+        )
+    </delete>
+
     <delete id="deleteExpiredTombstones">
         DELETE FROM vault_file
         WHERE deleted = 1 AND update_time &lt; #{cutoff}

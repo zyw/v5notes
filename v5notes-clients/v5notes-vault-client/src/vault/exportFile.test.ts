@@ -78,11 +78,13 @@ describe('export helpers', () => {
     expect(html).toContain('.v5md')
   })
 
-  it('pins the export to the fixed Paper theme regardless of the editor theme', () => {
-    // Editor themes are a reading preference; exports stay on one palette until
-    // theme-aware export ships (EXPORT_HTML_THEME).
+  it('applies the default or requested editor theme to exported HTML', () => {
     expect(EXPORT_HTML_THEME).toBe('paper')
-    expect(buildRenderedDocument('a', '<p>b</p>')).toContain('data-theme="paper"')
-    expect(buildRenderedDocument('a', '<p>b</p>', 'one-dark')).toContain('data-theme="one-dark"')
+    const defaultDoc = buildRenderedDocument('a', '<p>b</p>')
+    expect(defaultDoc).toContain('data-theme="paper"')
+    expect(defaultDoc).toContain('class="v5md-host v5md v5md-export-shell"')
+    expect(defaultDoc).toContain('background: var(--v5-bg, #ffffff)')
+    const themedDoc = buildRenderedDocument('a', '<p>b</p>', 'one-dark')
+    expect(themedDoc).toContain('data-theme="one-dark"')
   })
 })
