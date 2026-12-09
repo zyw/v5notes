@@ -1097,6 +1097,9 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         }
       }
 
+      type DirtyPushItem = { file: LocalScanFile; entry: SyncFileEntry | undefined }
+      const dirtyItems: DirtyPushItem[] = []
+
       for (const file of localFiles) {
         if (file.tooLarge) {
           skippedTooLarge.push(attachmentBadgeLabel(file.displayPath, maxFileBytes))
@@ -1114,35 +1117,124 @@ export function createSyncEngine(deps: SyncEngineDeps) {
 
         if (!dirty && remoteIdentity.has(file.identityKey)) continue
         if (!dirty) continue
+        dirtyItems.push({ file, entry })
+      }
 
+      const pushSingleItem = async ({ file, entry }: DirtyPushItem): Promise<'ok' | 'quota'> => {
+        try {
+          state.files[file.displayPath] = await pushOne(vaultId, file, entry)
+          markPushRetryResolved(file.displayPath)
+          return 'ok'
+        } catch (err) {
+          if (err instanceof VaultSyncApiError && err.isQuota) {
+            overQuota = true
+            setStatus('over-quota', err.message || overQuotaPushMessage(), err.businessCode)
+            return 'quota'
+          }
+          if (err instanceof VaultSyncApiError && err.isTooLarge) {
+            skippedTooLarge.push(attachmentBadgeLabel(file.displayPath, maxFileBytes))
+            return 'ok'
+          }
+          if (err instanceof VaultSyncApiError && err.isConflict) {
+            await resolvePushConflict(vaultId, file, entry, err, state, occupied, replicaId)
+            return 'ok'
+          }
+          if (err instanceof VaultSyncApiError && err.isRetryable) {
+            await enqueueTransientFailure(err, 'push', file.displayPath)
+            return 'ok'
+          }
+          // Unknown / network — queue and continue other files
+          await enqueueTransientFailure(err, 'push', file.displayPath)
+          return 'ok'
+        }
+      }
+
+      const MAX_BATCH_FILES = 20
+      const MAX_BATCH_BYTES = 2 * 1024 * 1024
+      let idx = 0
+      while (idx < dirtyItems.length) {
         if (overQuota) {
           setStatus('over-quota', overQuotaPushMessage(), 'vault.quota.exceeded')
           break
         }
+
+        const current = dirtyItems[idx]
+        if (current.file.kind === 'asset' || typeof api.putBatch !== 'function') {
+          const outcome = await pushSingleItem(current)
+          if (outcome === 'quota') break
+          idx++
+          continue
+        }
+
+        const batch: DirtyPushItem[] = []
+        let batchBytes = 0
+        while (idx + batch.length < dirtyItems.length && batch.length < MAX_BATCH_FILES) {
+          const next = dirtyItems[idx + batch.length]
+          if (next.file.kind === 'asset') break
+          if (batch.length > 0 && batchBytes + next.file.size > MAX_BATCH_BYTES) break
+          batch.push(next)
+          batchBytes += next.file.size
+        }
+
+        if (batch.length < 2) {
+          const outcome = await pushSingleItem(batch[0])
+          if (outcome === 'quota') break
+          idx += batch.length
+          continue
+        }
+
+        let batchHandled = false
         try {
-          state.files[file.displayPath] = await pushOne(vaultId, file, entry)
-          markPushRetryResolved(file.displayPath)
+          const metas = await api.putBatch(
+            vaultId,
+            batch.map(({ file, entry }) => ({
+              path: file.displayPath,
+              fileId: entry?.fileId,
+              baseRev: entry?.remoteRev ?? 0,
+              hash: file.hash,
+              type: file.kind,
+              body: file.content,
+            })),
+          )
+          if (Array.isArray(metas) && metas.length === batch.length) {
+            for (let i = 0; i < batch.length; i++) {
+              const { file } = batch[i]
+              const meta = metas[i]
+              state.files[file.displayPath] = {
+                fileId: meta.fileId,
+                identityKey: file.identityKey,
+                localHash: normalizeContentHash(meta.contentHash),
+                remoteRev: meta.remoteRev,
+                status: 'clean',
+                size: meta.size,
+                mtimeMs: file.mtimeMs,
+              }
+              markPushRetryResolved(file.displayPath)
+            }
+            batchHandled = true
+          }
         } catch (err) {
           if (err instanceof VaultSyncApiError && err.isQuota) {
             overQuota = true
             setStatus('over-quota', err.message || overQuotaPushMessage(), err.businessCode)
             break
           }
-          if (err instanceof VaultSyncApiError && err.isTooLarge) {
-            skippedTooLarge.push(attachmentBadgeLabel(file.displayPath, maxFileBytes))
-            continue
-          }
-          if (err instanceof VaultSyncApiError && err.isConflict) {
-            await resolvePushConflict(vaultId, file, entry, err, state, occupied, replicaId)
-            continue
-          }
-          if (err instanceof VaultSyncApiError && err.isRetryable) {
-            await enqueueTransientFailure(err, 'push', file.displayPath)
-            continue
-          }
-          // Unknown / network — queue and continue other files
-          await enqueueTransientFailure(err, 'push', file.displayPath)
+          // Fall back to per-file pushOne so conflicts, oversized items, or unmocked batch endpoints degrade cleanly.
         }
+
+        if (!batchHandled) {
+          for (const item of batch) {
+            if (overQuota) {
+              setStatus('over-quota', overQuotaPushMessage(), 'vault.quota.exceeded')
+              break
+            }
+            const outcome = await pushSingleItem(item)
+            if (outcome === 'quota') break
+          }
+          if (overQuota) break
+        }
+
+        idx += batch.length
       }
 
       await writeSyncState(state)

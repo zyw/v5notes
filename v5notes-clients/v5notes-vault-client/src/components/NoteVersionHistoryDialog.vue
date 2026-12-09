@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computeLineDiff } from '../sync/diff'
 import type { SyncEngine } from '../sync/engine'
 import type { VaultFileContent, VaultFileVersion } from '../sync/types'
 
@@ -28,6 +29,7 @@ const loadingContent = ref(false)
 const contentError = ref<string | null>(null)
 const previewCache = ref<Record<number, VaultFileContent>>({})
 const confirmingRestore = ref(false)
+const viewMode = ref<'preview' | 'diff'>('preview')
 
 let listReqSeq = 0
 let contentReqSeq = 0
@@ -44,6 +46,11 @@ const selectedContent = computed<VaultFileContent | null>(() => {
 const sameAsCurrent = computed(() => {
   if (!selectedContent.value) return false
   return (selectedContent.value.body ?? '') === props.currentContent
+})
+
+const diffResult = computed(() => {
+  if (!selectedContent.value) return null
+  return computeLineDiff(props.currentContent, selectedContent.value.body ?? '')
 })
 
 function formatTime(iso: string | null | undefined): string {
@@ -252,9 +259,35 @@ onBeforeUnmount(() => {
                   <span class="meta-sep">·</span>
                   <span>{{ formatTime(selectedVersion.capturedAt) }}</span>
                   <span v-if="sameAsCurrent" class="badge-same">与当前内容一致</span>
+                  <template v-else-if="diffResult">
+                    <span class="badge-diff-add">+{{ diffResult.added }}</span>
+                    <span class="badge-diff-del">-{{ diffResult.removed }}</span>
+                  </template>
                 </template>
               </div>
               <div class="preview-actions">
+                <div v-if="selectedContent" class="mode-switch" role="tablist" aria-label="查看模式">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="mode-tab"
+                    :class="{ active: viewMode === 'preview' }"
+                    :aria-selected="viewMode === 'preview'"
+                    @click="viewMode = 'preview'"
+                  >
+                    正文预览
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="mode-tab"
+                    :class="{ active: viewMode === 'diff' }"
+                    :aria-selected="viewMode === 'diff'"
+                    @click="viewMode = 'diff'"
+                  >
+                    与当前对比
+                  </button>
+                </div>
                 <template v-if="confirmingRestore">
                   <span class="confirm-hint">覆盖当前编辑器内容并保存？</span>
                   <button type="button" class="btn-ghost" @click="confirmingRestore = false">
@@ -287,6 +320,23 @@ onBeforeUnmount(() => {
               >
                 重试
               </button>
+            </div>
+            <div v-else-if="selectedContent && viewMode === 'diff' && diffResult" class="diff-view">
+              <div class="diff-legend">
+                <span class="legend-del">- 当前编辑器</span>
+                <span class="legend-add">+ 历史版本 v{{ selectedVersion?.rev }}</span>
+              </div>
+              <div
+                v-for="(line, idx) in diffResult.lines"
+                :key="idx"
+                class="diff-line"
+                :class="line.kind"
+              >
+                <span class="diff-ln">{{ line.oldLine ?? '' }}</span>
+                <span class="diff-ln">{{ line.newLine ?? '' }}</span>
+                <span class="diff-sign">{{ line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' ' }}</span>
+                <span class="diff-text">{{ line.text || ' ' }}</span>
+              </div>
             </div>
             <pre v-else-if="selectedContent" class="preview-code">{{ selectedContent.body ?? '' }}</pre>
             <div v-else class="preview-state">选择一个版本以预览内容</div>
@@ -620,5 +670,110 @@ onBeforeUnmount(() => {
 
 .btn-danger:hover {
   opacity: 0.92;
+}
+
+.mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.mode-tab {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.mode-tab.active {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.badge-diff-add,
+.badge-diff-del {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.badge-diff-add {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+}
+
+.badge-diff-del {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.diff-view {
+  flex: 1;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.diff-legend {
+  display: flex;
+  gap: 14px;
+  padding: 8px 14px;
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.legend-del {
+  color: #b91c1c;
+}
+
+.legend-add {
+  color: #15803d;
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 42px 42px 18px 1fr;
+  padding: 0 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-line.add {
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.diff-line.remove {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.diff-ln {
+  color: var(--muted);
+  opacity: 0.7;
+  user-select: none;
+  text-align: right;
+  padding-right: 8px;
+}
+
+.diff-sign {
+  user-select: none;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.diff-line.add .diff-sign {
+  color: #15803d;
+}
+
+.diff-line.remove .diff-sign {
+  color: #b91c1c;
 }
 </style>

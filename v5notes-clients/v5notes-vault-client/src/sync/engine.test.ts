@@ -140,6 +140,7 @@ interface ApiOverrides {
   onRename?: (args: { from: string; to: string; baseRev: number }) => VaultFileMeta | never
   onGetContent?: (path: string, rev?: number | null) => VaultFileContent
   onListVersions?: (path: string) => VaultFileVersion[]
+  onPutBatch?: (files: Array<{ path: string; baseRev?: number | null }>) => VaultFileMeta[]
 }
 
 function makeApi(overrides: ApiOverrides = {}): VaultSyncApi & { calls: string[] } {
@@ -199,8 +200,9 @@ function makeApi(overrides: ApiOverrides = {}): VaultSyncApi & { calls: string[]
       if (overrides.onDelete) return overrides.onDelete(body)
       return meta(body.path)
     },
-    async putBatch() {
-      // Wired in api.ts but intentionally unused by the engine loop for now.
+    async putBatch(_vaultId: string, files: Array<{ path: string; baseRev?: number | null }>) {
+      calls.push(`batch:${files.map(f => f.path).join(',')}`)
+      if (overrides.onPutBatch) return overrides.onPutBatch(files)
       throw new Error('not used by engine yet')
     },
     async rename(_vaultId: string, body: { from: string; to: string; baseRev: number }) {
@@ -1262,5 +1264,78 @@ describe('version history helpers', () => {
     expect(await engine.listFileVersions('notes/demo.md')).toEqual([])
     expect(await engine.getFileVersionContent('notes/demo.md', 2)).toBeNull()
     expect(api.calls).toEqual([])
+  })
+})
+
+describe('batch push (putBatch)', () => {
+  it('uploads multiple dirty text files in one putBatch call and marks all clean', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs({ 'one.md': '# one', 'two.md': '# two' })
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const h1 = await sha256Hex('# one')
+    const h2 = await sha256Hex('# two')
+    const api = makeApi({
+      manifests: [{ cursor: '30', hasMore: false, changes: [] }],
+      onPutBatch: (files) => files.map((f, i) => ({
+        fileId: `f-batch-${i + 1}`,
+        path: f.path,
+        remoteRev: 1,
+        contentHash: f.path === 'one.md' ? h1 : h2,
+        size: 5,
+        type: 'note',
+        cursor: String(31 + i),
+      })),
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(api.calls).toContain('batch:one.md,two.md')
+    expect(api.calls.some(c => c.startsWith('put:'))).toBe(false)
+    const state = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(state.files['one.md']).toMatchObject({ fileId: 'f-batch-1', remoteRev: 1, status: 'clean' })
+    expect(state.files['two.md']).toMatchObject({ fileId: 'f-batch-2', remoteRev: 1, status: 'clean' })
+  })
+
+  it('falls back to per-file putFile when putBatch fails with a non-quota error', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs({ 'a.md': '# a', 'b.md': '# b' })
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      manifests: [{ cursor: '40', hasMore: false, changes: [] }],
+      onPutBatch: () => {
+        throw new VaultSyncApiError('conflict', 409, 'vault.conflict.rev')
+      },
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(api.calls).toContain('batch:a.md,b.md')
+    expect(api.calls).toContain('put:a.md:0')
+    expect(api.calls).toContain('put:b.md:0')
+  })
+
+  it('stops immediately on quota error from putBatch without falling back', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs({ 'a.md': '# a', 'b.md': '# b' })
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      manifests: [{ cursor: '50', hasMore: false, changes: [] }],
+      onPutBatch: () => {
+        throw new VaultSyncApiError('quota exceeded', 402, 'vault.quota.exceeded')
+      },
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('over-quota')
+    expect(api.calls.some(c => c.startsWith('put:'))).toBe(false)
   })
 })
