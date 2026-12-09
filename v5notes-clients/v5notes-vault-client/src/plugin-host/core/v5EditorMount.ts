@@ -223,6 +223,23 @@ export function mountV5Editor(container: HTMLElement, options: EditorMountOption
     focusAt(offset: number) {
       editor?.focusAt(offset)
     },
+    getSelection() {
+      if (!editor) return null
+      const { anchor, head } = editor.getSelectionState().selection
+      const from = Math.min(anchor, head)
+      const to = Math.max(anchor, head)
+      if (from === to) return null
+      const text = editor.getMarkdown().slice(from, to)
+      return text ? { from, to, text } : null
+    },
+    replaceRange(from: number, to: number, text: string) {
+      if (!editor) return false
+      const docLen = editor.getMarkdown().length
+      const start = Math.max(0, Math.min(from, docLen))
+      const end = Math.max(start, Math.min(to, docLen))
+      editor.restoreSavedSelection({ anchor: start, head: end })
+      return editor.replaceSelection(text)
+    },
     insertImage({ url, name }: PickedImage) {
       const target = url.trim()
       if (!target) return

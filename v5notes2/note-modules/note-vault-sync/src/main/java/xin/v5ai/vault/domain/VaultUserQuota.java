@@ -24,7 +24,7 @@ public class VaultUserQuota implements Serializable {
 
     private Long quotaBytes;
 
-    private Integer replicaLimit;
+    private Integer vaultLimit;
 
     private Long maxFileBytes;
 

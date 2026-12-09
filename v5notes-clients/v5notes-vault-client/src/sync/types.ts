@@ -84,6 +84,8 @@ export interface VaultQuota {
   available: boolean
   usedBytes: NumericByteSize
   quotaBytes: NumericByteSize
+  vaultLimit?: number
+  vaultUsed?: number
   replicaLimit: number
   replicaUsed: number
   planName?: string | null

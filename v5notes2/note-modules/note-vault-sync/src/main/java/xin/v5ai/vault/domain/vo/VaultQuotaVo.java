@@ -13,7 +13,13 @@ public class VaultQuotaVo {
 
     private long quotaBytes;
 
-    /** Cap on bound replicas per vault. */
+    /** Max cloud vaults per user (0 means unlimited). */
+    private int vaultLimit;
+
+    /** Current number of active cloud vaults owned by the user. */
+    private int vaultUsed;
+
+    /** Legacy replica limit; always 0 (unlimited) under the vault-count quota model. */
     private int replicaLimit;
 
     private int replicaUsed;

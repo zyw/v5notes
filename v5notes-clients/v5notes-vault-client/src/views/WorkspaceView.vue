@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { listMatches, type FindOptions, type OutlineEntry } from '@v5md/core'
-import type { EditorSession, VaultFilePickOptions } from '@v5notes/vault-plugin-api'
+import type { EditorSelectionRange, EditorSession, VaultFilePickOptions } from '@v5notes/vault-plugin-api'
+import { extractSurroundingContext, type AiSelectionApplyPayload, type AiSelectionSnapshot } from '../ai'
 import AiAssistantPanel from '../components/AiAssistantPanel.vue'
 import AttachmentPickerDialog from '../components/AttachmentPickerDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import EditorContextMenu, { type EditorContextMenuAction } from '../components/EditorContextMenu.vue'
 import { listPendingMcpApprovals, subscribeMcpApprovals, type McpApprovalRequest } from '../mcp'
 import EditorModeDock from '../components/EditorModeDock.vue'
 import EditorPalette from '../components/EditorPalette.vue'
@@ -600,6 +602,127 @@ function toggleAiPanel(): void {
   }
   outlineOpen.value = true
   setOutlineTab('ai')
+}
+
+const aiPanelRef = ref<InstanceType<typeof AiAssistantPanel> | null>(null)
+const editorContextMenu = ref<{
+  open: boolean
+  x: number
+  y: number
+  selection: EditorSelectionRange | null
+}>({
+  open: false,
+  x: 0,
+  y: 0,
+  selection: null,
+})
+
+function closeEditorContextMenu(): void {
+  editorContextMenu.value.open = false
+}
+
+function onEditorContextMenu(event: MouseEvent): void {
+  if (event.defaultPrevented || !selectedPath.value) return
+  const selection = editorSession.value?.getSelection?.() ?? null
+  if (!selection || !selection.text.trim()) {
+    editorContextMenu.value.open = false
+    return
+  }
+  event.preventDefault()
+  editorContextMenu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    selection,
+  }
+}
+
+function buildSelectionSnapshot(selection: EditorSelectionRange): AiSelectionSnapshot | null {
+  const path = selectedPath.value
+  if (!path) return null
+  const doc = editorSession.value?.getMarkdown() ?? content.value
+  const { before, after } = extractSurroundingContext(doc, selection.from, selection.to)
+  return {
+    notePath: path,
+    from: selection.from,
+    to: selection.to,
+    text: selection.text,
+    surroundingBefore: before || undefined,
+    surroundingAfter: after || undefined,
+  }
+}
+
+async function handleEditorContextMenuAction(action: EditorContextMenuAction): Promise<void> {
+  const selection = editorContextMenu.value.selection
+  if (!selection) return
+
+  if (action === 'copy') {
+    try {
+      await navigator.clipboard.writeText(selection.text)
+      showToast('已复制选中内容')
+    } catch {
+      showToast('复制失败')
+    }
+    return
+  }
+
+  if (action === 'cut') {
+    if (editorMode.value === 'preview') return
+    try {
+      await navigator.clipboard.writeText(selection.text)
+    } catch {
+      showToast('剪切失败')
+      return
+    }
+    const ok = editorSession.value?.replaceRange?.(selection.from, selection.to, '') ?? false
+    if (!ok) {
+      content.value = `${content.value.slice(0, selection.from)}${content.value.slice(selection.to)}`
+    }
+    showToast('已剪切选中内容')
+    return
+  }
+
+  const snapshot = buildSelectionSnapshot(selection)
+  if (!snapshot) return
+  outlineOpen.value = true
+  setOutlineTab('ai')
+  await nextTick()
+
+  if (action === 'send-to-ai') {
+    aiPanelRef.value?.attachSelection(snapshot)
+    return
+  }
+  if (action === 'ai-rewrite') {
+    void aiPanelRef.value?.runSelectionAction('rewrite', snapshot)
+    return
+  }
+  if (action === 'ai-expand') {
+    void aiPanelRef.value?.runSelectionAction('expand', snapshot)
+  }
+}
+
+async function handleAiApplySelection(payload: AiSelectionApplyPayload): Promise<void> {
+  if (!selectedPath.value || selectedPath.value !== payload.notePath) {
+    showToast('当前已切换笔记，未自动替换原选区，请手动复制')
+    return
+  }
+  const currentDoc = editorSession.value?.getMarkdown() ?? content.value
+  if (currentDoc.slice(payload.from, payload.to) !== payload.originalText) {
+    showToast('原选区内容已变更，未自动覆盖，请手动复制')
+    return
+  }
+  if (editorMode.value === 'preview') {
+    await enterEdit()
+    await nextTick()
+  }
+  const nextSlice = payload.mode === 'insertAfter'
+    ? `${payload.originalText}\n\n${payload.replacement}`
+    : payload.replacement
+  const applied = editorSession.value?.replaceRange?.(payload.from, payload.to, nextSlice) ?? false
+  if (!applied) {
+    content.value = `${currentDoc.slice(0, payload.from)}${nextSlice}${currentDoc.slice(payload.to)}`
+  }
+  showToast(payload.mode === 'insertAfter' ? '已插入到选区后' : '已替换选中内容')
 }
 
 async function handleAiInsertIntoNote(markdown: string): Promise<void> {
@@ -2969,7 +3092,7 @@ defineExpose({
           <p class="book-small">启用提供该类型的扩展后即可打开；文件内容不受影响。</p>
         </div>
 
-        <div v-else-if="selectedPath" ref="editorMountEl" class="editor-body"></div>
+        <div v-else-if="selectedPath" ref="editorMountEl" class="editor-body" @contextmenu="onEditorContextMenu"></div>
 
         <div v-else class="editor-empty">
           <span class="empty-mark" aria-hidden="true">
@@ -3223,6 +3346,7 @@ defineExpose({
 
           <div v-show="outlineTab === 'ai'" style="height:100%;min-height:0" role="tabpanel" aria-label="AI 助手">
             <AiAssistantPanel
+              ref="aiPanelRef"
               :vault-id="vault.config.localVaultId || vault.rootPath"
               :active-note-path="selectedPath"
               :active-note-content="content"
@@ -3231,6 +3355,7 @@ defineExpose({
               :pending-approvals="pendingMcpApprovals"
               @open-settings="emit('open-ai-settings')"
               @insert-into-note="handleAiInsertIntoNote"
+              @apply-selection="handleAiApplySelection"
               @create-note-file="handleAiCreateNoteFile"
               @approval-handled="handleMcpApprovalDone"
             />
@@ -3340,6 +3465,15 @@ defineExpose({
       @open-login="shareDialogOpen = false; emit('open-login')"
       @open-site-settings="shareDialogOpen = false; emit('open-site-settings')"
       @open-share-manager="shareDialogOpen = false; emit('open-share-manager')"
+    />
+
+    <EditorContextMenu
+      :open="editorContextMenu.open"
+      :x="editorContextMenu.x"
+      :y="editorContextMenu.y"
+      :editable="editorMode !== 'preview'"
+      @action="handleEditorContextMenuAction"
+      @close="closeEditorContextMenu"
     />
   </div>
 </template>

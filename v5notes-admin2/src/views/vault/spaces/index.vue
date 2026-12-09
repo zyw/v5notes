@@ -66,9 +66,7 @@
         <el-table-column :label="$t('vault.spaces.files')" prop="fileCount" width="96" align="center" />
         <el-table-column :label="$t('vault.spaces.replicas')" width="110" align="center">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.replicaCount >= row.replicaLimit ? 'warning' : 'info'">
-              {{ row.replicaCount }} / {{ row.replicaLimit }}
-            </el-tag>
+            <el-tag size="small" type="info">{{ row.replicaCount }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column :label="$t('vault.spaces.storage')" min-width="190">

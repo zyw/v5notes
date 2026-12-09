@@ -16,7 +16,6 @@ import {
   describeDeviceLabel,
   formatReplicaDisplayName,
   listCloudVaults,
-  replicaLimitMessage,
   kickBlockedLabel,
   kickBlockedReason,
   formatHashReport,
@@ -133,9 +132,9 @@ const vaultBarWidth = computed(() => {
   return `${Math.max(vaultPercent.value, 3)}%`
 })
 
-const vaultReplicaOver = computed(() => {
+const vaultCountOver = computed(() => {
   const q = vaultSync.value
-  return Boolean(q?.available && q.replicaLimit > 0 && q.replicaUsed > q.replicaLimit)
+  return Boolean(q?.available && q.vaultLimit > 0 && q.vaultUsed >= q.vaultLimit)
 })
 
 const cloudPercent = computed(() => {
@@ -453,8 +452,7 @@ async function onBindAndSync() {
     await props.account.refreshProfileAndPlan()
   } catch (cause) {
     const msg = cause instanceof Error ? cause.message : '同步失败'
-    const shown = msg.includes('设备') || msg.includes('副本') ? `${msg}（${replicaLimitMessage()}）` : msg
-    setSyncMessage(shown)
+    setSyncMessage(msg)
   } finally {
     syncBusyLocal.value = false
   }
@@ -484,9 +482,8 @@ async function onConfirmBind(
     bindDialogOpen.value = false
   } catch (cause) {
     const msg = cause instanceof Error ? cause.message : '绑定并同步失败'
-    const shown = msg.includes('设备') || msg.includes('副本') ? `${msg}（${replicaLimitMessage()}）` : msg
-    bindError.value = shown
-    setSyncMessage(shown)
+    bindError.value = msg
+    setSyncMessage(msg)
   } finally {
     syncBusyLocal.value = false
   }
@@ -691,8 +688,8 @@ onBeforeUnmount(() => {
             </div>
             <div class="quota-chips">
               <template v-if="vaultSync?.available">
-                <span class="quota-chip" :class="{ warn: vaultReplicaOver }">
-                  {{ vaultSync.replicaLimit > 0 ? `副本 ${vaultSync.replicaUsed} / ${vaultSync.replicaLimit}` : `已同步副本 ${vaultSync.replicaUsed}` }}
+                <span class="quota-chip" :class="{ warn: vaultCountOver }">
+                  {{ vaultSync.vaultLimit > 0 ? `云端库 ${vaultSync.vaultUsed} / ${vaultSync.vaultLimit}` : `云端库 ${vaultSync.vaultUsed}` }}
                 </span>
                 <span v-if="vaultSync.maxFileBytes" class="quota-chip">
                   单文件 ≤ {{ account.formatBytes(vaultSync.maxFileBytes) }}

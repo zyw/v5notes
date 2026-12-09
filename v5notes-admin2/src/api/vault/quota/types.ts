@@ -2,7 +2,7 @@ import type { VaultAssetCapability } from '@/api/vault/overview/types';
 
 export interface VaultQuotaPolicy {
   defaultQuotaBytes: number;
-  defaultReplicaLimit: number;
+  defaultVaultLimit: number;
   defaultMaxFileBytes: number;
   tombstoneRetentionDays: number;
   orphanAssetGraceDays: number;
@@ -11,7 +11,7 @@ export interface VaultQuotaPolicy {
 
 export interface VaultQuotaPolicyForm {
   defaultQuotaBytes: number;
-  defaultReplicaLimit: number;
+  defaultVaultLimit: number;
   defaultMaxFileBytes: number;
   tombstoneRetentionDays: number;
   orphanAssetGraceDays: number;
@@ -28,10 +28,10 @@ export interface VaultAdminUserQuota {
   userName?: string;
   nickName?: string;
   quotaBytes?: number | null;
-  replicaLimit?: number | null;
+  vaultLimit?: number | null;
   maxFileBytes?: number | null;
   effectiveQuotaBytes: number;
-  effectiveReplicaLimit: number;
+  effectiveVaultLimit: number;
   effectiveMaxFileBytes: number;
   planName?: string | null;
   usedBytes: number;
@@ -45,7 +45,7 @@ export interface VaultAdminUserQuota {
 
 export interface VaultUserQuotaForm {
   quotaBytes: number | null;
-  replicaLimit: number | null;
+  vaultLimit: number | null;
   maxFileBytes: number | null;
   planName: string | null;
   expireTime: string | null;

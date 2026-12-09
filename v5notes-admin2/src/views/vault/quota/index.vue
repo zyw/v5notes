@@ -23,8 +23,11 @@
             <el-form-item :label="$t('vault.quota.defaultQuotaMb')">
               <el-input-number v-model="policyForm.defaultQuotaMb" :min="10" :step="128" controls-position="right" />
             </el-form-item>
-            <el-form-item :label="$t('vault.quota.defaultReplicaLimit')">
-              <el-input-number v-model="policyForm.defaultReplicaLimit" :min="1" :max="50" controls-position="right" />
+            <el-form-item :label="$t('vault.quota.defaultVaultLimit')">
+              <div class="inline-field">
+                <el-input-number v-model="policyForm.defaultVaultLimit" :min="0" :max="100" controls-position="right" />
+                <span class="limit-tag">{{ $t('vault.quota.zeroUnlimitedTip') }}</span>
+              </div>
             </el-form-item>
             <el-form-item :label="$t('vault.quota.defaultMaxFileMb')">
               <div class="inline-field">
@@ -105,10 +108,10 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column :label="$t('vault.quota.replicaLimit')" width="120" align="center">
+            <el-table-column :label="$t('vault.quota.vaultLimit')" width="140" align="center">
               <template #default="{ row }">
-                <span>{{ row.effectiveReplicaLimit }}</span>
-                <el-tag v-if="row.replicaLimit == null" size="small" type="info" class="ml-1">{{ $t('vault.quota.inheritTag') }}</el-tag>
+                <span>{{ row.spaceCount }} / {{ row.effectiveVaultLimit > 0 ? row.effectiveVaultLimit : $t('vault.quota.unlimited') }}</span>
+                <el-tag v-if="row.vaultLimit == null" size="small" type="info" class="ml-1">{{ $t('vault.quota.inheritTag') }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column :label="$t('vault.quota.maxFileMb')" width="130" align="center">
@@ -278,7 +281,7 @@ const multipartMaxFileBytes = ref(25 * 1024 * 1024);
 const policyFormRef = ref<ElFormInstance>();
 const policyForm = ref({
   defaultQuotaMb: 1024,
-  defaultReplicaLimit: 3,
+  defaultVaultLimit: 5,
   defaultMaxFileMb: 25,
   tombstoneRetentionDays: 90,
   orphanAssetGraceDays: 7
@@ -331,7 +334,7 @@ const loadPolicy = async () => {
     multipartMaxFileBytes.value = d.multipartMaxFileBytes || 25 * 1024 * 1024;
     policyForm.value = {
       defaultQuotaMb: Math.round(d.defaultQuotaBytes / (1024 * 1024)),
-      defaultReplicaLimit: d.defaultReplicaLimit,
+      defaultVaultLimit: d.defaultVaultLimit,
       defaultMaxFileMb: Math.round(d.defaultMaxFileBytes / (1024 * 1024)),
       tombstoneRetentionDays: d.tombstoneRetentionDays,
       orphanAssetGraceDays: d.orphanAssetGraceDays
@@ -346,7 +349,7 @@ const savePolicy = async () => {
   try {
     await updateVaultQuotaPolicy({
       defaultQuotaBytes: Math.round(policyForm.value.defaultQuotaMb * 1024 * 1024),
-      defaultReplicaLimit: policyForm.value.defaultReplicaLimit,
+      defaultVaultLimit: policyForm.value.defaultVaultLimit,
       defaultMaxFileBytes: Math.round(policyForm.value.defaultMaxFileMb * 1024 * 1024),
       tombstoneRetentionDays: policyForm.value.tombstoneRetentionDays,
       orphanAssetGraceDays: policyForm.value.orphanAssetGraceDays

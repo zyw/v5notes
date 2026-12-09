@@ -40,13 +40,13 @@
         />
       </el-form-item>
 
-      <el-form-item :label="$t('vault.quota.replicaLimit')">
+      <el-form-item :label="$t('vault.quota.vaultLimit')">
         <el-input-number
-          v-model="form.replicaLimit"
-          :min="1"
-          :max="50"
+          v-model="form.vaultLimit"
+          :min="0"
+          :max="100"
           controls-position="right"
-          :placeholder="$t('vault.quota.inheritDefaultPh')"
+          :placeholder="$t('vault.quota.vaultLimitPh')"
           style="width: 100%"
         />
       </el-form-item>
@@ -118,7 +118,7 @@ const userOptions = ref<UserVO[]>([]);
 const form = ref<{
   userId: string;
   quotaMb: number | undefined;
-  replicaLimit: number | undefined;
+  vaultLimit: number | undefined;
   maxFileMb: number | undefined;
   planName: string;
   expireTime: string | null;
@@ -126,7 +126,7 @@ const form = ref<{
 }>({
   userId: '',
   quotaMb: undefined,
-  replicaLimit: undefined,
+  vaultLimit: undefined,
   maxFileMb: undefined,
   planName: '',
   expireTime: null,
@@ -172,7 +172,7 @@ const submit = async () => {
   try {
     await saveVaultUserQuota(form.value.userId, {
       quotaBytes: form.value.quotaMb != null ? Math.round(form.value.quotaMb * 1024 * 1024) : null,
-      replicaLimit: form.value.replicaLimit ?? null,
+      vaultLimit: form.value.vaultLimit ?? null,
       maxFileBytes: form.value.maxFileMb != null ? Math.round(form.value.maxFileMb * 1024 * 1024) : null,
       planName: form.value.planName.trim() || null,
       expireTime: form.value.expireTime || null,
@@ -194,7 +194,7 @@ watch(
       form.value = {
         userId: props.editing.userId,
         quotaMb: props.editing.quotaBytes != null ? Math.round(props.editing.quotaBytes / (1024 * 1024)) : undefined,
-        replicaLimit: props.editing.replicaLimit ?? undefined,
+        vaultLimit: props.editing.vaultLimit ?? undefined,
         maxFileMb: props.editing.maxFileBytes != null ? Math.round(props.editing.maxFileBytes / (1024 * 1024)) : undefined,
         planName: props.editing.planName || '',
         expireTime: props.editing.expireTime || null,
@@ -204,7 +204,7 @@ watch(
       form.value = {
         userId: '',
         quotaMb: undefined,
-        replicaLimit: undefined,
+        vaultLimit: undefined,
         maxFileMb: undefined,
         planName: '',
         expireTime: null,

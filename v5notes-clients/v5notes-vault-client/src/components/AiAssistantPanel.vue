@@ -2,7 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   buildMermaidRepairPrompt,
+  buildSelectionSystemPrompt,
+  buildSelectionUserPrompt,
   buildSystemPrompt,
+  cleanSelectionModelOutput,
   DEFAULT_AI_BEHAVIOR,
   extractArtifactFromResponse,
   extractMermaidSource,
@@ -21,6 +24,9 @@ import {
   type AiGenerationMode,
   type AiMessageAttachment,
   type AiProviderPublic,
+  type AiSelectionAction,
+  type AiSelectionApplyPayload,
+  type AiSelectionSnapshot,
   type AiStoredMessage,
   type AiStreamController,
   type AiThinkingLevel,
@@ -44,6 +50,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   openSettings: []
   insertIntoNote: [markdown: string]
+  applySelection: [payload: AiSelectionApplyPayload]
   createNoteFile: [payload: { filename: string; content: string; openAfter: boolean }]
   approvalHandled: [id: string]
 }>()
@@ -216,8 +223,18 @@ const MAX_IMAGE_ATTACHMENT_BYTES = 10 * 1024 * 1024
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i
 
 const pendingAttachments = ref<PendingAttachment[]>([])
+const pendingSelection = ref<AiSelectionSnapshot | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const draggingFiles = ref(false)
+
+function formatSelectionPreview(text: string): string {
+  const compact = text.replace(/\s+/g, ' ').trim()
+  return compact.length > 42 ? `${compact.slice(0, 42)}…` : compact
+}
+
+function clearPendingSelection() {
+  pendingSelection.value = null
+}
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -851,6 +868,7 @@ async function runGeneration(
   targetMode: AiGenerationMode,
   isRepair = false,
   attachments: PendingAttachment[] = [],
+  selectionContext: AiSelectionSnapshot | null = null,
 ) {
   const provider = selectedProvider.value
   const model = selectedModel.value.trim()
@@ -879,12 +897,16 @@ async function runGeneration(
   }
 
   const contextPrefix = isRepair ? '' : await buildContextPrefix(userPrompt)
+  const selectionPrefix = selectionContext
+    ? `[选中片段（来自 ${selectionContext.notePath}）]\n${selectionContext.text}`
+    : ''
   const textAttachmentPrefix = attachments
     .filter(a => a.kind === 'text' && a.textContent != null)
     .map(a => `[附件：${a.name}]\n${a.textContent}`)
     .join('\n\n')
   const combinedPrefix = [
     contextPrefix ? contextPrefix.replace(/\n\n---\n$/, '') : '',
+    selectionPrefix,
     textAttachmentPrefix,
   ]
     .filter(Boolean)
@@ -1017,6 +1039,33 @@ async function runGeneration(
     }
 
     const cleanedThinking = finalThinking.trim() ? finalThinking : undefined
+    if (selectionContext && finalText.trim()) {
+      const cleanedPayload = cleanSelectionModelOutput(finalText)
+      if (artifact) {
+        artifact = {
+          ...artifact,
+          selectionTarget: {
+            notePath: selectionContext.notePath,
+            from: selectionContext.from,
+            to: selectionContext.to,
+            originalText: selectionContext.text,
+          },
+        }
+      } else {
+        artifact = {
+          kind: 'markdown',
+          title: '选区处理结果',
+          payload: cleanedPayload,
+          valid: cleanedPayload.length > 0,
+          selectionTarget: {
+            notePath: selectionContext.notePath,
+            from: selectionContext.from,
+            to: selectionContext.to,
+            originalText: selectionContext.text,
+          },
+        }
+      }
+    }
     messages.value.push({
       id: `a_${Date.now()}`,
       role: 'assistant',
@@ -1048,15 +1097,156 @@ async function runGeneration(
   }
 }
 
+async function runSelectionAction(
+  action: AiSelectionAction,
+  snapshot: AiSelectionSnapshot,
+) {
+  if (streaming.value) {
+    showNotice('当前正在生成，请先等待完成或停止')
+    return
+  }
+  const provider = selectedProvider.value
+  const model = selectedModel.value.trim()
+  if (!provider || !model) {
+    errorText.value = '请先在下方选择或配置 AI 服务商与模型。'
+    return
+  }
+
+  errorText.value = null
+  pendingSelection.value = null
+  closeAllMenus()
+
+  const actionLabel = action === 'expand' ? 'AI 扩写' : 'AI 改写'
+  const previewSnippet = snapshot.text.length > 260
+    ? `${snapshot.text.slice(0, 260)}…`
+    : snapshot.text
+  messages.value.push({
+    id: `u_${Date.now()}`,
+    role: 'user',
+    content: `${actionLabel}选中片段（${snapshot.notePath}）：\n${previewSnippet}`,
+    mode: 'markdown',
+    createdAt: new Date().toISOString(),
+  })
+  saveAiHistory(props.vaultId, messages.value, behavior.value.saveHistory)
+
+  streaming.value = true
+  streamText.value = ''
+  streamThinking.value = ''
+  streamThinkingDone.value = false
+  streamThinkingExpanded.value = true
+  streamThinkingDurationMs.value = null
+  streamThinkingElapsedSec.value = 0
+  repairStatusText.value = null
+  let thinkingStartedAt: number | null = null
+
+  const markThinkingComplete = () => {
+    stopThinkingTimer()
+    if (!streamThinking.value || streamThinkingDone.value) return
+    streamThinkingDone.value = true
+    streamThinkingDurationMs.value = thinkingStartedAt ? Date.now() - thinkingStartedAt : null
+    streamThinkingExpanded.value = false
+  }
+
+  try {
+    const controller = startAiChatStream({
+      providerId: provider.id,
+      model,
+      systemPrompt: buildSelectionSystemPrompt(action),
+      messages: [
+        {
+          role: 'user',
+          content: buildSelectionUserPrompt(action, snapshot),
+        },
+      ],
+      thinkingLevel: thinkingLevel.value,
+      onThinkingDelta(delta) {
+        if (!delta) return
+        if (thinkingStartedAt === null) {
+          thinkingStartedAt = Date.now()
+          startThinkingTimer(thinkingStartedAt)
+          streamThinkingExpanded.value = true
+        }
+        streamThinking.value += delta
+      },
+      onDelta(delta) {
+        if (!delta) return
+        markThinkingComplete()
+        streamText.value += delta
+      },
+    })
+    activeController = controller
+    const streamResult = await controller.promise
+    markThinkingComplete()
+
+    const cleaned = cleanSelectionModelOutput(streamResult.text)
+    const finalThinking = streamResult.thinking || streamThinking.value
+    const cleanedThinking = finalThinking.trim() ? finalThinking : undefined
+    messages.value.push({
+      id: `a_${Date.now()}`,
+      role: 'assistant',
+      content: cleaned || streamResult.text,
+      thinking: cleanedThinking,
+      thinkingDurationMs:
+        cleanedThinking && streamThinkingDurationMs.value != null
+          ? streamThinkingDurationMs.value
+          : undefined,
+      mode: 'markdown',
+      createdAt: new Date().toISOString(),
+      artifact: cleaned
+        ? {
+            kind: 'markdown',
+            title: `${actionLabel}结果`,
+            payload: cleaned,
+            valid: true,
+            selectionTarget: {
+              notePath: snapshot.notePath,
+              from: snapshot.from,
+              to: snapshot.to,
+              originalText: snapshot.text,
+              action,
+            },
+          }
+        : undefined,
+    })
+    saveAiHistory(props.vaultId, messages.value, behavior.value.saveHistory)
+  } catch (error) {
+    errorText.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    stopThinkingTimer()
+    streaming.value = false
+    streamText.value = ''
+    streamThinking.value = ''
+    streamThinkingDone.value = false
+    streamThinkingExpanded.value = true
+    streamThinkingDurationMs.value = null
+    streamThinkingElapsedSec.value = 0
+    repairStatusText.value = null
+    activeController = null
+  }
+}
+
+function attachSelection(snapshot: AiSelectionSnapshot) {
+  errorText.value = null
+  pendingSelection.value = snapshot
+  closeAllMenus()
+  showNotice('已附带选中片段到输入框')
+  void nextTick(() => {
+    textareaRef.value?.focus()
+  })
+}
+
 async function handleSend() {
   const text = draft.value.trim()
   const attachments = [...pendingAttachments.value]
-  if ((!text && !attachments.length) || streaming.value) return
+  const selectionCtx = pendingSelection.value
+  if ((!text && !attachments.length && !selectionCtx) || streaming.value) return
   mentionOpen.value = false
   closeAllMenus()
   draft.value = ''
   pendingAttachments.value = []
-  await runGeneration(text || '请分析附件内容', mode.value, false, attachments)
+  pendingSelection.value = null
+  const fallbackPrompt = selectionCtx ? '请分析并优化这段选中内容' : '请分析附件内容'
+  await runGeneration(text || fallbackPrompt, mode.value, false, attachments, selectionCtx)
 }
 
 function handleKeydown(ev: KeyboardEvent) {
@@ -1129,6 +1319,24 @@ function handleInsertArtifact(msg: AiStoredMessage) {
   emit('insertIntoNote', `\n${msg.artifact.payload}\n`)
   showNotice('已插入当前笔记')
 }
+
+function handleApplySelection(msg: AiStoredMessage, applyMode: 'replace' | 'insertAfter') {
+  const target = msg.artifact?.selectionTarget
+  if (!msg.artifact || !target) return
+  emit('applySelection', {
+    notePath: target.notePath,
+    from: target.from,
+    to: target.to,
+    originalText: target.originalText,
+    replacement: msg.artifact.payload,
+    mode: applyMode,
+  })
+}
+
+defineExpose({
+  attachSelection,
+  runSelectionAction,
+})
 
 async function handleCopy(text: string): Promise<boolean> {
   try {
@@ -1289,43 +1497,67 @@ async function handleApproval(id: string, approved: boolean) {
           <div v-if="msg.artifact" class="ai-artifact-bar">
             <span class="ai-artifact-tag" :class="{ invalid: !msg.artifact.valid }">
               {{
-                msg.artifact.kind === 'mindmap-file'
-                  ? '原生 .mind 导图'
-                  : msg.artifact.kind === 'mindmap-block'
-                    ? '内嵌 mindmap'
-                    : msg.artifact.kind === 'mermaid'
-                      ? msg.artifact.valid
-                        ? 'Mermaid 校验通过'
-                        : 'Mermaid 语法待修复'
-                      : 'Markdown 笔记'
+                msg.artifact.selectionTarget
+                  ? msg.artifact.selectionTarget.action === 'expand'
+                    ? 'AI 扩写结果'
+                    : msg.artifact.selectionTarget.action === 'rewrite'
+                      ? 'AI 改写结果'
+                      : '选区处理结果'
+                  : msg.artifact.kind === 'mindmap-file'
+                    ? '原生 .mind 导图'
+                    : msg.artifact.kind === 'mindmap-block'
+                      ? '内嵌 mindmap'
+                      : msg.artifact.kind === 'mermaid'
+                        ? msg.artifact.valid
+                          ? 'Mermaid 校验通过'
+                          : 'Mermaid 语法待修复'
+                        : 'Markdown 笔记'
               }}
             </span>
             <div class="ai-artifact-actions">
-              <button
-                v-if="msg.artifact.kind === 'mermaid' && !msg.artifact.valid"
-                type="button"
-                class="ai-mini-btn is-primary"
-                :disabled="streaming"
-                @click="handleRepairMermaid(msg)"
-              >
-                自动修复
-              </button>
-              <button
-                v-if="msg.artifact.kind !== 'mindmap-file' && activeNotePath"
-                type="button"
-                class="ai-mini-btn"
-                @click="handleInsertArtifact(msg)"
-              >
-                插入当前笔记
-              </button>
-              <button
-                v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file' || msg.artifact.kind === 'mermaid'"
-                type="button"
-                class="ai-mini-btn is-primary"
-                @click="handleSaveArtifactAsFile(msg)"
-              >
-                {{ msg.artifact.kind === 'mindmap-file' ? '存为 .mind' : '新建 .md' }}
-              </button>
+              <template v-if="msg.artifact.selectionTarget">
+                <button
+                  type="button"
+                  class="ai-mini-btn is-primary"
+                  @click="handleApplySelection(msg, 'replace')"
+                >
+                  替换选中内容
+                </button>
+                <button
+                  type="button"
+                  class="ai-mini-btn"
+                  @click="handleApplySelection(msg, 'insertAfter')"
+                >
+                  插入到选区后
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  v-if="msg.artifact.kind === 'mermaid' && !msg.artifact.valid"
+                  type="button"
+                  class="ai-mini-btn is-primary"
+                  :disabled="streaming"
+                  @click="handleRepairMermaid(msg)"
+                >
+                  自动修复
+                </button>
+                <button
+                  v-if="msg.artifact.kind !== 'mindmap-file' && activeNotePath"
+                  type="button"
+                  class="ai-mini-btn"
+                  @click="handleInsertArtifact(msg)"
+                >
+                  插入当前笔记
+                </button>
+                <button
+                  v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file' || msg.artifact.kind === 'mermaid'"
+                  type="button"
+                  class="ai-mini-btn is-primary"
+                  @click="handleSaveArtifactAsFile(msg)"
+                >
+                  {{ msg.artifact.kind === 'mindmap-file' ? '存为 .mind' : '新建 .md' }}
+                </button>
+              </template>
               <button
                 type="button"
                 class="ai-mini-btn"
@@ -1479,6 +1711,28 @@ async function handleApproval(id: string, approved: boolean) {
           </svg>
         </button>
       </div>
+      <div v-if="pendingSelection" class="ai-selection-bar" aria-label="已附带的编辑器选区">
+        <div class="ai-selection-chip" :title="pendingSelection.text">
+          <svg class="ai-selection-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 7h14M5 12h10M5 17h12" />
+          </svg>
+          <span class="ai-selection-text">
+            选中片段：{{ formatSelectionPreview(pendingSelection.text) }}
+          </span>
+          <span class="ai-selection-len">{{ pendingSelection.text.length }} 字</span>
+          <button
+            type="button"
+            class="ai-att-remove"
+            aria-label="移除选中片段"
+            title="移除选中片段"
+            @click="clearPendingSelection"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />
+            </svg>
+          </button>
+        </div>
+      </div>
       <div v-if="pendingAttachments.length" class="ai-attachments-bar" aria-label="已添加的附件">
         <div
           v-for="att in pendingAttachments"
@@ -1598,7 +1852,7 @@ async function handleApproval(id: string, approved: boolean) {
               v-else
               type="button"
               class="ai-send-btn"
-              :disabled="!draft.trim() && !pendingAttachments.length"
+              :disabled="!draft.trim() && !pendingAttachments.length && !pendingSelection"
               title="发送"
               aria-label="发送"
               @click="handleSend"
@@ -2411,6 +2665,43 @@ async function handleApproval(id: string, approved: boolean) {
 }
 .ai-file-input {
   display: none;
+}
+.ai-selection-bar {
+  display: flex;
+  min-width: 0;
+}
+.ai-selection-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 4px 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent, #2f5b48) 38%, var(--line, #d1d5db));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent, #2f5b48) 7%, var(--panel, #fff));
+  color: var(--ink, #111827);
+  font-size: 11px;
+}
+.ai-selection-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--accent, #2f5b48);
+  stroke-width: 1.85;
+  stroke-linecap: round;
+}
+.ai-selection-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ai-selection-len {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--muted, #6b7280);
 }
 .ai-attachments-bar {
   display: flex;

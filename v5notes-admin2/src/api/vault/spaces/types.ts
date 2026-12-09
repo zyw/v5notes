@@ -18,7 +18,6 @@ export interface VaultAdminSpace {
   overQuota: boolean;
   fileCount: number;
   replicaCount: number;
-  replicaLimit: number;
   lastSyncAt?: string;
   createTime?: string;
   updateTime?: string;

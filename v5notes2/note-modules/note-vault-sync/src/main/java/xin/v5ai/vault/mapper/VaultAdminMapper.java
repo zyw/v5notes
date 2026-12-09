@@ -30,12 +30,10 @@ public interface VaultAdminMapper {
                                             @Param("keyword") String keyword,
                                             @Param("name") String name,
                                             @Param("status") String status,
-                                            @Param("defaultQuotaBytes") long defaultQuotaBytes,
-                                            @Param("defaultReplicaLimit") int defaultReplicaLimit);
+                                            @Param("defaultQuotaBytes") long defaultQuotaBytes);
 
     VaultAdminSpaceVo selectSpaceById(@Param("vaultId") Long vaultId,
-                                      @Param("defaultQuotaBytes") long defaultQuotaBytes,
-                                      @Param("defaultReplicaLimit") int defaultReplicaLimit);
+                                      @Param("defaultQuotaBytes") long defaultQuotaBytes);
 
     Page<VaultAdminReplicaVo> selectReplicaPage(Page<VaultAdminReplicaVo> page,
                                                 @Param("vaultId") Long vaultId,
@@ -58,7 +56,7 @@ public interface VaultAdminMapper {
     Page<VaultAdminUserQuotaVo> selectUserQuotaPage(Page<VaultAdminUserQuotaVo> page,
                                                     @Param("keyword") String keyword,
                                                     @Param("defaultQuotaBytes") long defaultQuotaBytes,
-                                                    @Param("defaultReplicaLimit") int defaultReplicaLimit,
+                                                    @Param("defaultVaultLimit") int defaultVaultLimit,
                                                     @Param("defaultMaxFileBytes") long defaultMaxFileBytes);
 
     long selectExpiredTombstoneCount(@Param("cutoff") Date cutoff);

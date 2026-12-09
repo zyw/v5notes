@@ -35,7 +35,7 @@ public class VaultAdminOverviewVo {
 
     private long defaultQuotaBytes;
 
-    private int defaultReplicaLimit;
+    private int defaultVaultLimit;
 
     private long defaultMaxFileBytes;
 

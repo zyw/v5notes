@@ -16,11 +16,11 @@ public class VaultQuotaPolicyBo {
     @Min(value = 10L * 1024 * 1024, message = "默认容量上限不能低于 10MB")
     private Long defaultQuotaBytes;
 
-    /** 默认单库最大绑定副本数（1~50）。 */
-    @NotNull(message = "默认副本上限不能为空")
-    @Min(value = 1, message = "默认副本上限至少为 1")
-    @Max(value = 50, message = "默认副本上限不能超过 50")
-    private Integer defaultReplicaLimit;
+    /** 默认单用户云端库数上限（0 表示不限，最大 100）。 */
+    @NotNull(message = "默认云端库数上限不能为空")
+    @Min(value = 0, message = "默认云端库数上限不能小于 0")
+    @Max(value = 100, message = "默认云端库数上限不能超过 100")
+    private Integer defaultVaultLimit;
 
     /** 默认单文件上限（字节，最低 1MB，且不超过 spring.servlet.multipart.max-file-size）。 */
     @NotNull(message = "默认单文件上限不能为空")

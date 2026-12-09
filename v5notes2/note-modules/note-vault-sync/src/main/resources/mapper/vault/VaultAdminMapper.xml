@@ -109,10 +109,6 @@
             ) THEN 1 ELSE 0 END AS overQuota,
             (SELECT COUNT(*) FROM vault_file f WHERE f.vault_id = s.id AND f.deleted = 0) AS fileCount,
             (SELECT COUNT(*) FROM vault_replica r WHERE r.vault_id = s.id) AS replicaCount,
-            COALESCE(
-                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.replica_limit ELSE NULL END,
-                #{defaultReplicaLimit}
-            ) AS replicaLimit,
             (SELECT MAX(c.create_time) FROM vault_change c WHERE c.vault_id = s.id) AS lastSyncAt,
             s.create_time AS createTime,
             s.update_time AS updateTime
@@ -167,10 +163,6 @@
             ) THEN 1 ELSE 0 END AS overQuota,
             (SELECT COUNT(*) FROM vault_file f WHERE f.vault_id = s.id AND f.deleted = 0) AS fileCount,
             (SELECT COUNT(*) FROM vault_replica r WHERE r.vault_id = s.id) AS replicaCount,
-            COALESCE(
-                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.replica_limit ELSE NULL END,
-                #{defaultReplicaLimit}
-            ) AS replicaLimit,
             (SELECT MAX(c.create_time) FROM vault_change c WHERE c.vault_id = s.id) AS lastSyncAt,
             s.create_time AS createTime,
             s.update_time AS updateTime
@@ -298,16 +290,16 @@
             u.user_name AS userName,
             u.nick_name AS nickName,
             q.quota_bytes AS quotaBytes,
-            q.replica_limit AS replicaLimit,
+            q.vault_limit AS vaultLimit,
             q.max_file_bytes AS maxFileBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
                 #{defaultQuotaBytes}
             ) AS effectiveQuotaBytes,
             COALESCE(
-                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.replica_limit ELSE NULL END,
-                #{defaultReplicaLimit}
-            ) AS effectiveReplicaLimit,
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.vault_limit ELSE NULL END,
+                #{defaultVaultLimit}
+            ) AS effectiveVaultLimit,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.max_file_bytes ELSE NULL END,
                 #{defaultMaxFileBytes}

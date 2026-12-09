@@ -98,7 +98,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
         vo.setAssetBytes(toLong(counts, "assetBytes"));
         vo.setOverQuotaUsers(toLong(counts, "overQuotaUsers"));
         vo.setDefaultQuotaBytes(policy.getDefaultQuotaBytes());
-        vo.setDefaultReplicaLimit(policy.getDefaultReplicaLimit());
+        vo.setDefaultVaultLimit(policy.getDefaultVaultLimit());
         vo.setDefaultMaxFileBytes(policy.getDefaultMaxFileBytes());
         try {
             vo.setAssetStorage(assetService.capability());
@@ -164,8 +164,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
             blankToNull(keyword),
             blankToNull(name),
             normalizedStatus,
-            policy.getDefaultQuotaBytes(),
-            policy.getDefaultReplicaLimit()
+            policy.getDefaultQuotaBytes()
         );
         return PageResult.build(page.getRecords(), page.getTotal());
     }
@@ -175,8 +174,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
         VaultQuotaPolicyVo policy = currentPolicy();
         VaultAdminSpaceVo vo = adminMapper.selectSpaceById(
             vaultId,
-            policy.getDefaultQuotaBytes(),
-            policy.getDefaultReplicaLimit()
+            policy.getDefaultQuotaBytes()
         );
         if (vo == null) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "云端库不存在");
@@ -488,7 +486,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
         }
         VaultQuotaPolicyVo fallback = new VaultQuotaPolicyVo();
         fallback.setDefaultQuotaBytes(VaultQuotaRules.DEFAULT_QUOTA_BYTES);
-        fallback.setDefaultReplicaLimit(VaultQuotaRules.DEFAULT_REPLICA_LIMIT);
+        fallback.setDefaultVaultLimit(VaultQuotaRules.DEFAULT_VAULT_LIMIT);
         fallback.setDefaultMaxFileBytes(VaultQuotaRules.DEFAULT_MAX_FILE_BYTES);
         fallback.setTombstoneRetentionDays(VaultQuotaServiceImpl.DEFAULT_TOMBSTONE_RETENTION_DAYS);
         fallback.setOrphanAssetGraceDays(VaultQuotaServiceImpl.DEFAULT_ORPHAN_ASSET_GRACE_DAYS);

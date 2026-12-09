@@ -16,9 +16,9 @@ public class VaultUserQuotaBo {
     @Min(value = 10L * 1024 * 1024, message = "容量上限不能低于 10MB")
     private Long quotaBytes;
 
-    @Min(value = 1, message = "副本上限至少为 1")
-    @Max(value = 50, message = "副本上限不能超过 50")
-    private Integer replicaLimit;
+    @Min(value = 0, message = "云端库数上限不能小于 0")
+    @Max(value = 100, message = "云端库数上限不能超过 100")
+    private Integer vaultLimit;
 
     @Min(value = 1024L * 1024, message = "单文件上限不能低于 1MB")
     private Long maxFileBytes;

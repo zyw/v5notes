@@ -44,7 +44,7 @@ class VaultQuotaServiceTest {
     void policyLoadsConfiguredValuesAndRejectsExceedingMultipartLimit() {
         when(adminMapper.selectSysConfigsByPrefix(VaultQuotaServiceImpl.CONFIG_PREFIX)).thenReturn(List.of(
             Map.of("configKey", VaultQuotaServiceImpl.KEY_DEFAULT_QUOTA_BYTES, "configValue", "2147483648"),
-            Map.of("configKey", VaultQuotaServiceImpl.KEY_DEFAULT_REPLICA_LIMIT, "configValue", "5"),
+            Map.of("configKey", VaultQuotaServiceImpl.KEY_DEFAULT_VAULT_LIMIT, "configValue", "10"),
             Map.of("configKey", VaultQuotaServiceImpl.KEY_DEFAULT_MAX_FILE_BYTES, "configValue", "20971520"),
             Map.of("configKey", VaultQuotaServiceImpl.KEY_TOMBSTONE_RETENTION_DAYS, "configValue", "120"),
             Map.of("configKey", VaultQuotaServiceImpl.KEY_ORPHAN_ASSET_GRACE_DAYS, "configValue", "14")
@@ -52,7 +52,7 @@ class VaultQuotaServiceTest {
 
         VaultQuotaPolicyVo vo = service.getPolicy();
         assertEquals(2147483648L, vo.getDefaultQuotaBytes());
-        assertEquals(5, vo.getDefaultReplicaLimit());
+        assertEquals(10, vo.getDefaultVaultLimit());
         assertEquals(20971520L, vo.getDefaultMaxFileBytes());
         assertEquals(120, vo.getTombstoneRetentionDays());
         assertEquals(14, vo.getOrphanAssetGraceDays());
@@ -60,7 +60,7 @@ class VaultQuotaServiceTest {
 
         VaultQuotaPolicyBo bad = new VaultQuotaPolicyBo();
         bad.setDefaultQuotaBytes(VaultQuotaRules.DEFAULT_QUOTA_BYTES);
-        bad.setDefaultReplicaLimit(3);
+        bad.setDefaultVaultLimit(5);
         bad.setDefaultMaxFileBytes(30L * 1024 * 1024);
         bad.setTombstoneRetentionDays(90);
         bad.setOrphanAssetGraceDays(7);
@@ -76,7 +76,7 @@ class VaultQuotaServiceTest {
         VaultUserQuota active = new VaultUserQuota();
         active.setUserId(10L);
         active.setQuotaBytes(5L * 1024 * 1024 * 1024);
-        active.setReplicaLimit(null); // inherit default
+        active.setVaultLimit(null); // inherit default
         active.setMaxFileBytes(10L * 1024 * 1024);
         active.setPlanName("vault-pro");
         active.setExpireTime(new Date(System.currentTimeMillis() + 60_000L));
@@ -85,7 +85,7 @@ class VaultQuotaServiceTest {
         ResolvedVaultQuota resolved = service.resolveForUser(10L);
         assertTrue(resolved.overridden());
         assertEquals(5L * 1024 * 1024 * 1024, resolved.quotaBytes());
-        assertEquals(VaultQuotaRules.DEFAULT_REPLICA_LIMIT, resolved.replicaLimit());
+        assertEquals(VaultQuotaRules.DEFAULT_VAULT_LIMIT, resolved.vaultLimit());
         assertEquals(10L * 1024 * 1024, resolved.maxFileBytes());
         assertEquals("vault-pro", resolved.planName());
 

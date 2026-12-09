@@ -93,6 +93,27 @@ function mountPlainEditor(container: HTMLElement, options: EditorMountOptions): 
       const pos = Math.max(0, Math.min(offset, textarea.value.length))
       textarea.setSelectionRange(pos, pos)
     },
+    getSelection() {
+      const start = textarea.selectionStart ?? 0
+      const end = textarea.selectionEnd ?? 0
+      const from = Math.min(start, end)
+      const to = Math.max(start, end)
+      if (from === to) return null
+      const text = textarea.value.slice(from, to)
+      return text ? { from, to, text } : null
+    },
+    replaceRange(from: number, to: number, text: string) {
+      if (textarea.readOnly) return false
+      const docLen = textarea.value.length
+      const start = Math.max(0, Math.min(from, docLen))
+      const end = Math.max(start, Math.min(to, docLen))
+      const next = textarea.value.slice(0, start) + text + textarea.value.slice(end)
+      textarea.value = next
+      textarea.focus()
+      textarea.setSelectionRange(start, start + text.length)
+      options.onChange(next)
+      return true
+    },
     insertImage({ url, name }: PickedImage) {
       const target = url.trim()
       if (!target) return

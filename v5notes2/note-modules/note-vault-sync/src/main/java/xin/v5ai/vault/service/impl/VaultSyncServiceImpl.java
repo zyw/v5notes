@@ -75,6 +75,15 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         if (name.isEmpty() || name.length() > 100) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "库名称无效");
         }
+        ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
+        if (resolvedQuota.vaultLimit() > 0) {
+            long existingCount = spaceMapper.selectCount(new LambdaQueryWrapper<VaultSpace>()
+                .eq(VaultSpace::getUserId, userId));
+            if (VaultQuotaRules.wouldExceedVaults(existingCount, resolvedQuota.vaultLimit())) {
+                throw new VaultBusinessException(403, VaultErrorCodes.QUOTA_VAULTS_EXCEEDED,
+                    "云端库数已达上限（" + resolvedQuota.vaultLimit() + " 个），请删除闲置云端库或升级套餐");
+            }
+        }
         VaultSpace space = new VaultSpace();
         space.setUserId(userId);
         space.setName(name);
@@ -519,6 +528,8 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         vo.setAvailable(true);
         vo.setUsedBytes(used);
         vo.setQuotaBytes(resolvedQuota.quotaBytes());
+        vo.setVaultLimit(resolvedQuota.vaultLimit());
+        vo.setVaultUsed(spaces.size());
         vo.setReplicaLimit(0);
         vo.setReplicaUsed(replicas);
         vo.setDeviceUsed(devices);
@@ -733,7 +744,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         }
         return new ResolvedVaultQuota(
             VaultQuotaRules.DEFAULT_QUOTA_BYTES,
-            VaultQuotaRules.DEFAULT_REPLICA_LIMIT,
+            VaultQuotaRules.DEFAULT_VAULT_LIMIT,
             VaultQuotaRules.DEFAULT_MAX_FILE_BYTES,
             "vault-default",
             false

@@ -86,6 +86,34 @@ export interface AiMessageAttachment {
   previewUrl?: string
 }
 
+export type AiSelectionAction = 'rewrite' | 'expand'
+
+export interface AiSelectionSnapshot {
+  notePath: string
+  from: number
+  to: number
+  text: string
+  surroundingBefore?: string
+  surroundingAfter?: string
+}
+
+export interface AiSelectionTarget {
+  notePath: string
+  from: number
+  to: number
+  originalText: string
+  action?: AiSelectionAction
+}
+
+export interface AiSelectionApplyPayload {
+  notePath: string
+  from: number
+  to: number
+  originalText: string
+  replacement: string
+  mode: 'replace' | 'insertAfter'
+}
+
 export interface AiStoredMessage {
   id: string
   role: 'user' | 'assistant'
@@ -101,6 +129,7 @@ export interface AiStoredMessage {
     payload: string
     valid: boolean
     warning?: string
+    selectionTarget?: AiSelectionTarget
   }
 }
 

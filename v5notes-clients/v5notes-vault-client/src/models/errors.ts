@@ -13,7 +13,9 @@ export const VaultErrorCode = {
   CONFLICT_PATH_EXISTS: 'vault.conflict.path-exists',
   /** Declared contentHash does not match uploaded bytes. */
   HASH_MISMATCH: 'vault.hash.mismatch',
-  /** Device-count exceeded on bind (capacity quota keeps QUOTA_EXCEEDED). */
+  /** Cloud vault count exceeded on createVault (capacity quota keeps QUOTA_EXCEEDED). */
+  QUOTA_VAULTS_EXCEEDED: 'vault.quota.vaults-exceeded',
+  /** Legacy device-count exceeded code kept for backward compatibility. */
   QUOTA_DEVICES_EXCEEDED: 'vault.quota.devices-exceeded',
   FILE_TOO_LARGE: 'vault.file.too.large',
   RATE_LIMITED: 'vault.rate.limited',
@@ -42,6 +44,7 @@ export type VaultErrorCode = (typeof VaultErrorCode)[keyof typeof VaultErrorCode
 export const VaultErrorHttpStatus: Record<VaultErrorCode, number> = {
   [VaultErrorCode.AUTH_UNAUTHORIZED]: 401,
   [VaultErrorCode.QUOTA_EXCEEDED]: 402,
+  [VaultErrorCode.QUOTA_VAULTS_EXCEEDED]: 403,
   [VaultErrorCode.QUOTA_DEVICES_EXCEEDED]: 403,
   [VaultErrorCode.NOT_FOUND]: 404,
   [VaultErrorCode.FILE_NOT_FOUND]: 404,

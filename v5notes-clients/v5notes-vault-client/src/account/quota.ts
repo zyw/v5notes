@@ -16,6 +16,8 @@ export interface VaultSyncQuotaBucket {
   available: boolean
   usedBytes: number
   quotaBytes: number
+  vaultLimit: number
+  vaultUsed: number
   replicaLimit: number
   replicaUsed: number
   planName?: string | null
@@ -34,6 +36,8 @@ export function stubVaultSyncQuota(): VaultSyncQuotaBucket {
     available: false,
     usedBytes: 0,
     quotaBytes: 0,
+    vaultLimit: 0,
+    vaultUsed: 0,
     replicaLimit: 0,
     replicaUsed: 0,
     planName: null,
@@ -45,6 +49,8 @@ export function mapVaultQuota(raw: {
   available?: boolean
   usedBytes?: number
   quotaBytes?: number
+  vaultLimit?: number
+  vaultUsed?: number
   replicaLimit?: number
   replicaUsed?: number
   planName?: string | null
@@ -56,6 +62,8 @@ export function mapVaultQuota(raw: {
     available: raw.available !== false,
     usedBytes: raw.usedBytes ?? 0,
     quotaBytes: raw.quotaBytes ?? 0,
+    vaultLimit: raw.vaultLimit ?? 0,
+    vaultUsed: raw.vaultUsed ?? 0,
     replicaLimit: raw.replicaLimit ?? 0,
     replicaUsed: raw.replicaUsed ?? 0,
     planName: raw.planName ?? null,

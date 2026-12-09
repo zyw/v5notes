@@ -1,4 +1,4 @@
-import type { AiGenerationMode } from './types'
+import type { AiGenerationMode, AiSelectionTarget } from './types'
 
 export const VALID_MINDMAP_LAYOUTS = new Set([
   'logicalStructure',
@@ -27,6 +27,7 @@ export interface ExtractedArtifact {
   payload: string
   valid: boolean
   warning?: string
+  selectionTarget?: AiSelectionTarget
 }
 
 /** Extract the first fenced block matching any of the provided languages. */

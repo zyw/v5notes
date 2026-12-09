@@ -18,13 +18,13 @@ public class VaultAdminUserQuotaVo {
 
     private Long quotaBytes;
 
-    private Integer replicaLimit;
+    private Integer vaultLimit;
 
     private Long maxFileBytes;
 
     private long effectiveQuotaBytes;
 
-    private int effectiveReplicaLimit;
+    private int effectiveVaultLimit;
 
     private long effectiveMaxFileBytes;
 

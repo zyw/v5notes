@@ -14,10 +14,10 @@ class VaultQuotaRulesTest {
     }
 
     @Test
-    void replicaLimitAllowsRebind() {
-        assertFalse(VaultQuotaRules.wouldExceedReplicas(3, true, 3));
-        assertTrue(VaultQuotaRules.wouldExceedReplicas(3, false, 3));
-        assertFalse(VaultQuotaRules.wouldExceedReplicas(10, false, 0));
+    void vaultLimitAllowsUnlimitedAndRejectsWhenReached() {
+        assertFalse(VaultQuotaRules.wouldExceedVaults(4, 5));
+        assertTrue(VaultQuotaRules.wouldExceedVaults(5, 5));
+        assertFalse(VaultQuotaRules.wouldExceedVaults(100, 0));
     }
 
     @Test

@@ -32,8 +32,6 @@ public class VaultAdminSpaceVo {
 
     private long replicaCount;
 
-    private int replicaLimit;
-
     private Date lastSyncAt;
 
     private Date createTime;

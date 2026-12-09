@@ -53,7 +53,7 @@ export {
 export { VaultQuotaRules } from './limits'
 export {
   cloudQuotaHelp,
-  replicaLimitMessage,
+  vaultLimitMessage,
   formatVaultQuotaLine,
   overQuotaPushMessage,
   vaultSyncQuotaHelp,

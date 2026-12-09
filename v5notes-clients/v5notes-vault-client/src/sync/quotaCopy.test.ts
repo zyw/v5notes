@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cloudQuotaHelp,
-  replicaLimitMessage,
+  vaultLimitMessage,
   formatVaultQuotaLine,
   overQuotaPushMessage,
   vaultSyncQuotaHelp,
@@ -15,18 +15,30 @@ describe('quota copy', () => {
     expect(vaultSyncQuotaHelp()).toContain('本地编辑')
   })
 
-  it('formats vault line with over-quota policy', () => {
+  it('formats vault line with vault count and over-quota policy', () => {
     const line = formatVaultQuotaLine({
       usedBytes: 1024,
       quotaBytes: 2048,
-      replicaUsed: 2,
-      replicaLimit: 3,
+      vaultUsed: 2,
+      vaultLimit: 5,
       overQuota: true,
       maxFileBytes: 25 * 1024 * 1024,
     })
-    expect(line).toContain('副本 2/3')
+    expect(line).toContain('云端库 2/5')
     expect(line).toContain('push 拒绝')
     expect(overQuotaPushMessage()).toContain('pull')
-    expect(replicaLimitMessage()).toContain('停止')
+    expect(vaultLimitMessage()).toContain('云端库')
+  })
+
+  it('formats unlimited vault count without denominator', () => {
+    const line = formatVaultQuotaLine({
+      usedBytes: 1024,
+      quotaBytes: 2048,
+      vaultUsed: 3,
+      vaultLimit: 0,
+      maxFileBytes: 25 * 1024 * 1024,
+    })
+    expect(line).toContain('云端库 3')
+    expect(line).not.toContain('3/0')
   })
 })

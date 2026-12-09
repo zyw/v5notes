@@ -25,7 +25,7 @@ export interface VaultAdminOverview {
   assetBytes: number;
   overQuotaUsers: number;
   defaultQuotaBytes: number;
-  defaultReplicaLimit: number;
+  defaultVaultLimit: number;
   defaultMaxFileBytes: number;
   assetStorage: VaultAssetCapability | null;
   trend: VaultAdminTrendPoint[];

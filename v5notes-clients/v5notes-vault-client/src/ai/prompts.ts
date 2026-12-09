@@ -1,4 +1,4 @@
-import type { AiGenerationMode } from './types'
+import type { AiGenerationMode, AiSelectionAction, AiSelectionSnapshot } from './types'
 
 export function buildSystemPrompt(mode: AiGenerationMode): string {
   switch (mode) {
@@ -78,4 +78,64 @@ export function buildMermaidRepairPrompt(brokenCode: string, parseError: string)
     '```',
     '请仅返回修复后的单个 ```mermaid 代码块，不要附带任何其他说明文字。',
   ].join('\n')
+}
+
+/** Extract up to `maxLines` of text immediately before and after [from, to) for surrounding context. */
+export function extractSurroundingContext(
+  doc: string,
+  from: number,
+  to: number,
+  maxLines = 12,
+): { before: string; after: string } {
+  const safeFrom = Math.max(0, Math.min(from, doc.length))
+  const safeTo = Math.max(safeFrom, Math.min(to, doc.length))
+  const beforeLines = doc.slice(0, safeFrom).split(/\r?\n/)
+  const afterLines = doc.slice(safeTo).split(/\r?\n/)
+  return {
+    before: beforeLines.slice(-maxLines).join('\n').trim(),
+    after: afterLines.slice(0, maxLines).join('\n').trim(),
+  }
+}
+
+export function buildSelectionSystemPrompt(action: AiSelectionAction): string {
+  if (action === 'expand') {
+    return [
+      '你是 V5Notes 知识库 AI 写作助手，负责对用户选中的笔记片段进行扩写。',
+      '要求：',
+      '- 紧扣选中片段的主题与上下文语境，补充细节、论据、步骤或示例，使内容更充实完整；',
+      '- 尽量保持原文的语言、语气以及 Markdown 格式习惯（标题层级、列表缩进、行内代码等）；',
+      '- 直接输出可直接替换原选区的扩写后正文，不要输出寒暄、解释或外层多余的 ```markdown 代码围栏。',
+    ].join('\n')
+  }
+  return [
+    '你是 V5Notes 知识库 AI 写作助手，负责对用户选中的笔记片段进行改写与润色。',
+    '要求：',
+    '- 保留原意与关键信息，优化表达使其更清晰、精炼、自然流畅；',
+    '- 尽量保持原文的语言、语气以及 Markdown 格式习惯（标题层级、列表缩进、行内代码等）；',
+    '- 直接输出可直接替换原选区的改写后正文，不要输出寒暄、解释或外层多余的 ```markdown 代码围栏。',
+  ].join('\n')
+}
+
+export function buildSelectionUserPrompt(
+  action: AiSelectionAction,
+  snapshot: AiSelectionSnapshot,
+): string {
+  const verb = action === 'expand' ? '扩写' : '改写'
+  const sections: string[] = [`[所属笔记：${snapshot.notePath}]`]
+  if (snapshot.surroundingBefore) {
+    sections.push(`[前文语境（仅供参考，不要重复输出）]\n${snapshot.surroundingBefore}`)
+  }
+  sections.push(`[需要${verb}的选中片段]\n${snapshot.text}`)
+  if (snapshot.surroundingAfter) {
+    sections.push(`[后文语境（仅供参考，不要重复输出）]\n${snapshot.surroundingAfter}`)
+  }
+  sections.push(`请直接输出${verb}后的选中片段正文：`)
+  return sections.join('\n\n')
+}
+
+/** Strip an accidental outer ```markdown / ```md fence wrapping the entire selection output. */
+export function cleanSelectionModelOutput(raw: string): string {
+  const trimmed = raw.trim()
+  const match = /^```(?:markdown|md)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed)
+  return match ? match[1].trim() : trimmed
 }

@@ -231,6 +231,12 @@ export interface PickedMedia {
   url: string
 }
 
+export interface EditorSelectionRange {
+  from: number
+  to: number
+  text: string
+}
+
 /**
  * One mounted note editor. The host toggles preview/edit via `setEditable`
  * and must not remount, so undo history stays on this instance.
@@ -244,6 +250,10 @@ export interface EditorSession {
   isSourceMode?(): boolean
   focus(): void
   focusAt(offset: number): void
+  /** Optional: return the current non-empty selection range in Markdown offsets, or null. */
+  getSelection?(): EditorSelectionRange | null
+  /** Optional: replace a Markdown offset range [from, to) in place, preserving undo history. */
+  replaceRange?(from: number, to: number, text: string): boolean
   /** Insert an image at the caret; hosts may offer this after a pick dialog. */
   insertImage(image: PickedImage): void
   /** Optional: insert a video or audio block at the caret. */
