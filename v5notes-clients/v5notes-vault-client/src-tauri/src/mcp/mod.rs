@@ -50,7 +50,7 @@ fn current_binary_path() -> String {
 fn build_status(app: &tauri::AppHandle) -> Result<McpStatusPayload, String> {
     let data_dir = app_config_root(app)?;
     let settings = load_mcp_settings(&data_dir)?;
-    let token = get_or_create_mcp_token().unwrap_or_default();
+    let token = get_or_create_mcp_token(&data_dir).unwrap_or_default();
     let state = app.state::<McpRuntimeState>();
     let (running, endpoint, port) = if let Ok(guard) = state.http_server.lock() {
         if let Some(srv) = guard.as_ref() {
@@ -140,7 +140,7 @@ pub async fn mcp_toggle_http(
         }
     }
 
-    let token = get_or_create_mcp_token()?;
+    let token = get_or_create_mcp_token(&data_dir)?;
     let approvals = state.approvals.clone();
     let srv = start_http_server(
         app.clone(),
@@ -158,13 +158,15 @@ pub async fn mcp_toggle_http(
 }
 
 #[tauri::command]
-pub fn mcp_get_token() -> Result<String, String> {
-    get_or_create_mcp_token()
+pub fn mcp_get_token(app: tauri::AppHandle) -> Result<String, String> {
+    let data_dir = app_config_root(&app)?;
+    get_or_create_mcp_token(&data_dir)
 }
 
 #[tauri::command]
 pub async fn mcp_reset_token(app: tauri::AppHandle) -> Result<McpStatusPayload, String> {
-    let new_token = reset_mcp_token()?;
+    let data_dir = app_config_root(&app)?;
+    let new_token = reset_mcp_token(&data_dir)?;
     let state = app.state::<McpRuntimeState>();
     if let Ok(guard) = state.http_server.lock() {
         if let Some(srv) = guard.as_ref() {

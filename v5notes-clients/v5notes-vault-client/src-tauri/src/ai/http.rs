@@ -152,6 +152,12 @@ pub async fn fetch_provider_models(
         .await
         .map_err(|e| format!("读取模型列表响应失败: {e}"))?;
     if !status.is_success() {
+        if status == reqwest::StatusCode::UNAUTHORIZED && api_key.is_none() {
+            return Err(format!(
+                "未保存 API 密钥（请点击「编辑」填写密钥，或重新「导入」以写入本地凭据文件）；服务端返回 (HTTP 401): {}",
+                truncate_error(&body)
+            ));
+        }
         return Err(format!(
             "拉取模型失败 (HTTP {}): {}",
             status.as_u16(),
@@ -214,8 +220,11 @@ struct SseDeltas {
     text: Option<String>,
 }
 
-const THINK_OPEN_TAG: &str = "<think>";
-const THINK_CLOSE_TAG: &str = "</think>";
+const THINK_TAG_PAIRS: [(&str, &str); 3] = [
+    ("<think>", "</think>"),
+    ("<thinking>", "</thinking>"),
+    ("<thought>", "</thought>"),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ThinkTagState {
@@ -225,12 +234,12 @@ enum ThinkTagState {
     Content,
 }
 
-/// Splits leading `<think>...</think>` blocks embedded inside text streams
-/// (used by local models such as Ollama DeepSeek-R1/Qwen3 or compatible gateways)
-/// into separate thinking and text deltas while handling arbitrary chunk splits.
+/// Splits leading `<think>...</think>` (or `<thinking>` / `<thought>`) blocks embedded inside
+/// text streams into separate thinking and text deltas while handling arbitrary chunk splits.
 #[derive(Debug)]
 struct ThinkTagSplitter {
     state: ThinkTagState,
+    close_tag: &'static str,
     pending: String,
 }
 
@@ -238,6 +247,7 @@ impl ThinkTagSplitter {
     fn new() -> Self {
         Self {
             state: ThinkTagState::Initial,
+            close_tag: "</think>",
             pending: String::new(),
         }
     }
@@ -269,13 +279,21 @@ impl ThinkTagSplitter {
                     if trimmed.is_empty() {
                         return;
                     }
-                    if trimmed.starts_with(THINK_OPEN_TAG) {
-                        let rest = trimmed[THINK_OPEN_TAG.len()..].to_string();
+                    if let Some((open, close)) = THINK_TAG_PAIRS
+                        .iter()
+                        .copied()
+                        .find(|(open, _)| trimmed.starts_with(open))
+                    {
+                        let rest = trimmed[open.len()..].to_string();
                         self.pending = rest;
+                        self.close_tag = close;
                         self.state = ThinkTagState::InThink;
                         continue;
                     }
-                    if THINK_OPEN_TAG.starts_with(trimmed) {
+                    if THINK_TAG_PAIRS
+                        .iter()
+                        .any(|(open, _)| open.starts_with(trimmed))
+                    {
                         return;
                     }
                     let out = std::mem::take(&mut self.pending);
@@ -284,9 +302,10 @@ impl ThinkTagSplitter {
                     return;
                 }
                 ThinkTagState::InThink => {
-                    if let Some(close_idx) = self.pending.find(THINK_CLOSE_TAG) {
+                    if let Some(close_idx) = self.pending.find(self.close_tag) {
                         let thinking_part = self.pending[..close_idx].to_string();
-                        let rest = self.pending[close_idx + THINK_CLOSE_TAG.len()..].to_string();
+                        let rest =
+                            self.pending[close_idx + self.close_tag.len()..].to_string();
                         self.pending = rest;
                         self.state = ThinkTagState::AfterThink;
                         if !thinking_part.is_empty() {
@@ -294,7 +313,7 @@ impl ThinkTagSplitter {
                         }
                         continue;
                     }
-                    let keep = suffix_prefix_len(&self.pending, THINK_CLOSE_TAG);
+                    let keep = suffix_prefix_len(&self.pending, self.close_tag);
                     let emit_len = self.pending.len().saturating_sub(keep);
                     if emit_len > 0 {
                         let safe_part = self.pending[..emit_len].to_string();
@@ -353,40 +372,43 @@ fn suffix_prefix_len(text: &str, needle: &str) -> usize {
     0
 }
 
-pub async fn stream_chat_completion<F>(
-    provider: &AiProviderConfig,
-    api_key: Option<&str>,
-    req: &AiChatStreamRequest,
-    mut cancel_rx: oneshot::Receiver<()>,
-    mut on_event: F,
-) -> Result<AiStreamResult, String>
-where
-    F: FnMut(AiStreamEvent<'_>),
-{
-    let client = build_http_client(provider.proxy_url.as_deref())?;
-    let base = provider.base_url.trim_end_matches('/');
-    let requested_level = req.thinking_level.unwrap_or(AiThinkingLevel::Default);
-    let model_thinking_pref = provider
-        .model_thinking
-        .get(&req.model)
-        .map(String::as_str)
-        .unwrap_or("auto");
-    let effective_thinking = match requested_level {
-        AiThinkingLevel::Off => AiThinkingLevel::Off,
-        AiThinkingLevel::High => AiThinkingLevel::High,
-        AiThinkingLevel::Default => match model_thinking_pref {
-            "off" => AiThinkingLevel::Off,
-            "on" => AiThinkingLevel::Default,
-            _ => AiThinkingLevel::Off,
-        },
-    };
-    let explicit_thinking_enabled = match requested_level {
-        AiThinkingLevel::High => true,
-        AiThinkingLevel::Default => model_thinking_pref == "on",
-        AiThinkingLevel::Off => false,
-    };
+fn model_likely_supports_thinking(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    let short = lower.rsplit('/').next().unwrap_or(&lower);
+    short.contains("think")
+        || short.contains("reason")
+        || short.starts_with("qwen3")
+        || short.starts_with("qwq")
+        || short.starts_with("deepseek-r1")
+        || short.starts_with("deepseek-v3.1")
+        || short.starts_with("deepseek-v3.2")
+        || short.starts_with("minimax-m")
+        || short.starts_with("claude-3-7")
+        || short.starts_with("claude-3.7")
+        || short.starts_with("claude-sonnet-4")
+        || short.starts_with("claude-opus-4")
+        || short.starts_with("claude-haiku-4")
+        || short.starts_with("claude-4")
+        || short.starts_with("glm-4.5")
+        || short.starts_with("glm-4.6")
+        || short.starts_with("glm-4.7")
+        || short.starts_with("glm-z1")
+        || short.starts_with("kimi-k2")
+        || short.starts_with("gemini-2.5")
+        || short.starts_with("gemini-3")
+        || short.starts_with("o1")
+        || short.starts_with("o3")
+        || short.starts_with("o4")
+}
 
-    let (url, payload, is_anthropic, is_responses) = match provider.api_type {
+fn build_stream_request_payload(
+    provider: &AiProviderConfig,
+    req: &AiChatStreamRequest,
+    effective_thinking: AiThinkingLevel,
+    explicit_thinking_enabled: bool,
+) -> (String, Value, bool, bool) {
+    let base = provider.base_url.trim_end_matches('/');
+    match provider.api_type {
         AiApiType::Anthropic => {
             let endpoint = if base.ends_with("/messages") {
                 base.to_string()
@@ -461,7 +483,10 @@ where
                         AiThinkingLevel::High => "high",
                         _ => "medium",
                     };
-                    body["reasoning"] = json!({ "effort": effort });
+                    body["reasoning"] = json!({
+                        "effort": effort,
+                        "summary": "auto",
+                    });
                 }
                 (endpoint, body, false, true)
             }
@@ -476,7 +501,9 @@ where
                     messages.push(json!({ "role": "system", "content": sys }));
                 }
                 for m in &req.messages {
-                    messages.push(json!({ "role": m.role, "content": build_chat_completions_content(m) }));
+                    messages.push(
+                        json!({ "role": m.role, "content": build_chat_completions_content(m) }),
+                    );
                 }
                 let mut body = json!({
                     "model": req.model,
@@ -499,13 +526,22 @@ where
                 (endpoint, body, false, false)
             }
         },
-    };
+    }
+}
 
+async fn send_stream_http_request(
+    client: &reqwest::Client,
+    url: &str,
+    payload: &Value,
+    api_key: Option<&str>,
+    is_anthropic: bool,
+    cancel_rx: &mut oneshot::Receiver<()>,
+) -> Result<reqwest::Response, String> {
     let mut http_req = client
-        .post(&url)
+        .post(url)
         .header("content-type", "application/json")
         .header("accept", "text/event-stream")
-        .json(&payload);
+        .json(payload);
 
     if let Some(key) = api_key {
         if is_anthropic {
@@ -517,14 +553,91 @@ where
         }
     }
 
-    let resp = tokio::select! {
-        _ = &mut cancel_rx => return Err("已取消生成".into()),
-        res = http_req.send() => res.map_err(|e| format!("连接 AI 服务失败: {e}"))?,
+    tokio::select! {
+        _ = cancel_rx => Err("已取消生成".into()),
+        res = http_req.send() => res.map_err(|e| format!("连接 AI 服务失败: {e}")),
+    }
+}
+
+pub async fn stream_chat_completion<F>(
+    provider: &AiProviderConfig,
+    api_key: Option<&str>,
+    req: &AiChatStreamRequest,
+    mut cancel_rx: oneshot::Receiver<()>,
+    mut on_event: F,
+) -> Result<AiStreamResult, String>
+where
+    F: FnMut(AiStreamEvent<'_>),
+{
+    let client = build_http_client(provider.proxy_url.as_deref())?;
+    let requested_level = req.thinking_level.unwrap_or(AiThinkingLevel::Default);
+    let model_thinking_pref = provider
+        .model_thinking
+        .get(&req.model)
+        .map(String::as_str)
+        .unwrap_or("auto");
+    let auto_enable_thinking =
+        model_thinking_pref == "auto" && model_likely_supports_thinking(&req.model);
+    let effective_thinking = match requested_level {
+        AiThinkingLevel::Off => AiThinkingLevel::Off,
+        AiThinkingLevel::High => AiThinkingLevel::High,
+        AiThinkingLevel::Default => match model_thinking_pref {
+            "off" => AiThinkingLevel::Off,
+            "on" => AiThinkingLevel::Default,
+            _ if auto_enable_thinking => AiThinkingLevel::Default,
+            _ => AiThinkingLevel::Off,
+        },
     };
+    let explicit_thinking_enabled = match requested_level {
+        AiThinkingLevel::High => true,
+        AiThinkingLevel::Default => model_thinking_pref == "on" || auto_enable_thinking,
+        AiThinkingLevel::Off => false,
+    };
+
+    let (url, payload, is_anthropic, is_responses) =
+        build_stream_request_payload(provider, req, effective_thinking, explicit_thinking_enabled);
+
+    let mut resp = send_stream_http_request(
+        &client,
+        &url,
+        &payload,
+        api_key,
+        is_anthropic,
+        &mut cancel_rx,
+    )
+    .await?;
+
+    // If thinking parameters caused a 400/422 rejection (e.g. model or gateway does not support
+    // explicit thinking params), automatically retry once without thinking parameters.
+    if !resp.status().is_success()
+        && explicit_thinking_enabled
+        && matches!(
+            resp.status(),
+            reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+        )
+    {
+        let (fallback_url, fallback_payload, fallback_anthropic, _) =
+            build_stream_request_payload(provider, req, AiThinkingLevel::Off, false);
+        resp = send_stream_http_request(
+            &client,
+            &fallback_url,
+            &fallback_payload,
+            api_key,
+            fallback_anthropic,
+            &mut cancel_rx,
+        )
+        .await?;
+    }
 
     let status = resp.status();
     if !status.is_success() {
         let text = resp.text().await.unwrap_or_default();
+        if status == reqwest::StatusCode::UNAUTHORIZED && api_key.is_none() {
+            return Err(format!(
+                "未保存 API 密钥（请点击「编辑」填写密钥，或重新「导入」以写入本地凭据文件）；AI 接口返回 (HTTP 401): {}",
+                truncate_error(&text)
+            ));
+        }
         return Err(format!(
             "AI 接口返回错误 (HTTP {}): {}",
             status.as_u16(),
@@ -537,21 +650,6 @@ where
     let mut full_text = String::new();
     let mut full_thinking = String::new();
     let mut think_splitter = ThinkTagSplitter::new();
-
-    let mut dispatch_event = |event: AiStreamEvent<'_>| match event {
-        AiStreamEvent::ThinkingDelta(delta) => {
-            if !delta.is_empty() {
-                full_thinking.push_str(delta);
-                on_event(AiStreamEvent::ThinkingDelta(delta));
-            }
-        }
-        AiStreamEvent::TextDelta(delta) => {
-            if !delta.is_empty() {
-                full_text.push_str(delta);
-                on_event(AiStreamEvent::TextDelta(delta));
-            }
-        }
-    };
 
     loop {
         let next_chunk = tokio::select! {
@@ -578,7 +676,9 @@ where
             };
             let data = data.trim();
             if data == "[DONE]" {
-                think_splitter.finish(&mut dispatch_event);
+                think_splitter.finish(&mut |ev| {
+                    dispatch_stream_event(ev, &mut full_text, &mut full_thinking, &mut on_event);
+                });
                 return Ok(AiStreamResult {
                     full_text,
                     full_thinking,
@@ -589,23 +689,93 @@ where
                 if let Some(thinking) = deltas.thinking {
                     if !thinking.is_empty() {
                         think_splitter.disable();
-                        dispatch_event(AiStreamEvent::ThinkingDelta(&thinking));
+                        dispatch_stream_event(
+                            AiStreamEvent::ThinkingDelta(&thinking),
+                            &mut full_text,
+                            &mut full_thinking,
+                            &mut on_event,
+                        );
                     }
                 }
                 if let Some(delta) = deltas.text {
                     if !delta.is_empty() {
-                        think_splitter.push(&delta, &mut dispatch_event);
+                        think_splitter.push(&delta, &mut |ev| {
+                            dispatch_stream_event(
+                                ev,
+                                &mut full_text,
+                                &mut full_thinking,
+                                &mut on_event,
+                            );
+                        });
                     }
                 }
             }
         }
     }
 
-    think_splitter.finish(&mut dispatch_event);
+    think_splitter.finish(&mut |ev| {
+        dispatch_stream_event(ev, &mut full_text, &mut full_thinking, &mut on_event);
+    });
     Ok(AiStreamResult {
         full_text,
         full_thinking,
     })
+}
+
+fn dispatch_stream_event<F>(
+    event: AiStreamEvent<'_>,
+    full_text: &mut String,
+    full_thinking: &mut String,
+    on_event: &mut F,
+) where
+    F: FnMut(AiStreamEvent<'_>),
+{
+    match event {
+        AiStreamEvent::ThinkingDelta(delta) => {
+            if !delta.is_empty() {
+                full_thinking.push_str(delta);
+                on_event(AiStreamEvent::ThinkingDelta(delta));
+            }
+        }
+        AiStreamEvent::TextDelta(delta) => {
+            if !delta.is_empty() {
+                full_text.push_str(delta);
+                on_event(AiStreamEvent::TextDelta(delta));
+            }
+        }
+    }
+}
+
+fn extract_string_or_text_field(val: Option<&Value>) -> Option<String> {
+    let v = val?;
+    if let Some(s) = v.as_str() {
+        return Some(s.to_string());
+    }
+    v.get("text")
+        .or_else(|| v.get("summary"))
+        .or_else(|| v.get("thinking"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn extract_reasoning_details_text(val: Option<&Value>) -> Option<String> {
+    let arr = val?.as_array()?;
+    let mut out = String::new();
+    for item in arr {
+        if let Some(s) = item
+            .get("text")
+            .or_else(|| item.get("summary"))
+            .or_else(|| item.get("thinking"))
+            .and_then(Value::as_str)
+        {
+            out.push_str(s);
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 fn extract_sse_deltas(val: &Value, is_anthropic: bool, is_responses: bool) -> SseDeltas {
@@ -616,7 +786,11 @@ fn extract_sse_deltas(val: &Value, is_anthropic: bool, is_responses: bool) -> Ss
         if kind == "content_block_delta" {
             let delta = val.get("delta");
             let thinking = delta
-                .and_then(|d| d.get("thinking"))
+                .and_then(|d| {
+                    d.get("thinking")
+                        .or_else(|| d.get("reasoning_content"))
+                        .or_else(|| d.get("reasoning"))
+                })
                 .and_then(Value::as_str)
                 .map(str::to_string);
             let text = delta
@@ -624,6 +798,25 @@ fn extract_sse_deltas(val: &Value, is_anthropic: bool, is_responses: bool) -> Ss
                 .and_then(Value::as_str)
                 .map(str::to_string);
             return SseDeltas { thinking, text };
+        }
+        if kind == "content_block_start" {
+            let block = val.get("content_block");
+            let is_thinking_block = block
+                .and_then(|b| b.get("type"))
+                .and_then(Value::as_str)
+                .map(|t| t == "thinking" || t == "reasoning")
+                .unwrap_or(false);
+            if is_thinking_block {
+                let thinking = block
+                    .and_then(|b| b.get("thinking").or_else(|| b.get("text")))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                return SseDeltas {
+                    thinking,
+                    text: None,
+                };
+            }
         }
         return SseDeltas::default();
     }
@@ -633,15 +826,16 @@ fn extract_sse_deltas(val: &Value, is_anthropic: bool, is_responses: bool) -> Ss
         if kind == "response.output_text.delta" {
             return SseDeltas {
                 thinking: None,
-                text: val.get("delta").and_then(Value::as_str).map(str::to_string),
+                text: extract_string_or_text_field(val.get("delta")),
             };
         }
         if kind == "response.reasoning_summary_text.delta"
             || kind == "response.reasoning_text.delta"
             || kind == "response.reasoning.delta"
+            || kind == "response.reasoning_summary.delta"
         {
             return SseDeltas {
-                thinking: val.get("delta").and_then(Value::as_str).map(str::to_string),
+                thinking: extract_string_or_text_field(val.get("delta")),
                 text: None,
             };
         }
@@ -658,16 +852,50 @@ fn extract_sse_deltas(val: &Value, is_anthropic: bool, is_responses: bool) -> Ss
         return SseDeltas::default();
     };
 
-    let thinking = delta
+    let mut thinking = delta
         .get("reasoning_content")
         .or_else(|| delta.get("reasoning"))
         .or_else(|| delta.get("thinking"))
+        .or_else(|| delta.get("reasoning_text"))
+        .or_else(|| delta.get("thought"))
         .and_then(Value::as_str)
-        .map(str::to_string);
-    let text = delta
+        .map(str::to_string)
+        .or_else(|| extract_reasoning_details_text(delta.get("reasoning_details")));
+
+    let mut text = delta
         .get("content")
         .and_then(Value::as_str)
         .map(str::to_string);
+
+    if text.is_none() {
+        if let Some(parts) = delta.get("content").and_then(Value::as_array) {
+            let mut part_thinking = String::new();
+            let mut part_text = String::new();
+            for part in parts {
+                let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
+                if kind == "thinking" || kind == "reasoning" {
+                    if let Some(s) = part
+                        .get("thinking")
+                        .or_else(|| part.get("text"))
+                        .and_then(Value::as_str)
+                    {
+                        part_thinking.push_str(s);
+                    }
+                } else if let Some(s) = part.get("text").and_then(Value::as_str) {
+                    part_text.push_str(s);
+                }
+            }
+            if !part_thinking.is_empty() {
+                match thinking.as_mut() {
+                    Some(existing) => existing.push_str(&part_thinking),
+                    None => thinking = Some(part_thinking),
+                }
+            }
+            if !part_text.is_empty() {
+                text = Some(part_text);
+            }
+        }
+    }
 
     SseDeltas { thinking, text }
 }
@@ -781,11 +1009,19 @@ pub async fn probe_provider_model(
                 }
             } else {
                 let text = resp.text().await.unwrap_or_default();
+                let err_msg = if status == reqwest::StatusCode::UNAUTHORIZED && api_key.is_none() {
+                    format!(
+                        "未保存 API 密钥（请编辑或重新导入）；HTTP 401: {}",
+                        truncate_error(&text)
+                    )
+                } else {
+                    format!("HTTP {}: {}", status.as_u16(), truncate_error(&text))
+                };
                 AiModelProbeResult {
                     model: model.to_string(),
                     ok: false,
                     latency_ms,
-                    error: Some(format!("HTTP {}: {}", status.as_u16(), truncate_error(&text))),
+                    error: Some(err_msg),
                 }
             }
         }
@@ -926,5 +1162,49 @@ mod tests {
 
         assert!(thinking.is_empty());
         assert_eq!(text, "<div>hello</div>");
+    }
+
+    #[test]
+    fn detects_known_thinking_models_with_provider_prefix() {
+        assert!(model_likely_supports_thinking("qwen-token-plan/qwen3.6-flash"));
+        assert!(model_likely_supports_thinking("minimaxai/minimax-m3.1-flash"));
+        assert!(model_likely_supports_thinking("deepseek/deepseek-r1"));
+        assert!(model_likely_supports_thinking("anthropic/claude-sonnet-4-20250514"));
+        assert!(!model_likely_supports_thinking("openai/gpt-4o-mini"));
+    }
+
+    #[test]
+    fn extracts_reasoning_details_and_thought_tags() {
+        let minimax = json!({
+            "choices": [{
+                "delta": {
+                    "reasoning_details": [
+                        { "type": "reasoning.text", "text": "先梳理结构" }
+                    ]
+                }
+            }]
+        });
+        assert_eq!(
+            extract_sse_deltas(&minimax, false, false),
+            SseDeltas {
+                thinking: Some("先梳理结构".into()),
+                text: None,
+            }
+        );
+
+        let mut splitter = ThinkTagSplitter::new();
+        let mut thinking = String::new();
+        let mut text = String::new();
+        let mut collect = |ev: AiStreamEvent<'_>| match ev {
+            AiStreamEvent::ThinkingDelta(d) => thinking.push_str(d),
+            AiStreamEvent::TextDelta(d) => text.push_str(d),
+        };
+        for chunk in ["<thou", "ght>内部推理</thou", "ght>\n回答正文"] {
+            splitter.push(chunk, &mut collect);
+        }
+        splitter.finish(&mut collect);
+
+        assert_eq!(thinking, "内部推理");
+        assert_eq!(text, "回答正文");
     }
 }

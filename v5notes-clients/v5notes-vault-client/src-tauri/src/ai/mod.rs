@@ -5,9 +5,10 @@ pub mod redact;
 
 use config::{
     delete_provider_api_key, generate_provider_id, get_provider_api_key, load_behavior,
-    load_providers, save_behavior, save_providers, set_provider_api_key, to_public_provider,
-    validate_provider_url, validate_proxy_url, AiBehaviorSettings, AiProviderConfig,
-    AiProviderPublic, AiProviderSaveInput,
+    load_providers, merge_fetched_and_custom_models, normalize_model_list, save_behavior,
+    save_providers, set_provider_api_key, to_public_provider, validate_provider_url,
+    validate_proxy_url, AiBehaviorSettings, AiProviderConfig, AiProviderPublic,
+    AiProviderSaveInput,
 };
 use http::{
     fetch_provider_models, probe_provider_model, stream_chat_completion, AiChatMessage,
@@ -90,7 +91,7 @@ fn app_config_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 pub fn ai_provider_list(app: tauri::AppHandle) -> Result<Vec<AiProviderPublic>, String> {
     let root = app_config_root(&app)?;
     let providers = load_providers(&root)?;
-    Ok(providers.iter().map(to_public_provider).collect())
+    Ok(providers.iter().map(|p| to_public_provider(&root, p)).collect())
 }
 
 #[tauri::command]
@@ -132,8 +133,11 @@ pub fn ai_provider_save(
         if let Some(enabled) = input.enabled {
             existing.enabled = enabled;
         }
-        if !input.models.is_empty() {
-            existing.models = input.models;
+        if let Some(custom_models) = input.custom_models {
+            existing.custom_models = normalize_model_list(custom_models);
+        }
+        if !input.models.is_empty() || !existing.custom_models.is_empty() {
+            existing.models = merge_fetched_and_custom_models(input.models, &existing.custom_models);
         }
         if let Some(disabled_models) = input.disabled_models {
             existing.disabled_models = disabled_models;
@@ -147,6 +151,8 @@ pub fn ai_provider_save(
         existing.updated_at = now;
         existing.clone()
     } else {
+        let custom_models = normalize_model_list(input.custom_models.unwrap_or_default());
+        let models = merge_fetched_and_custom_models(input.models, &custom_models);
         let created = AiProviderConfig {
             id: id.clone(),
             preset: input.preset,
@@ -157,7 +163,8 @@ pub fn ai_provider_save(
             proxy_url,
             request_format: input.request_format,
             enabled: input.enabled.unwrap_or(true),
-            models: input.models,
+            models,
+            custom_models,
             disabled_models: input.disabled_models.unwrap_or_default(),
             model_thinking: input.model_thinking.unwrap_or_default(),
             default_model: input.default_model,
@@ -171,12 +178,12 @@ pub fn ai_provider_save(
     if let Some(key) = input.api_key {
         let trimmed = key.trim();
         if !trimmed.is_empty() {
-            set_provider_api_key(&id, trimmed)?;
+            set_provider_api_key(&root, &id, trimmed)?;
         }
     }
 
     save_providers(&root, &providers)?;
-    Ok(to_public_provider(&saved))
+    Ok(to_public_provider(&root, &saved))
 }
 
 #[tauri::command]
@@ -185,7 +192,7 @@ pub fn ai_provider_delete(app: tauri::AppHandle, id: String) -> Result<(), Strin
     let mut providers = load_providers(&root)?;
     providers.retain(|p| p.id != id);
     save_providers(&root, &providers)?;
-    delete_provider_api_key(&id);
+    delete_provider_api_key(&root, &id);
     Ok(())
 }
 
@@ -256,8 +263,9 @@ pub async fn ai_provider_fetch_models(
         .find(|p| p.id == id)
         .cloned()
         .ok_or_else(|| "找不到指定的服务商".to_string())?;
-    let api_key = get_provider_api_key(&id)?;
-    let models = fetch_provider_models(&provider, api_key.as_deref()).await?;
+    let api_key = get_provider_api_key(&root, &id)?;
+    let fetched_models = fetch_provider_models(&provider, api_key.as_deref()).await?;
+    let models = merge_fetched_and_custom_models(fetched_models, &provider.custom_models);
 
     if let Some(target) = providers.iter_mut().find(|p| p.id == id) {
         target.models = models.clone();
@@ -285,7 +293,7 @@ pub async fn ai_provider_probe_models(
     if provider.models.is_empty() {
         return Ok(Vec::new());
     }
-    let api_key = get_provider_api_key(&id)?;
+    let api_key = get_provider_api_key(&root, &id)?;
     let mut results = Vec::with_capacity(provider.models.len());
     for model in &provider.models {
         results.push(probe_provider_model(&provider, api_key.as_deref(), model).await);
@@ -309,7 +317,7 @@ pub async fn ai_provider_probe_model(
     if trimmed.is_empty() {
         return Err("模型名称不能为空".into());
     }
-    let api_key = get_provider_api_key(&id)?;
+    let api_key = get_provider_api_key(&root, &id)?;
     Ok(probe_provider_model(&provider, api_key.as_deref(), trimmed).await)
 }
 
@@ -340,7 +348,7 @@ pub async fn ai_chat_stream_start(
         .find(|p| p.id == req.provider_id)
         .ok_or_else(|| "找不到选中的 AI 服务商".to_string())?;
     let behavior = load_behavior(&root).unwrap_or_default();
-    let api_key = get_provider_api_key(&provider.id)?;
+    let api_key = get_provider_api_key(&root, &provider.id)?;
 
     let mut clean_req = req;
     if behavior.redact_secrets {

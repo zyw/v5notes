@@ -368,6 +368,15 @@ fn extract_magpie_key_info(obj: &serde_json::Map<String, Value>) -> ExtractedKey
     let provider_protocol = get_str(obj, &["keyProtocol", "key_protocol", "baseAPI", "base_api"])
         .map(|s| s.to_ascii_lowercase());
 
+    // magpie 将主密钥保存在顶层 `key` 字段，附加密钥保存在 `keys` 数组中，优先读取主密钥
+    if let Some(primary_key) = get_str(obj, &["apiKey", "api_key", "key", "token"]) {
+        return ExtractedKeyInfo {
+            key: Some(primary_key.to_string()),
+            protocol: provider_protocol,
+            proxy: None,
+        };
+    }
+
     if let Some(arr) = obj.get("keys").and_then(Value::as_array) {
         for item in arr {
             if let Some(s) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
@@ -401,7 +410,7 @@ fn extract_magpie_key_info(obj: &serde_json::Map<String, Value>) -> ExtractedKey
     }
 
     ExtractedKeyInfo {
-        key: get_str(obj, &["apiKey", "api_key", "key", "token"]).map(str::to_string),
+        key: None,
         protocol: provider_protocol,
         proxy: None,
     }
@@ -1600,6 +1609,7 @@ impl From<AiProviderSaveInputSummary> for AiProviderSaveInput {
             request_format: s.request_format,
             enabled: Some(true),
             models: s.models,
+            custom_models: None,
             disabled_models: Some(Vec::new()),
             model_thinking: None,
             default_model: s.default_model,

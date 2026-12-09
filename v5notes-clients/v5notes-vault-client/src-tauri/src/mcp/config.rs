@@ -1,9 +1,7 @@
+use crate::secrets;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-const KEYCHAIN_SERVICE: &str = "com.v5notes.vault-client";
-const MCP_TOKEN_ACCOUNT: &str = "mcp-http-token";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -92,25 +90,23 @@ pub fn generate_bearer_token() -> String {
     format!("v5m_{hex}")
 }
 
-pub fn get_or_create_mcp_token() -> Result<String, String> {
-    let entry =
-        keyring::Entry::new(KEYCHAIN_SERVICE, MCP_TOKEN_ACCOUNT).map_err(|e| e.to_string())?;
-    match entry.get_password() {
-        Ok(token) if !token.trim().is_empty() => Ok(token),
-        Ok(_) | Err(keyring::Error::NoEntry) => {
-            let token = generate_bearer_token();
-            entry.set_password(&token).map_err(|e| e.to_string())?;
-            Ok(token)
+pub fn get_or_create_mcp_token(base_dir: &Path) -> Result<String, String> {
+    let path = secrets::mcp_token_file(base_dir);
+    if let Some(raw) = secrets::read_secret_file(&path)? {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
         }
-        Err(e) => Err(e.to_string()),
     }
+    let token = generate_bearer_token();
+    secrets::write_secret_file(&path, &token)?;
+    Ok(token)
 }
 
-pub fn reset_mcp_token() -> Result<String, String> {
-    let entry =
-        keyring::Entry::new(KEYCHAIN_SERVICE, MCP_TOKEN_ACCOUNT).map_err(|e| e.to_string())?;
+pub fn reset_mcp_token(base_dir: &Path) -> Result<String, String> {
+    let path = secrets::mcp_token_file(base_dir);
     let token = generate_bearer_token();
-    entry.set_password(&token).map_err(|e| e.to_string())?;
+    secrets::write_secret_file(&path, &token)?;
     Ok(token)
 }
 

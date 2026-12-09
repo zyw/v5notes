@@ -159,7 +159,7 @@ function submit() {
         <header class="ai-dialog-head">
           <div>
             <h3>{{ editing ? '编辑服务商' : '添加服务商' }}</h3>
-            <p>密钥只保存在这台电脑的系统钥匙串中。</p>
+            <p>密钥只保存在这台电脑的本地受限凭据文件（0600）中。</p>
           </div>
           <button type="button" class="ai-icon-btn" aria-label="关闭" @click="emit('close')">
             <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -310,7 +310,7 @@ function submit() {
                 v-model="form.apiKey"
                 :type="showKey ? 'text' : 'password'"
                 class="ai-input"
-                :placeholder="editing?.hasApiKey ? '已保存于钥匙串（留空保持不变）' : '粘贴密钥'"
+                :placeholder="editing?.hasApiKey ? '已保存于本机凭据文件（留空保持不变）' : '粘贴密钥'"
                 autocomplete="off"
               />
               <button

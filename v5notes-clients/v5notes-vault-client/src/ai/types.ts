@@ -24,6 +24,7 @@ export interface AiProviderPublic {
   requestFormat: AiRequestFormat
   enabled: boolean
   models: string[]
+  customModels?: string[]
   disabledModels: string[]
   modelThinking?: Record<string, AiThinkingMode>
   defaultModel?: string | null
@@ -43,6 +44,7 @@ export interface AiProviderSaveInput {
   requestFormat: AiRequestFormat
   enabled?: boolean
   models?: string[]
+  customModels?: string[]
   disabledModels?: string[]
   modelThinking?: Record<string, AiThinkingMode>
   defaultModel?: string | null

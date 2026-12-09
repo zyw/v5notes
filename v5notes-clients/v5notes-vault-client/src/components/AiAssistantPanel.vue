@@ -61,9 +61,16 @@ const streamThinking = ref('')
 const streamThinkingDone = ref(false)
 const streamThinkingExpanded = ref(true)
 const streamThinkingDurationMs = ref<number | null>(null)
+const streamThinkingElapsedSec = ref(0)
 const renderedStreamHtml = computed(() => renderAiMarkdown(streamText.value))
 const renderedStreamThinkingHtml = computed(() => renderAiMarkdown(streamThinking.value))
+const streamingThinkingLabel = computed(() =>
+  streamThinkingElapsedSec.value > 0
+    ? `思考中… ${streamThinkingElapsedSec.value} 秒`
+    : '思考中…',
+)
 const expandedThinkingIds = ref<Record<string, boolean>>({})
+const hoveredMessageId = ref<string | null>(null)
 const copiedMessageId = ref<string | null>(null)
 const repairStatusText = ref<string | null>(null)
 const errorText = ref<string | null>(null)
@@ -75,6 +82,22 @@ let themeObserver: MutationObserver | null = null
 let mermaidPreviewSeq = 0
 let scrollRafId: number | null = null
 let copiedMessageTimer: ReturnType<typeof setTimeout> | null = null
+let thinkingElapsedTimer: ReturnType<typeof setInterval> | null = null
+
+function startThinkingTimer(startedAt: number) {
+  stopThinkingTimer()
+  streamThinkingElapsedSec.value = 0
+  thinkingElapsedTimer = setInterval(() => {
+    streamThinkingElapsedSec.value = Math.max(1, Math.floor((Date.now() - startedAt) / 1000))
+  }, 500)
+}
+
+function stopThinkingTimer() {
+  if (thinkingElapsedTimer !== null) {
+    clearInterval(thinkingElapsedTimer)
+    thinkingElapsedTimer = null
+  }
+}
 
 function toggleStreamThinking() {
   streamThinkingExpanded.value = !streamThinkingExpanded.value
@@ -93,11 +116,10 @@ function toggleMessageThinking(id: string) {
 
 function formatThinkingDurationLabel(durationMs?: number | null): string {
   if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) {
-    return '思考过程'
+    return '已思考'
   }
-  if (durationMs < 1000) return '已思考 <1 秒'
   const seconds = Math.max(1, Math.round(durationMs / 1000))
-  return `已思考 ${seconds} 秒`
+  return `已思考（用时 ${seconds} 秒）`
 }
 
 function scrollMessagesToBottom() {
@@ -419,14 +441,30 @@ function onWindowKeydown(event: KeyboardEvent) {
   }
 }
 
+function handleMessageEnter(id?: string) {
+  hoveredMessageId.value = id || null
+}
+
+function handleMessageLeave(id?: string) {
+  if (!id || hoveredMessageId.value === id) {
+    hoveredMessageId.value = null
+  }
+}
+
+function clearHoveredMessage() {
+  hoveredMessageId.value = null
+}
+
 onMounted(() => {
   void loadConfig()
   messages.value = loadAiHistory(props.vaultId)
   void renderMermaidPreviews(true)
   void nextTick(scrollMessagesToBottom)
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
+  document.documentElement.addEventListener('mouseleave', clearHoveredMessage)
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('resize', closeAllMenus)
+  window.addEventListener('blur', clearHoveredMessage)
   if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
     themeObserver = new MutationObserver(() => {
       themeHint.value = currentThemeHint()
@@ -445,6 +483,7 @@ watch(
     messages.value = loadAiHistory(nextId)
     mermaidSvgMap.value = {}
     expandedThinkingIds.value = {}
+    hoveredMessageId.value = null
     void renderMermaidPreviews(true)
     void nextTick(scrollMessagesToBottom)
     contextOverridePath.value = null
@@ -462,6 +501,7 @@ watch(
 
 onBeforeUnmount(() => {
   void activeController?.cancel()
+  stopThinkingTimer()
   if (scrollRafId !== null && typeof window !== 'undefined') {
     window.cancelAnimationFrame(scrollRafId)
     scrollRafId = null
@@ -473,8 +513,10 @@ onBeforeUnmount(() => {
   themeObserver?.disconnect()
   themeObserver = null
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
+  document.documentElement.removeEventListener('mouseleave', clearHoveredMessage)
   window.removeEventListener('keydown', onWindowKeydown)
   window.removeEventListener('resize', closeAllMenus)
+  window.removeEventListener('blur', clearHoveredMessage)
 })
 
 const enabledProviders = computed(() => providers.value.filter(p => p.enabled !== false))
@@ -873,10 +915,12 @@ async function runGeneration(
   streamThinkingDone.value = false
   streamThinkingExpanded.value = true
   streamThinkingDurationMs.value = null
+  streamThinkingElapsedSec.value = 0
   repairStatusText.value = null
   let thinkingStartedAt: number | null = null
 
   const markThinkingComplete = () => {
+    stopThinkingTimer()
     if (!streamThinking.value || streamThinkingDone.value) return
     streamThinkingDone.value = true
     streamThinkingDurationMs.value = thinkingStartedAt ? Date.now() - thinkingStartedAt : null
@@ -894,6 +938,7 @@ async function runGeneration(
         if (!delta) return
         if (thinkingStartedAt === null) {
           thinkingStartedAt = Date.now()
+          startThinkingTimer(thinkingStartedAt)
           streamThinkingExpanded.value = true
         }
         streamThinking.value += delta
@@ -925,7 +970,9 @@ async function runGeneration(
       streamThinkingDone.value = false
       streamThinkingExpanded.value = true
       streamThinkingDurationMs.value = null
+      streamThinkingElapsedSec.value = 0
       thinkingStartedAt = null
+      stopThinkingTimer()
       try {
         const repairController = startAiChatStream({
           providerId: provider.id,
@@ -937,6 +984,7 @@ async function runGeneration(
             if (!delta) return
             if (thinkingStartedAt === null) {
               thinkingStartedAt = Date.now()
+              startThinkingTimer(thinkingStartedAt)
               streamThinkingExpanded.value = true
             }
             streamThinking.value += delta
@@ -987,12 +1035,14 @@ async function runGeneration(
   } catch (error) {
     errorText.value = error instanceof Error ? error.message : String(error)
   } finally {
+    stopThinkingTimer()
     streaming.value = false
     streamText.value = ''
     streamThinking.value = ''
     streamThinkingDone.value = false
     streamThinkingExpanded.value = true
     streamThinkingDurationMs.value = null
+    streamThinkingElapsedSec.value = 0
     repairStatusText.value = null
     activeController = null
   }
@@ -1156,68 +1206,140 @@ async function handleApproval(id: string, approved: boolean) {
     </div>
 
     <!-- 消息列表 -->
-    <div ref="messagesContainerRef" class="ai-messages" @click="handleMessagesClick">
+    <div
+      ref="messagesContainerRef"
+      class="ai-messages"
+      @click="handleMessagesClick"
+      @mouseleave="clearHoveredMessage"
+      @pointerleave="clearHoveredMessage"
+    >
       <div v-if="!messages.length && !streaming" class="ai-empty">
         <p class="ai-empty-title">在侧栏直接生成笔记与图表</p>
         <p class="ai-empty-sub">支持 Markdown 笔记、原生 <code>.mind</code> 思维导图、内嵌 <code>mindmap</code> 块与 <code>Mermaid</code> 流程图。输入 <code>@</code> 可引用库内笔记。</p>
       </div>
 
-      <article v-for="msg in messages" :key="msg.id" class="ai-msg" :class="msg.role">
-        <div v-if="msg.attachments?.length" class="ai-msg-attachments">
-          <div v-for="att in msg.attachments" :key="att.id" class="ai-msg-att-chip" :title="`${att.name} (${formatFileSize(att.size)})`">
-            <img v-if="att.kind === 'image' && att.previewUrl" :src="att.previewUrl" :alt="att.name" class="ai-msg-att-thumb" />
-            <svg v-else class="ai-msg-att-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <path d="M14 2v6h6" />
-            </svg>
-            <span class="ai-msg-att-name">{{ att.name }}</span>
+      <div
+        v-for="msg in messages"
+        :key="msg.id"
+        class="ai-msg-item"
+        :class="msg.role"
+        @mouseenter="handleMessageEnter(msg.id)"
+        @mouseleave="handleMessageLeave(msg.id)"
+        @pointerleave="handleMessageLeave(msg.id)"
+      >
+        <article class="ai-msg" :class="msg.role">
+          <div v-if="msg.attachments?.length" class="ai-msg-attachments">
+            <div v-for="att in msg.attachments" :key="att.id" class="ai-msg-att-chip" :title="`${att.name} (${formatFileSize(att.size)})`">
+              <img v-if="att.kind === 'image' && att.previewUrl" :src="att.previewUrl" :alt="att.name" class="ai-msg-att-thumb" />
+              <svg v-else class="ai-msg-att-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+              </svg>
+              <span class="ai-msg-att-name">{{ att.name }}</span>
+            </div>
           </div>
-        </div>
-        <div v-if="msg.role === 'assistant' && msg.thinking" class="ai-thinking" :class="{ expanded: isMessageThinkingExpanded(msg.id) }">
-          <button
-            type="button"
-            class="ai-thinking-toggle"
-            :aria-expanded="isMessageThinkingExpanded(msg.id)"
-            @click="toggleMessageThinking(msg.id)"
-          >
-            <svg class="ai-thinking-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2Z" />
-            </svg>
-            <span class="ai-thinking-label">{{ formatThinkingDurationLabel(msg.thinkingDurationMs) }}</span>
-            <svg class="ai-thinking-caret" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
-            </svg>
-          </button>
+          <div v-if="msg.role === 'assistant' && msg.thinking" class="ai-thinking" :class="{ expanded: isMessageThinkingExpanded(msg.id) }">
+            <button
+              type="button"
+              class="ai-thinking-toggle"
+              :aria-expanded="isMessageThinkingExpanded(msg.id)"
+              @click="toggleMessageThinking(msg.id)"
+            >
+              <svg class="ai-thinking-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-35 12 12)" />
+                <ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(35 12 12)" />
+                <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" />
+              </svg>
+              <span class="ai-thinking-label">{{ formatThinkingDurationLabel(msg.thinkingDurationMs) }}</span>
+              <svg class="ai-thinking-caret" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+              </svg>
+            </button>
+            <div class="ai-thinking-collapse" :aria-hidden="!isMessageThinkingExpanded(msg.id)">
+              <div class="ai-thinking-collapse-inner">
+                <div
+                  class="ai-thinking-body ai-md"
+                  v-html="renderAiMarkdown(msg.thinking)"
+                />
+              </div>
+            </div>
+          </div>
           <div
-            v-if="isMessageThinkingExpanded(msg.id)"
-            class="ai-thinking-body ai-md"
-            v-html="renderAiMarkdown(msg.thinking)"
+            v-if="msg.role === 'assistant'"
+            class="ai-msg-body ai-md"
+            v-html="renderAiMarkdown(msg.content)"
           />
-        </div>
-        <div
-          v-if="msg.role === 'assistant'"
-          class="ai-msg-body ai-md"
-          v-html="renderAiMarkdown(msg.content)"
-        />
-        <div v-else class="ai-msg-body">{{ msg.content }}</div>
+          <div v-else class="ai-msg-body">{{ msg.content }}</div>
 
-        <div
-          v-if="msg.artifact?.kind === 'mermaid' && mermaidSvgMap[msg.id]"
-          class="ai-mermaid-preview"
-          aria-label="Mermaid 流程图预览"
-          v-html="mermaidSvgMap[msg.id]"
-        />
+          <div
+            v-if="msg.artifact?.kind === 'mermaid' && mermaidSvgMap[msg.id]"
+            class="ai-mermaid-preview"
+            aria-label="Mermaid 流程图预览"
+            v-html="mermaidSvgMap[msg.id]"
+          />
 
-        <AiMindMapPreview
-          v-if="getMindMapPreviewSource(msg)"
-          :source="getMindMapPreviewSource(msg)!"
-          :theme="themeHint"
-          :note-path="activeNotePath"
-          :read-note-text="readNoteText"
-        />
+          <AiMindMapPreview
+            v-if="getMindMapPreviewSource(msg)"
+            :source="getMindMapPreviewSource(msg)!"
+            :theme="themeHint"
+            :note-path="activeNotePath"
+            :read-note-text="readNoteText"
+          />
 
-        <div v-if="msg.content" class="ai-msg-actions" :class="{ 'is-visible': copiedMessageId === msg.id }">
+          <div v-if="msg.artifact" class="ai-artifact-bar">
+            <span class="ai-artifact-tag" :class="{ invalid: !msg.artifact.valid }">
+              {{
+                msg.artifact.kind === 'mindmap-file'
+                  ? '原生 .mind 导图'
+                  : msg.artifact.kind === 'mindmap-block'
+                    ? '内嵌 mindmap'
+                    : msg.artifact.kind === 'mermaid'
+                      ? msg.artifact.valid
+                        ? 'Mermaid 校验通过'
+                        : 'Mermaid 语法待修复'
+                      : 'Markdown 笔记'
+              }}
+            </span>
+            <div class="ai-artifact-actions">
+              <button
+                v-if="msg.artifact.kind === 'mermaid' && !msg.artifact.valid"
+                type="button"
+                class="ai-mini-btn is-primary"
+                :disabled="streaming"
+                @click="handleRepairMermaid(msg)"
+              >
+                自动修复
+              </button>
+              <button
+                v-if="msg.artifact.kind !== 'mindmap-file' && activeNotePath"
+                type="button"
+                class="ai-mini-btn"
+                @click="handleInsertArtifact(msg)"
+              >
+                插入当前笔记
+              </button>
+              <button
+                v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file' || msg.artifact.kind === 'mermaid'"
+                type="button"
+                class="ai-mini-btn is-primary"
+                @click="handleSaveArtifactAsFile(msg)"
+              >
+                {{ msg.artifact.kind === 'mindmap-file' ? '存为 .mind' : '新建 .md' }}
+              </button>
+              <button
+                type="button"
+                class="ai-mini-btn"
+                @click="handleCopy(msg.artifact.payload)"
+              >
+                复制
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <div v-if="msg.content" class="ai-msg-actions">
           <button
+            v-if="hoveredMessageId === msg.id"
             type="button"
             class="ai-msg-copy-btn"
             :class="{ copied: copiedMessageId === msg.id }"
@@ -1234,91 +1356,47 @@ async function handleApproval(id: string, approved: boolean) {
             </svg>
           </button>
         </div>
+      </div>
 
-        <div v-if="msg.artifact" class="ai-artifact-bar">
-          <span class="ai-artifact-tag" :class="{ invalid: !msg.artifact.valid }">
-            {{
-              msg.artifact.kind === 'mindmap-file'
-                ? '原生 .mind 导图'
-                : msg.artifact.kind === 'mindmap-block'
-                  ? '内嵌 mindmap'
-                  : msg.artifact.kind === 'mermaid'
-                    ? msg.artifact.valid
-                      ? 'Mermaid 校验通过'
-                      : 'Mermaid 语法待修复'
-                    : 'Markdown 笔记'
-            }}
-          </span>
-          <div class="ai-artifact-actions">
-            <button
-              v-if="msg.artifact.kind === 'mermaid' && !msg.artifact.valid"
-              type="button"
-              class="ai-mini-btn is-primary"
-              :disabled="streaming"
-              @click="handleRepairMermaid(msg)"
-            >
-              自动修复
-            </button>
-            <button
-              v-if="msg.artifact.kind !== 'mindmap-file' && activeNotePath"
-              type="button"
-              class="ai-mini-btn"
-              @click="handleInsertArtifact(msg)"
-            >
-              插入当前笔记
-            </button>
-            <button
-              v-if="msg.artifact.kind === 'markdown' || msg.artifact.kind === 'mindmap-file' || msg.artifact.kind === 'mermaid'"
-              type="button"
-              class="ai-mini-btn is-primary"
-              @click="handleSaveArtifactAsFile(msg)"
-            >
-              {{ msg.artifact.kind === 'mindmap-file' ? '存为 .mind' : '新建 .md' }}
-            </button>
+      <div v-if="streaming" class="ai-msg-item assistant">
+        <article class="ai-msg assistant streaming">
+          <div v-if="repairStatusText" class="ai-repair-hint">{{ repairStatusText }}</div>
+          <div v-if="streamThinking" class="ai-thinking" :class="{ expanded: streamThinkingExpanded, active: !streamThinkingDone }">
             <button
               type="button"
-              class="ai-mini-btn"
-              @click="handleCopy(msg.artifact.payload)"
+              class="ai-thinking-toggle"
+              :aria-expanded="streamThinkingExpanded"
+              @click="toggleStreamThinking"
             >
-              复制
+              <svg class="ai-thinking-icon" :class="{ spinning: !streamThinkingDone }" viewBox="0 0 24 24" aria-hidden="true">
+                <ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-35 12 12)" />
+                <ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(35 12 12)" />
+                <circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none" />
+              </svg>
+              <span class="ai-thinking-label">
+                {{ streamThinkingDone ? formatThinkingDurationLabel(streamThinkingDurationMs) : streamingThinkingLabel }}
+              </span>
+              <svg class="ai-thinking-caret" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+              </svg>
             </button>
+            <div class="ai-thinking-collapse" :aria-hidden="!streamThinkingExpanded">
+              <div class="ai-thinking-collapse-inner">
+                <div
+                  class="ai-thinking-body ai-md"
+                  v-html="renderedStreamThinkingHtml"
+                />
+              </div>
+            </div>
           </div>
-        </div>
-      </article>
-
-      <article v-if="streaming" class="ai-msg assistant streaming">
-        <div v-if="repairStatusText" class="ai-repair-hint">{{ repairStatusText }}</div>
-        <div v-if="streamThinking" class="ai-thinking" :class="{ expanded: streamThinkingExpanded, active: !streamThinkingDone }">
-          <button
-            type="button"
-            class="ai-thinking-toggle"
-            :aria-expanded="streamThinkingExpanded"
-            @click="toggleStreamThinking"
-          >
-            <span v-if="!streamThinkingDone" class="ai-thinking-dot" aria-hidden="true" />
-            <svg v-else class="ai-thinking-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2Z" />
-            </svg>
-            <span class="ai-thinking-label">
-              {{ streamThinkingDone ? formatThinkingDurationLabel(streamThinkingDurationMs) : '思考中…' }}
-            </span>
-            <svg class="ai-thinking-caret" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
-            </svg>
-          </button>
           <div
-            v-if="streamThinkingExpanded"
-            class="ai-thinking-body ai-md"
-            v-html="renderedStreamThinkingHtml"
+            v-if="streamText"
+            class="ai-msg-body ai-md"
+            v-html="renderedStreamHtml"
           />
-        </div>
-        <div
-          v-if="streamText"
-          class="ai-msg-body ai-md"
-          v-html="renderedStreamHtml"
-        />
-        <div v-else-if="!streamThinking" class="ai-msg-body">正在生成…</div>
-      </article>
+          <div v-else-if="!streamThinking" class="ai-msg-body ai-stream-placeholder">正在生成…</div>
+        </article>
+      </div>
 
       <p v-if="errorText" class="ai-error">{{ errorText }}</p>
       <p v-if="notice" class="ai-toast">{{ notice }}</p>
@@ -1435,100 +1513,102 @@ async function handleApproval(id: string, approved: boolean) {
           </button>
         </div>
       </div>
-      <textarea
-        ref="textareaRef"
-        v-model="draft"
-        rows="3"
-        class="ai-textarea"
-        :placeholder="activePlaceholder"
-        @input="updateMentionState"
-        @click="updateMentionState"
-        @paste="handleComposerPaste"
-        @keydown="handleKeydown"
-      />
-      <div class="ai-composer-foot">
-        <div class="ai-foot-left">
-          <button
-            ref="modelTriggerRef"
-            type="button"
-            class="ai-pill-btn ai-model-pill"
-            :class="{ open: modelMenuOpen }"
-            aria-haspopup="menu"
-            :aria-expanded="modelMenuOpen"
-            :title="selectedProvider && selectedModel ? `${selectedProvider.name}/${selectedModel}` : '选择模型'"
-            @click="toggleModelMenu"
-          >
-            <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" />
-            </svg>
-            <span class="ai-pill-text">{{ selectedModelLabel }}</span>
-            <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
-            </svg>
-          </button>
+      <div class="ai-composer-box">
+        <textarea
+          ref="textareaRef"
+          v-model="draft"
+          rows="3"
+          class="ai-textarea"
+          :placeholder="activePlaceholder"
+          @input="updateMentionState"
+          @click="updateMentionState"
+          @paste="handleComposerPaste"
+          @keydown="handleKeydown"
+        />
+        <div class="ai-composer-foot">
+          <div class="ai-foot-left">
+            <button
+              ref="modelTriggerRef"
+              type="button"
+              class="ai-pill-btn ai-model-pill"
+              :class="{ open: modelMenuOpen }"
+              aria-haspopup="menu"
+              :aria-expanded="modelMenuOpen"
+              :title="selectedProvider && selectedModel ? `${selectedProvider.name}/${selectedModel}` : '选择模型'"
+              @click="toggleModelMenu"
+            >
+              <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4" />
+              </svg>
+              <span class="ai-pill-text">{{ selectedModelLabel }}</span>
+              <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+              </svg>
+            </button>
 
-          <button
-            ref="thinkingTriggerRef"
-            type="button"
-            class="ai-pill-btn ai-thinking-pill"
-            :class="{ open: thinkingMenuOpen }"
-            aria-haspopup="menu"
-            :aria-expanded="thinkingMenuOpen"
-            :title="`思考水平：${thinkingLevelLabel}`"
-            @click="toggleThinkingMenu"
-          >
-            <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-              <path d="M9 3.5v5M15 9.5v5M10 15.5v5" />
-            </svg>
-            <span class="ai-pill-text">思考水平: {{ thinkingLevelLabel }}</span>
-            <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
-            </svg>
-          </button>
-        </div>
+            <button
+              ref="thinkingTriggerRef"
+              type="button"
+              class="ai-pill-btn ai-thinking-pill"
+              :class="{ open: thinkingMenuOpen }"
+              aria-haspopup="menu"
+              :aria-expanded="thinkingMenuOpen"
+              :title="`思考水平：${thinkingLevelLabel}`"
+              @click="toggleThinkingMenu"
+            >
+              <svg class="ai-pill-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 6h16M4 12h16M4 18h16" />
+                <path d="M9 3.5v5M15 9.5v5M10 15.5v5" />
+              </svg>
+              <span class="ai-pill-text">思考水平: {{ thinkingLevelLabel }}</span>
+              <svg class="ai-pill-caret" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="m4.2 6.2 3.8 3.8 3.8-3.8" />
+              </svg>
+            </button>
+          </div>
 
-        <div class="ai-foot-right">
-          <button
-            type="button"
-            class="ai-attach-btn"
-            :class="{ active: pendingAttachments.length > 0 }"
-            :disabled="streaming"
-            title="添加附件（图片、文本或代码文件）"
-            aria-label="添加附件"
-            @click="openAttachmentPicker"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-            </svg>
-          </button>
+          <div class="ai-foot-right">
+            <button
+              type="button"
+              class="ai-attach-btn"
+              :class="{ active: pendingAttachments.length > 0 }"
+              :disabled="streaming"
+              title="添加附件（图片、文本或代码文件）"
+              aria-label="添加附件"
+              @click="openAttachmentPicker"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+              </svg>
+            </button>
 
-          <button
-            v-if="streaming"
-            type="button"
-            class="ai-send-btn stop"
-            title="停止生成"
-            aria-label="停止生成"
-            @click="handleStop"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="7" y="7" width="10" height="10" rx="1.8" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
-          <button
-            v-else
-            type="button"
-            class="ai-send-btn"
-            :disabled="!draft.trim() && !pendingAttachments.length"
-            title="发送"
-            aria-label="发送"
-            @click="handleSend"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 19V5" />
-              <path d="m6 11 6-6 6 6" />
-            </svg>
-          </button>
+            <button
+              v-if="streaming"
+              type="button"
+              class="ai-send-btn stop"
+              title="停止生成"
+              aria-label="停止生成"
+              @click="handleStop"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="7" y="7" width="10" height="10" rx="1.8" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            <button
+              v-else
+              type="button"
+              class="ai-send-btn"
+              :disabled="!draft.trim() && !pendingAttachments.length"
+              title="发送"
+              aria-label="发送"
+              @click="handleSend"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5" />
+                <path d="m6 11 6-6 6 6" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1800,13 +1880,13 @@ async function handleApproval(id: string, approved: boolean) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px;
+  padding: 14px 14px 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 .ai-empty {
-  padding: 20px 8px;
+  padding: 28px 10px;
   text-align: center;
   color: var(--muted, #6b7280);
 }
@@ -1818,88 +1898,116 @@ async function handleApproval(id: string, approved: boolean) {
 .ai-empty-sub {
   margin: 0;
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.55;
+}
+.ai-msg-item {
+  display: flex;
+  flex-direction: column;
+}
+.ai-msg-item.user {
+  align-self: flex-end;
+  align-items: flex-end;
+  max-width: 88%;
+}
+.ai-msg-item.assistant {
+  align-items: stretch;
 }
 .ai-msg {
-  border-radius: 8px;
-  padding: 8px 10px;
-  line-height: 1.5;
+  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .ai-msg.user {
-  background: var(--bg, #f3f4f6);
-  align-self: flex-end;
-  max-width: 92%;
+  border-radius: 14px;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--surface, #eceef1) 76%, var(--bg, #f3f4f6));
+  color: var(--ink, #111827);
+  max-width: 100%;
 }
 .ai-msg.assistant {
-  background: var(--panel, #fff);
-  border: 1px solid var(--line, #e5e7eb);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 2px 0;
+  color: var(--ink, #111827);
+}
+.ai-stream-placeholder {
+  color: var(--muted, #6b7280);
+  font-size: 12px;
 }
 .ai-thinking {
-  margin-bottom: 8px;
-  border: 1px solid var(--line, #e5e7eb);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--bg, #f9fafb) 75%, var(--panel, #fff));
-  overflow: hidden;
+  margin-bottom: 10px;
 }
 .ai-thinking-toggle {
-  width: 100%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 3px 7px 3px 6px;
   border: none;
+  border-radius: 7px;
   background: transparent;
   color: var(--muted, #6b7280);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.35;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .ai-thinking-toggle:hover {
-  background: color-mix(in srgb, var(--surface, #eceef1) 60%, transparent);
+  background: color-mix(in srgb, var(--surface, #eceef1) 80%, transparent);
   color: var(--ink, #111827);
 }
 .ai-thinking-icon {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.8;
+  stroke-width: 1.55;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.8;
+  opacity: 0.82;
 }
-.ai-thinking-dot {
-  width: 7px;
-  height: 7px;
-  margin: 0 3px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--accent, #2f5b48);
-  animation: ai-thinking-pulse 1.2s ease-in-out infinite;
+.ai-thinking-icon.spinning {
+  color: var(--accent, #2f5b48);
+  opacity: 1;
+  animation: ai-thinking-spin 2.2s linear infinite;
 }
-@keyframes ai-thinking-pulse {
-  0%, 100% {
-    opacity: 0.35;
-    transform: scale(0.88);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.08);
+@keyframes ai-thinking-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 .ai-thinking-label {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ai-thinking.active .ai-thinking-label {
+  background: linear-gradient(
+    90deg,
+    var(--muted, #6b7280) 0%,
+    var(--ink, #111827) 45%,
+    var(--muted, #6b7280) 90%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ai-thinking-shimmer 1.8s linear infinite;
+}
+@keyframes ai-thinking-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
 }
 .ai-thinking-caret {
   width: 12px;
@@ -1912,36 +2020,48 @@ async function handleApproval(id: string, approved: boolean) {
   stroke-linejoin: round;
   opacity: 0.65;
   transform: rotate(-90deg);
-  transition: transform 0.14s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .ai-thinking.expanded .ai-thinking-caret {
   transform: rotate(0deg);
 }
+.ai-thinking-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease;
+}
+.ai-thinking.expanded .ai-thinking-collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.ai-thinking-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
 .ai-thinking-body {
-  padding: 6px 9px 8px;
-  border-top: 1px solid var(--line, #e5e7eb);
-  font-size: 11.5px;
-  line-height: 1.55;
+  margin: 6px 0 4px 6px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--line, #d1d5db) 95%, transparent);
+  font-size: 12px;
+  line-height: 1.65;
   color: var(--muted, #6b7280);
-  max-height: 240px;
-  overflow-y: auto;
 }
 .ai-msg-actions {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  margin-top: 4px;
-  opacity: 0;
-  transition: opacity 0.14s ease;
+  justify-content: flex-start;
+  padding-top: 4px;
+  height: 24px;
 }
-.ai-msg:hover .ai-msg-actions,
-.ai-msg:focus-within .ai-msg-actions,
-.ai-msg-actions.is-visible {
-  opacity: 1;
+.ai-msg-item.user .ai-msg-actions {
+  justify-content: flex-end;
 }
 .ai-msg-copy-btn {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2279,8 +2399,8 @@ async function handleApproval(id: string, approved: boolean) {
 }
 .ai-composer {
   position: relative;
-  border-top: 1px solid var(--line, #e5e7eb);
-  padding: 8px 10px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line, #e5e7eb) 65%, transparent);
+  padding: 8px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2508,27 +2628,41 @@ async function handleApproval(id: string, approved: boolean) {
   stroke-width: 1.8;
   stroke-linecap: round;
 }
+.ai-composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line, #d1d5db);
+  border-radius: 16px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  padding: 8px 10px 8px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.ai-composer-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent, #2f5b48) 58%, var(--line, #d1d5db));
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.06);
+}
 .ai-textarea {
   width: 100%;
   box-sizing: border-box;
   resize: none;
-  border: 1px solid var(--line, #d1d5db);
-  border-radius: 8px;
-  background: var(--bg, #f9fafb);
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: var(--ink, #111827);
-  padding: 7px 9px;
+  padding: 2px 4px 4px;
   font-size: 12.5px;
+  line-height: 1.55;
   font-family: inherit;
   outline: none;
-}
-.ai-textarea:focus {
-  border-color: var(--accent, #2563eb);
 }
 .ai-composer-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  padding-top: 2px;
 }
 .ai-foot-left {
   display: flex;

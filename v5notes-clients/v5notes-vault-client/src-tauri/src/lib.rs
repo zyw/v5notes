@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod mcp;
+pub mod secrets;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -325,13 +326,11 @@ fn gh_star_repo(slug: &str) -> Result<bool, String> {
     wait_with_timeout(child, GH_STAR_TIMEOUT)
 }
 
-/// Session tokens in the OS keychain (macOS Keychain / Windows Credential
-/// Manager / Linux Secret Service via the `keyring` crate). One entry per
+/// Session tokens stored in a local `0600` secrets file (`secrets/session.json`)
+/// inside the app config directory (no OS keychain prompts). One entry per
 /// account label; both tokens share a serialized payload so they rotate
 /// together. Username stays client-side — it is not a secret.
-const KEYCHAIN_SERVICE: &str = "com.v5notes.vault-client";
-
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct KeychainPayload {
     token: String,
     #[serde(rename = "refreshToken")]
@@ -350,35 +349,69 @@ struct KeychainArgs {
     refresh_token: String,
 }
 
+fn load_session_secrets_map(
+    path: &std::path::Path,
+) -> Result<std::collections::HashMap<String, KeychainPayload>, String> {
+    let Some(raw) = secrets::read_secret_file(path)? else {
+        return Ok(std::collections::HashMap::new());
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    serde_json::from_str(trimmed).map_err(|e| format!("解析本地会话凭据失败: {e}"))
+}
+
+fn save_session_secrets_map(
+    path: &std::path::Path,
+    map: &std::collections::HashMap<String, KeychainPayload>,
+) -> Result<(), String> {
+    if map.is_empty() {
+        return secrets::delete_secret_file(path);
+    }
+    let json = serde_json::to_string(map).map_err(|e| e.to_string())?;
+    secrets::write_secret_file(path, &json)
+}
+
 #[tauri::command]
-fn keychain(args: KeychainArgs) -> Result<Option<KeychainPayload>, String> {
+fn keychain(app: tauri::AppHandle, args: KeychainArgs) -> Result<Option<KeychainPayload>, String> {
     if args.account.is_empty() || args.account.contains(['/', '\\', '\0']) {
         return Err("invalid keychain account".into());
     }
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &args.account).map_err(|e| e.to_string())?;
+    let root = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法获取应用配置目录: {e}"))?;
+    let path = secrets::session_secrets_file(&root);
     match args.operation.as_str() {
-        "get" => match entry.get_password() {
-            Ok(json) => serde_json::from_str(&json).map(Some).map_err(|e| e.to_string()),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
-        },
+        "get" => {
+            let map = load_session_secrets_map(&path).unwrap_or_default();
+            Ok(map.get(&args.account).cloned())
+        }
         "set" => {
+            let mut map = load_session_secrets_map(&path).unwrap_or_default();
             let payload = KeychainPayload {
                 token: args.token,
                 refresh_token: args.refresh_token,
             };
             // Empty access token means nothing worth keeping: drop the entry.
             if payload.token.is_empty() {
-                let _ = entry.delete_credential();
+                if map.remove(&args.account).is_some() {
+                    save_session_secrets_map(&path, &map)?;
+                }
                 return Ok(None);
             }
-            let json = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-            entry.set_password(&json).map_err(|e| e.to_string())?;
+            map.insert(args.account, payload.clone());
+            save_session_secrets_map(&path, &map)?;
             Ok(Some(payload))
         }
         "delete" => {
             // Missing entry is fine — clearing an already-cleared session.
-            let _ = entry.delete_credential();
+            if let Ok(mut map) = load_session_secrets_map(&path) {
+                if map.remove(&args.account).is_some() {
+                    let _ = save_session_secrets_map(&path, &map);
+                }
+            }
             Ok(None)
         }
         other => Err(format!("unknown keychain operation: {other}")),

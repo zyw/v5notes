@@ -16,7 +16,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = { version = "2", features = ["watch"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 # 导入扩展包：只解开本地 zip 读成文本文件，不做压缩写入。
 zip = { version = "2", default-features = false, features = ["deflate"] }
 # AI 流式请求、代理与 MCP 本地 HTTP/Stdio 服务

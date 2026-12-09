@@ -1,8 +1,8 @@
+use crate::secrets;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-const KEYCHAIN_SERVICE: &str = "com.v5notes.vault-client";
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -36,6 +36,8 @@ pub struct AiProviderConfig {
     #[serde(default)]
     pub models: Vec<String>,
     #[serde(default)]
+    pub custom_models: Vec<String>,
+    #[serde(default)]
     pub disabled_models: Vec<String>,
     #[serde(default)]
     pub model_thinking: HashMap<String, String>,
@@ -58,6 +60,7 @@ pub struct AiProviderPublic {
     pub request_format: AiRequestFormat,
     pub enabled: bool,
     pub models: Vec<String>,
+    pub custom_models: Vec<String>,
     pub disabled_models: Vec<String>,
     pub model_thinking: HashMap<String, String>,
     pub default_model: Option<String>,
@@ -86,6 +89,8 @@ pub struct AiProviderSaveInput {
     pub enabled: Option<bool>,
     #[serde(default)]
     pub models: Vec<String>,
+    #[serde(default)]
+    pub custom_models: Option<Vec<String>>,
     #[serde(default)]
     pub disabled_models: Option<Vec<String>>,
     #[serde(default)]
@@ -246,40 +251,97 @@ pub fn save_behavior(
     Ok(clean)
 }
 
-fn keychain_account(provider_id: &str) -> String {
-    format!("ai-provider:{provider_id}")
+static API_KEYS_CACHE: OnceLock<Mutex<HashMap<PathBuf, HashMap<String, String>>>> = OnceLock::new();
+
+fn api_keys_cache() -> &'static Mutex<HashMap<PathBuf, HashMap<String, String>>> {
+    API_KEYS_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn set_provider_api_key(provider_id: &str, api_key: &str) -> Result<(), String> {
-    let entry =
-        keyring::Entry::new(KEYCHAIN_SERVICE, &keychain_account(provider_id)).map_err(|e| e.to_string())?;
+fn read_all_keys_from_file(base_dir: &Path) -> Result<HashMap<String, String>, String> {
+    let path = secrets::ai_keys_file(base_dir);
+    let Some(raw) = secrets::read_secret_file(&path)? else {
+        return Ok(HashMap::new());
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(HashMap::new());
+    }
+    serde_json::from_str::<HashMap<String, String>>(trimmed)
+        .map_err(|e| format!("解析本地凭据密钥映射失败: {e}"))
+}
+
+fn write_all_keys_to_file(base_dir: &Path, keys: &HashMap<String, String>) -> Result<(), String> {
+    let path = secrets::ai_keys_file(base_dir);
+    if keys.is_empty() {
+        return secrets::delete_secret_file(&path);
+    }
+    let payload = serde_json::to_string(keys).map_err(|e| e.to_string())?;
+    secrets::write_secret_file(&path, &payload)
+}
+
+pub fn set_provider_api_key(
+    base_dir: &Path,
+    provider_id: &str,
+    api_key: &str,
+) -> Result<(), String> {
+    let mut guard = api_keys_cache()
+        .lock()
+        .map_err(|_| "获取密钥缓存锁失败".to_string())?;
+    let key_path = base_dir.to_path_buf();
+    if !guard.contains_key(&key_path) {
+        let loaded = read_all_keys_from_file(base_dir)?;
+        guard.insert(key_path.clone(), loaded);
+    }
+    let map = guard.get_mut(&key_path).expect("cache initialized");
+    let mut next = map.clone();
     let trimmed = api_key.trim();
     if trimmed.is_empty() {
-        let _ = entry.delete_credential();
-        return Ok(());
+        next.remove(provider_id);
+    } else {
+        next.insert(provider_id.to_string(), trimmed.to_string());
     }
-    entry.set_password(trimmed).map_err(|e| e.to_string())
+    write_all_keys_to_file(base_dir, &next)?;
+    *map = next;
+    Ok(())
 }
 
-pub fn get_provider_api_key(provider_id: &str) -> Result<Option<String>, String> {
-    let entry =
-        keyring::Entry::new(KEYCHAIN_SERVICE, &keychain_account(provider_id)).map_err(|e| e.to_string())?;
-    match entry.get_password() {
-        Ok(secret) if !secret.is_empty() => Ok(Some(secret)),
-        Ok(_) => Ok(None),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
+pub fn get_provider_api_key(
+    base_dir: &Path,
+    provider_id: &str,
+) -> Result<Option<String>, String> {
+    let mut guard = api_keys_cache()
+        .lock()
+        .map_err(|_| "获取密钥缓存锁失败".to_string())?;
+    let key_path = base_dir.to_path_buf();
+    if !guard.contains_key(&key_path) {
+        let loaded = read_all_keys_from_file(base_dir)?;
+        guard.insert(key_path.clone(), loaded);
+    }
+    Ok(guard
+        .get(&key_path)
+        .and_then(|map| map.get(provider_id))
+        .filter(|s| !s.is_empty())
+        .cloned())
+}
+
+pub fn delete_provider_api_key(base_dir: &Path, provider_id: &str) {
+    if let Ok(mut guard) = api_keys_cache().lock() {
+        let key_path = base_dir.to_path_buf();
+        if !guard.contains_key(&key_path) {
+            if let Ok(loaded) = read_all_keys_from_file(base_dir) {
+                guard.insert(key_path.clone(), loaded);
+            }
+        }
+        if let Some(map) = guard.get_mut(&key_path) {
+            if map.remove(provider_id).is_some() {
+                let _ = write_all_keys_to_file(base_dir, map);
+            }
+        }
     }
 }
 
-pub fn delete_provider_api_key(provider_id: &str) {
-    if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, &keychain_account(provider_id)) {
-        let _ = entry.delete_credential();
-    }
-}
-
-pub fn to_public_provider(config: &AiProviderConfig) -> AiProviderPublic {
-    let has_api_key = get_provider_api_key(&config.id)
+pub fn to_public_provider(base_dir: &Path, config: &AiProviderConfig) -> AiProviderPublic {
+    let has_api_key = get_provider_api_key(base_dir, &config.id)
         .ok()
         .flatten()
         .is_some();
@@ -294,6 +356,7 @@ pub fn to_public_provider(config: &AiProviderConfig) -> AiProviderPublic {
         request_format: config.request_format.clone(),
         enabled: config.enabled,
         models: config.models.clone(),
+        custom_models: config.custom_models.clone(),
         disabled_models: config.disabled_models.clone(),
         model_thinking: config.model_thinking.clone(),
         default_model: config.default_model.clone(),
@@ -341,4 +404,64 @@ pub fn generate_provider_id() -> String {
     let mut rng = rand::thread_rng();
     let suffix: u64 = rng.gen();
     format!("prov_{:016x}", suffix)
+}
+
+pub fn normalize_model_list(models: Vec<String>) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in models {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_string()) {
+            result.push(trimmed.to_string());
+        }
+    }
+    result
+}
+
+pub fn merge_fetched_and_custom_models(fetched: Vec<String>, custom_models: &[String]) -> Vec<String> {
+    let mut result = normalize_model_list(fetched);
+    let mut seen: std::collections::HashSet<String> = result.iter().cloned().collect();
+    for raw in custom_models {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if seen.insert(trimmed.to_string()) {
+            result.push(trimmed.to_string());
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_preserves_custom_models_without_duplicates() {
+        let fetched = vec![
+            "gpt-4.1".to_string(),
+            "gpt-4.1-mini".to_string(),
+            "gpt-4.1".to_string(),
+        ];
+        let custom = vec![
+            "gpt-4.1-mini".to_string(),
+            "my-finetuned-model".to_string(),
+            "  ".to_string(),
+            "custom-deepseek".to_string(),
+        ];
+        let merged = merge_fetched_and_custom_models(fetched, &custom);
+        assert_eq!(
+            merged,
+            vec![
+                "gpt-4.1",
+                "gpt-4.1-mini",
+                "my-finetuned-model",
+                "custom-deepseek",
+            ]
+        );
+    }
 }
