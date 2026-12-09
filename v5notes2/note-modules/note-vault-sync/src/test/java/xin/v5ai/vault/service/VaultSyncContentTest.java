@@ -122,18 +122,16 @@ class VaultSyncContentTest {
         live.setDeleted(0);
         live.setSizeBytes(50L);
         when(fileMapper.selectOne(any())).thenReturn(live);
+        when(fileMapper.update(any(), any())).thenReturn(1);
         selectIdOnInsert(43L);
 
-        VaultFilePutBo del = new VaultFilePutBo();
-        del.setPath("notes/a.md");
-        del.setBaseRev(2L);
         service().deleteFile(7L, 1L, deleteBo("notes/a.md", 2L));
 
-        org.mockito.ArgumentCaptor<VaultFile> saved = org.mockito.ArgumentCaptor.forClass(VaultFile.class);
-        verify(fileMapper).updateById(saved.capture());
+        verify(fileMapper).update(any(), any());
         // Tombstoned rows must not keep the body around.
-        assertEquals(null, saved.getValue().getContent());
-        assertEquals(1, saved.getValue().getDeleted());
+        assertEquals(null, live.getContent());
+        assertEquals(1, live.getDeleted());
+        assertEquals(3L, live.getRev());
         verify(assetService, never()).releaseReference(anyLong(), any());
     }
 

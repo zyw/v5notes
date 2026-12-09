@@ -63,6 +63,7 @@ export interface SyncEngineDeps {
   rootPath: string
   getAuth: () => { server: string; clientId: string; token: string }
   onUnauthorized: () => void
+  refresh?: () => Promise<boolean>
   fs?: VaultFs
   api?: VaultSyncApi
   transport?: typeof fetch
@@ -106,7 +107,7 @@ function ensureReplicaId(config: VaultJson): string {
 
 export function createSyncEngine(deps: SyncEngineDeps) {
   const fs = deps.fs ?? defaultVaultFs
-  const api = deps.api ?? createVaultSyncApi(deps.getAuth, deps.onUnauthorized, deps.transport)
+  const api = deps.api ?? createVaultSyncApi(deps.getAuth, deps.onUnauthorized, deps.transport, deps.refresh)
   const retryQueue: RetryQueue = createRetryQueue()
   const isOnline = deps.isOnline ?? (() =>
     typeof navigator === 'undefined' ? true : navigator.onLine !== false)

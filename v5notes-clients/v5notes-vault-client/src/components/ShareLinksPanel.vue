@@ -16,6 +16,7 @@ import {
   type ShareFilterStatus,
   type ShareVaultEntry,
   type ShareVaultGroup,
+  type VaultPublishStats,
   type VaultShareItem,
 } from '../publish'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -53,6 +54,11 @@ const cleanExpiredOpen = ref(false)
 
 /** Inline permission editor state for a single share row */
 const editingShareId = ref<string | null>(null)
+/** Inline visit stats drawer state for a single share row */
+const statsOpenShareId = ref<string | null>(null)
+const statsCache = ref<Record<string, VaultPublishStats>>({})
+const statsLoadingId = ref<string | null>(null)
+const statsErrors = ref<Record<string, string>>({})
 const editExpiresIn = ref<ShareExpiresIn>('30d')
 const editPwdEnabled = ref(false)
 const editPwdInput = ref('')
@@ -198,11 +204,45 @@ function toggleEdit(item: VaultShareItem) {
     editingShareId.value = null
     return
   }
+  statsOpenShareId.value = null
   editingShareId.value = item.shareId
   editExpiresIn.value = inferExpiresIn(item)
   editPwdEnabled.value = Boolean(item.hasPassword)
   editPwdInput.value = ''
   rowErrors.value = { ...rowErrors.value, [item.shareId]: '' }
+}
+
+async function fetchShareStats(shareId: string, force = false) {
+  if (!force && statsCache.value[shareId]) return
+  statsLoadingId.value = shareId
+  statsErrors.value = { ...statsErrors.value, [shareId]: '' }
+  try {
+    const data = await props.publish.getShareStats(shareId, 14)
+    statsCache.value = { ...statsCache.value, [shareId]: data }
+  } catch (error) {
+    statsErrors.value = {
+      ...statsErrors.value,
+      [shareId]: error instanceof Error ? error.message : '无法加载访问统计',
+    }
+  } finally {
+    if (statsLoadingId.value === shareId) statsLoadingId.value = null
+  }
+}
+
+function toggleStats(item: VaultShareItem) {
+  if (statsOpenShareId.value === item.shareId) {
+    statsOpenShareId.value = null
+    return
+  }
+  editingShareId.value = null
+  statsOpenShareId.value = item.shareId
+  void fetchShareStats(item.shareId)
+}
+
+function statsBarHeight(stats: VaultPublishStats, views: number): string {
+  const max = Math.max(1, ...stats.daily.map(point => point.views))
+  if (views <= 0) return '2px'
+  return `${Math.max(4, Math.round((views / max) * 28))}px`
 }
 
 async function saveEdit(item: VaultShareItem) {
@@ -242,6 +282,7 @@ async function confirmRevoke() {
   try {
     await props.publish.revokeShare(target.shareId, target.sourcePath)
     if (editingShareId.value === target.shareId) editingShareId.value = null
+    if (statsOpenShareId.value === target.shareId) statsOpenShareId.value = null
     revokeTarget.value = null
     flashNotice(`已撤销「${target.title}」的分享链接`)
   } catch (error) {
@@ -457,6 +498,21 @@ onBeforeUnmount(() => {
                   </button>
 
                   <button
+                    type="button"
+                    class="slp-act"
+                    :class="{ active: statsOpenShareId === item.shareId }"
+                    :disabled="busyShareId === item.shareId"
+                    :aria-label="`查看 ${item.title} 的访问统计`"
+                    :aria-expanded="statsOpenShareId === item.shareId"
+                    title="访问统计"
+                    @click="toggleStats(item)"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M3 13V9.5M6.5 13V6M10 13V8M13.5 13V3.5" />
+                    </svg>
+                  </button>
+
+                  <button
                     v-if="shareEnabled"
                     type="button"
                     class="slp-act"
@@ -486,6 +542,52 @@ onBeforeUnmount(() => {
                     </svg>
                   </button>
                 </div>
+              </div>
+
+              <div v-if="statsOpenShareId === item.shareId" class="slp-stats-drawer">
+                <div class="slp-stats-head">
+                  <span class="slp-stats-title">近 14 天访问统计</span>
+                  <button
+                    type="button"
+                    class="slp-stats-refresh"
+                    :disabled="statsLoadingId === item.shareId"
+                    :aria-label="`刷新 ${item.title} 的访问统计`"
+                    title="刷新统计"
+                    @click="fetchShareStats(item.shareId, true)"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M12.8 8a4.8 4.8 0 1 1-1.4-3.4" />
+                      <path d="M12.8 2.8v2.9H9.9" />
+                    </svg>
+                  </button>
+                </div>
+                <p v-if="statsLoadingId === item.shareId && !statsCache[item.shareId]" class="slp-stats-hint">加载中…</p>
+                <p v-else-if="statsErrors[item.shareId]" class="slp-row-err" role="alert">{{ statsErrors[item.shareId] }}</p>
+                <template v-else-if="statsCache[item.shareId]">
+                  <div class="slp-stats-metrics">
+                    <div class="slp-stat-box">
+                      <span>总访问</span>
+                      <strong>{{ statsCache[item.shareId].totalViews }}</strong>
+                    </div>
+                    <div class="slp-stat-box">
+                      <span>今日</span>
+                      <strong>{{ statsCache[item.shareId].todayViews }}</strong>
+                    </div>
+                    <div class="slp-stat-box">
+                      <span>近 7 天</span>
+                      <strong>{{ statsCache[item.shareId].last7DaysViews }}</strong>
+                    </div>
+                  </div>
+                  <div v-if="statsCache[item.shareId].daily.length" class="slp-stats-bars" aria-label="近 14 天访问趋势">
+                    <span
+                      v-for="point in statsCache[item.shareId].daily"
+                      :key="point.date"
+                      class="slp-stats-bar"
+                      :style="{ height: statsBarHeight(statsCache[item.shareId], point.views) }"
+                      :title="`${point.date}：${point.views} 次`"
+                    />
+                  </div>
+                </template>
               </div>
 
               <div v-if="editingShareId === item.shareId" class="slp-edit-drawer">
@@ -623,6 +725,21 @@ onBeforeUnmount(() => {
               </button>
 
               <button
+                type="button"
+                class="slp-act"
+                :class="{ active: statsOpenShareId === item.shareId }"
+                :disabled="busyShareId === item.shareId"
+                :aria-label="`查看 ${item.title} 的访问统计`"
+                :aria-expanded="statsOpenShareId === item.shareId"
+                title="访问统计"
+                @click="toggleStats(item)"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 13V9.5M6.5 13V6M10 13V8M13.5 13V3.5" />
+                </svg>
+              </button>
+
+              <button
                 v-if="shareEnabled"
                 type="button"
                 class="slp-act"
@@ -652,6 +769,52 @@ onBeforeUnmount(() => {
                 </svg>
               </button>
             </div>
+          </div>
+
+          <div v-if="statsOpenShareId === item.shareId" class="slp-stats-drawer">
+            <div class="slp-stats-head">
+              <span class="slp-stats-title">近 14 天访问统计</span>
+              <button
+                type="button"
+                class="slp-stats-refresh"
+                :disabled="statsLoadingId === item.shareId"
+                :aria-label="`刷新 ${item.title} 的访问统计`"
+                title="刷新统计"
+                @click="fetchShareStats(item.shareId, true)"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M12.8 8a4.8 4.8 0 1 1-1.4-3.4" />
+                  <path d="M12.8 2.8v2.9H9.9" />
+                </svg>
+              </button>
+            </div>
+            <p v-if="statsLoadingId === item.shareId && !statsCache[item.shareId]" class="slp-stats-hint">加载中…</p>
+            <p v-else-if="statsErrors[item.shareId]" class="slp-row-err" role="alert">{{ statsErrors[item.shareId] }}</p>
+            <template v-else-if="statsCache[item.shareId]">
+              <div class="slp-stats-metrics">
+                <div class="slp-stat-box">
+                  <span>总访问</span>
+                  <strong>{{ statsCache[item.shareId].totalViews }}</strong>
+                </div>
+                <div class="slp-stat-box">
+                  <span>今日</span>
+                  <strong>{{ statsCache[item.shareId].todayViews }}</strong>
+                </div>
+                <div class="slp-stat-box">
+                  <span>近 7 天</span>
+                  <strong>{{ statsCache[item.shareId].last7DaysViews }}</strong>
+                </div>
+              </div>
+              <div v-if="statsCache[item.shareId].daily.length" class="slp-stats-bars" aria-label="近 14 天访问趋势">
+                <span
+                  v-for="point in statsCache[item.shareId].daily"
+                  :key="point.date"
+                  class="slp-stats-bar"
+                  :style="{ height: statsBarHeight(statsCache[item.shareId], point.views) }"
+                  :title="`${point.date}：${point.views} 次`"
+                />
+              </div>
+            </template>
           </div>
 
           <div v-if="editingShareId === item.shareId" class="slp-edit-drawer">
@@ -1232,6 +1395,98 @@ onBeforeUnmount(() => {
 
 :root[data-color-mode='dark'] .slp-btn--primary {
   color: #10231b;
+}
+
+.slp-stats-drawer {
+  padding: 10px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: var(--panel);
+  display: grid;
+  gap: 8px;
+}
+
+.slp-stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slp-stats-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.slp-stats-refresh {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.slp-stats-refresh svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.slp-stats-refresh:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent);
+}
+
+.slp-stats-hint {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.slp-stats-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.slp-stat-box {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 60%, var(--panel));
+  display: grid;
+  gap: 2px;
+}
+
+.slp-stat-box span {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.slp-stat-box strong {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.slp-stats-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 30px;
+  padding-top: 2px;
+}
+
+.slp-stats-bar {
+  flex: 1;
+  min-width: 4px;
+  border-radius: 2px 2px 0 0;
+  background: color-mix(in srgb, var(--accent) 72%, var(--panel));
 }
 
 .slp-row-err {

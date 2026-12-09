@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,6 +42,17 @@ public class VaultSpaceController extends BaseController {
     @GetMapping
     public R<List<VaultSpaceVo>> list() {
         return R.ok(vaultSyncService.listVaults(LoginHelper.getUserId()));
+    }
+
+    @PatchMapping("/{vaultId}")
+    public R<VaultSpaceVo> rename(@PathVariable String vaultId, @Valid @RequestBody VaultCreateBo bo) {
+        return R.ok(vaultSyncService.renameVault(LoginHelper.getUserId(), parseVaultId(vaultId), bo));
+    }
+
+    @DeleteMapping("/{vaultId}")
+    public R<Void> delete(@PathVariable String vaultId) {
+        vaultSyncService.deleteVault(LoginHelper.getUserId(), parseVaultId(vaultId));
+        return R.ok();
     }
 
     @PostMapping("/{vaultId}/bind")

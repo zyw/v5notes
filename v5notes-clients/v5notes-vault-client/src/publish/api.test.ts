@@ -53,4 +53,30 @@ describe('createPublishApi', () => {
       new PublishApiError('已关闭', 403, 'vault.share.disabled'),
     )
   })
+
+  it('retries once after silent refresh on HTTP 200 envelope code 401', async () => {
+    let token = 'expired-tok'
+    const onUnauthorized = vi.fn()
+    const refresh = vi.fn(async () => {
+      token = 'fresh-tok'
+      return true
+    })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 401, msg: '登录已过期', data: null }, 200))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: { shareEnabled: true, sitePublishEnabled: false } }, 200))
+
+    const api = createPublishApi(
+      () => ({ server: 'https://api.example.com', clientId: 'cid', token }),
+      onUnauthorized,
+      fetchMock as unknown as typeof fetch,
+      refresh,
+    )
+
+    const features = await api.getFeatures()
+    expect(features.shareEnabled).toBe(true)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })

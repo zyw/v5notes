@@ -3,6 +3,21 @@ import { DEFAULT_CLIENT_ID } from '../account/constants'
 import { createVaultSyncApi } from './api'
 import type { VaultSpaceSummary } from './types'
 
+function buildSyncApi(account: AccountState) {
+  return createVaultSyncApi(
+    () => ({
+      server: account.server.value,
+      clientId: account.clientId || DEFAULT_CLIENT_ID,
+      token: account.token.value,
+    }),
+    () => {
+      account.handleUnauthorized?.()
+    },
+    fetch,
+    account.refreshSession ? () => account.refreshSession() : undefined,
+  )
+}
+
 /**
  * Fetch the authenticated user's cloud vaults (`GET /vault/v1/vaults`).
  * Returns an empty list when signed out so callers can treat login state uniformly.
@@ -11,17 +26,24 @@ export async function listCloudVaults(account: AccountState): Promise<VaultSpace
   if (!account.loggedIn.value || !account.token.value) {
     return []
   }
-  const api = createVaultSyncApi(
-    () => ({
-      server: account.server.value,
-      clientId: account.clientId || DEFAULT_CLIENT_ID,
-      token: account.token.value,
-    }),
-    () => {
-      void account.logout()
-    },
-  )
-  return api.listVaults()
+  return buildSyncApi(account).listVaults()
+}
+
+/** Rename an owned cloud vault (`PATCH /vault/v1/vaults/{vaultId}`). */
+export async function renameCloudVault(
+  account: AccountState,
+  vaultId: string,
+  name: string,
+): Promise<VaultSpaceSummary> {
+  return buildSyncApi(account).renameVault(vaultId, name)
+}
+
+/** Delete an owned cloud vault (`DELETE /vault/v1/vaults/{vaultId}`). */
+export async function deleteCloudVault(
+  account: AccountState,
+  vaultId: string,
+): Promise<void> {
+  await buildSyncApi(account).deleteVault(vaultId)
 }
 
 /**

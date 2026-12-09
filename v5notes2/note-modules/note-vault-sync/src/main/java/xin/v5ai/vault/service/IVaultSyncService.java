@@ -11,6 +11,10 @@ public interface IVaultSyncService {
 
     List<VaultSpaceVo> listVaults(Long userId);
 
+    VaultSpaceVo renameVault(Long userId, Long vaultId, VaultCreateBo bo);
+
+    void deleteVault(Long userId, Long vaultId);
+
     VaultBindVo bind(Long userId, Long vaultId, VaultBindBo bo);
 
     List<VaultReplicaVo> listReplicas(Long userId, Long vaultId);

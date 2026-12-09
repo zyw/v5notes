@@ -36,6 +36,12 @@ export const VaultErrorCode = {
   DOMAIN_INVALID: 'vault.publish.domain-invalid',
   DOMAIN_CONFLICT: 'vault.publish.domain-conflict',
   DOMAIN_VERIFY_FAILED: 'vault.publish.domain-verify-failed',
+  PUBLISH_PENDING_REVIEW: 'VAULT_PUBLISH_PENDING_REVIEW',
+  PUBLISH_REJECTED: 'VAULT_PUBLISH_REJECTED',
+  PUBLISH_USER_BANNED: 'VAULT_PUBLISH_USER_BANNED',
+  PUBLISH_CONTENT_BLOCKED: 'VAULT_PUBLISH_CONTENT_BLOCKED',
+  ASSET_MIME_NOT_ALLOWED: 'vault.publish.asset-mime-not-allowed',
+  SHARE_QUOTA_EXCEEDED: 'vault.publish.share-quota-exceeded',
 } as const
 
 export type VaultErrorCode = (typeof VaultErrorCode)[keyof typeof VaultErrorCode]
@@ -67,4 +73,10 @@ export const VaultErrorHttpStatus: Record<VaultErrorCode, number> = {
   [VaultErrorCode.DOMAIN_INVALID]: 400,
   [VaultErrorCode.DOMAIN_CONFLICT]: 409,
   [VaultErrorCode.DOMAIN_VERIFY_FAILED]: 400,
+  [VaultErrorCode.PUBLISH_PENDING_REVIEW]: 403,
+  [VaultErrorCode.PUBLISH_REJECTED]: 403,
+  [VaultErrorCode.PUBLISH_USER_BANNED]: 403,
+  [VaultErrorCode.PUBLISH_CONTENT_BLOCKED]: 400,
+  [VaultErrorCode.ASSET_MIME_NOT_ALLOWED]: 400,
+  [VaultErrorCode.SHARE_QUOTA_EXCEEDED]: 403,
 }

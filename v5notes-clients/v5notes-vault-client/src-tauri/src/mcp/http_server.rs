@@ -176,6 +176,9 @@ async fn handle_health() -> Json<Value> {
 }
 
 fn check_bearer_auth(headers: &HeaderMap, expected: &str) -> bool {
+    if expected.is_empty() {
+        return false;
+    }
     let Some(raw) = headers.get("authorization").and_then(|v| v.to_str().ok()) else {
         return false;
     };
@@ -349,4 +352,25 @@ async fn handle_mcp_rpc(
     };
 
     (StatusCode::OK, Json(response))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn bearer_auth_rejects_empty_expected_token() {
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", HeaderValue::from_static("Bearer "));
+        assert!(!check_bearer_auth(&headers, ""));
+    }
+
+    #[test]
+    fn bearer_auth_accepts_exact_match_and_rejects_mismatch() {
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", HeaderValue::from_static("Bearer secret-123"));
+        assert!(check_bearer_auth(&headers, "secret-123"));
+        assert!(!check_bearer_auth(&headers, "secret-456"));
+    }
 }

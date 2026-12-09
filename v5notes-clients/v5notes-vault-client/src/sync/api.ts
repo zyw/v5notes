@@ -1,3 +1,4 @@
+import { parseJsonPreservingIds } from '../account/httpJson'
 import { VaultErrorCode } from '../models/errors'
 import type {
   VaultBindResult,
@@ -33,6 +34,7 @@ export class VaultSyncApiError extends Error {
     return this.httpStatus === 402 || this.httpStatus === 403
       || this.businessCode === VaultErrorCode.QUOTA_EXCEEDED
       || this.businessCode === VaultErrorCode.QUOTA_DEVICES_EXCEEDED
+      || this.businessCode === VaultErrorCode.QUOTA_VAULTS_EXCEEDED
   }
 
   get isTooLarge(): boolean {
@@ -86,44 +88,6 @@ interface Envelope<T> {
   data: T
 }
 
-function quoteLargeIntegers(raw: string): string {
-  return raw.replace(
-    /("(?:\\.|[^"\\])*")|(:[\s]*)(-?\d{16,})(?=[,\s}\]])/g,
-    (match, str: string | undefined, colon: string | undefined, num: string | undefined) => {
-      if (str !== undefined) return str
-      return `${colon}"${num}"`
-    },
-  )
-}
-
-async function parseJsonPreservingIds(response: Response): Promise<unknown> {
-  if (typeof response.text === 'function') {
-    const raw = await response.text()
-    try {
-      return normalizeIds(JSON.parse(quoteLargeIntegers(raw)))
-    } catch {
-      throw new VaultSyncApiError(`服务端返回非 JSON 响应（HTTP ${response.status}）`, response.status, null)
-    }
-  }
-  return normalizeIds(await response.json())
-}
-
-function normalizeIds(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(normalizeIds)
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (typeof item === 'number' && Number.isSafeInteger(item) === false) {
-        out[key] = String(item)
-      } else {
-        out[key] = normalizeIds(item)
-      }
-    }
-    return out
-  }
-  return value
-}
-
 export interface SyncApiConnection {
   server: string
   clientId: string
@@ -134,8 +98,16 @@ export function createVaultSyncApi(
   config: () => SyncApiConnection,
   onUnauthorized: () => void,
   transport: typeof fetch = fetch,
+  refresh?: () => Promise<boolean>,
 ) {
-  async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  function parseSyncJson(response: Response): Promise<unknown> {
+    return parseJsonPreservingIds(
+      response,
+      status => new VaultSyncApiError(`服务端返回非 JSON 响应（HTTP ${status}）`, status, null),
+    )
+  }
+
+  async function call<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     const { server, clientId, token } = config()
     if (!token) {
       throw new VaultSyncApiError('未登录', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
@@ -150,10 +122,16 @@ export function createVaultSyncApi(
       ...init,
       headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
     })
-    const result = await parseJsonPreservingIds(response) as Envelope<T> & {
+    const result = await parseSyncJson(response) as Envelope<T> & {
       data?: { code?: string } | null
     }
     if (response.status === 401 || result.code === 401) {
+      if (refresh && !retried) {
+        const refreshed = await refresh()
+        if (refreshed) {
+          return call<T>(path, init, true)
+        }
+      }
       onUnauthorized()
       throw new VaultSyncApiError(result.msg || '登录已过期', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
     }
@@ -183,7 +161,7 @@ export function createVaultSyncApi(
    * would break the multipart boundary. Everything else — auth header, error envelope, 401 hook —
    * stays identical so callers see the same {@link VaultSyncApiError} shapes.</p>
    */
-  async function callMultipart<T>(path: string, form: FormData): Promise<T> {
+  async function callMultipart<T>(path: string, form: FormData, retried = false): Promise<T> {
     const { server, clientId, token } = config()
     if (!token) {
       throw new VaultSyncApiError('未登录', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
@@ -197,10 +175,16 @@ export function createVaultSyncApi(
       },
       body: form,
     })
-    const result = await parseJsonPreservingIds(response) as Envelope<T> & {
+    const result = await parseSyncJson(response) as Envelope<T> & {
       data?: { code?: string } | null
     }
     if (response.status === 401 || result.code === 401) {
+      if (refresh && !retried) {
+        const refreshed = await refresh()
+        if (refreshed) {
+          return callMultipart<T>(path, form, true)
+        }
+      }
       onUnauthorized()
       throw new VaultSyncApiError(result.msg || '登录已过期', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
     }
@@ -230,6 +214,15 @@ export function createVaultSyncApi(
         body: JSON.stringify({ name }),
       }),
     listVaults: () => call<VaultSpaceSummary[]>('/vault/v1/vaults'),
+    renameVault: (vaultId: string, name: string) =>
+      call<VaultSpaceSummary>(`/vault/v1/vaults/${encodeURIComponent(vaultId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name }),
+      }),
+    deleteVault: (vaultId: string) =>
+      call<null>(`/vault/v1/vaults/${encodeURIComponent(vaultId)}`, {
+        method: 'DELETE',
+      }),
     bind: (vaultId: string, body: { replicaId: string; deviceId: string; clientInfo?: string }) =>
       call<VaultBindResult>(`/vault/v1/vaults/${encodeURIComponent(vaultId)}/bind`, {
         method: 'POST',

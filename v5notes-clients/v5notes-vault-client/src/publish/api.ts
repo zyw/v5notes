@@ -1,3 +1,6 @@
+import { parseJsonPreservingIds } from '../account/httpJson'
+import { VaultErrorCode } from '../models/errors'
+
 export interface PublishAssetUploadPayload {
   relPath: string
   contentHash?: string
@@ -179,54 +182,24 @@ interface Envelope<T> {
   data: T
 }
 
-function quoteLargeIntegers(raw: string): string {
-  return raw.replace(
-    /("(?:\\.|[^"\\])*")|(:[\s]*)(-?\d{16,})(?=[,\s}\]])/g,
-    (match, str: string | undefined, colon: string | undefined, num: string | undefined) => {
-      if (str !== undefined) return str
-      return `${colon}"${num}"`
-    },
-  )
-}
-
-function normalizeIds(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(normalizeIds)
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (typeof v === 'number' && !Number.isSafeInteger(v)) {
-        out[k] = String(v)
-      } else {
-        out[k] = normalizeIds(v)
-      }
-    }
-    return out
-  }
-  return value
-}
-
-async function parseJsonPreservingIds(response: Response): Promise<unknown> {
-  if (typeof response.text === 'function') {
-    const raw = await response.text()
-    try {
-      return normalizeIds(JSON.parse(quoteLargeIntegers(raw)))
-    } catch {
-      throw new PublishApiError(`服务端返回非 JSON 响应（HTTP ${response.status}）`, response.status, null)
-    }
-  }
-  return normalizeIds(await response.json())
-}
-
 export function createPublishApi(
   getContext: () => PublishRequestContext,
   onUnauthorized: () => void,
   fetchImpl: typeof fetch = fetch,
+  refresh?: () => Promise<boolean>,
 ) {
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  function parsePublishJson(response: Response): Promise<unknown> {
+    return parseJsonPreservingIds(
+      response,
+      status => new PublishApiError(`服务端返回非 JSON 响应（HTTP ${status}）`, status, null),
+    )
+  }
+
+  async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
     const ctx = getContext()
     const base = ctx.server.replace(/\/+$/, '')
     if (!base) throw new PublishApiError('请先配置服务器地址', 0, null)
-    if (!ctx.token) throw new PublishApiError('请先登录 V5Notes 账号', 401, 'auth.unauthorized')
+    if (!ctx.token) throw new PublishApiError('请先登录 V5Notes 账号', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${ctx.token}`,
@@ -248,11 +221,27 @@ export function createPublishApi(
     }
 
     if (response.status === 401) {
+      if (refresh && !retried) {
+        const refreshed = await refresh()
+        if (refreshed) {
+          return request<T>(method, path, body, true)
+        }
+      }
       onUnauthorized()
-      throw new PublishApiError('登录已过期，请重新登录', 401, 'auth.unauthorized')
+      throw new PublishApiError('登录已过期，请重新登录', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
     }
 
-    const parsed = (await parseJsonPreservingIds(response)) as Envelope<T> | null
+    const parsed = (await parsePublishJson(response)) as Envelope<T> | null
+    if (parsed?.code === 401) {
+      if (refresh && !retried) {
+        const refreshed = await refresh()
+        if (refreshed) {
+          return request<T>(method, path, body, true)
+        }
+      }
+      onUnauthorized()
+      throw new PublishApiError(parsed.msg || '登录已过期，请重新登录', 401, VaultErrorCode.AUTH_UNAUTHORIZED)
+    }
     if (!response.ok || !parsed || (parsed.code !== 200 && parsed.code !== 0)) {
       const code =
         parsed && parsed.data && typeof parsed.data === 'object' && 'code' in parsed.data

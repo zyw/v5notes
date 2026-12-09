@@ -1,6 +1,12 @@
 export { createVaultSyncApi, VaultSyncApiError, type VaultSyncApi } from './api'
 export { pullCloudVault, type PullCloudVaultParams } from './cloudPull'
-export { findUnsyncedCloudVaults, listCloudVaults, pruneLocalCloudMap } from './cloudVaults'
+export {
+  deleteCloudVault,
+  findUnsyncedCloudVaults,
+  listCloudVaults,
+  pruneLocalCloudMap,
+  renameCloudVault,
+} from './cloudVaults'
 export {
   attachmentBadgeLabel,
   classifyFileKind,

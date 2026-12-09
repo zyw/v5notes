@@ -105,7 +105,37 @@ pub fn resolve_safe_vault_path(
             }
         }
     }
-    Ok(vault_root.join(clean))
+    let candidate = vault_root.join(&clean);
+    if let Ok(canon_root) = vault_root.canonicalize() {
+        if candidate.exists() {
+            let canon_target = candidate
+                .canonicalize()
+                .map_err(|e| format!("无法解析知识库路径: {e}"))?;
+            if !canon_target.starts_with(&canon_root) {
+                return Err("路径解析后超出知识库范围（禁止符号链接越界）".into());
+            }
+        } else {
+            if let Ok(meta) = std::fs::symlink_metadata(&candidate) {
+                if meta.file_type().is_symlink() {
+                    return Err("禁止访问指向无效目标的符号链接".into());
+                }
+            }
+            let mut probe = candidate.parent();
+            while let Some(dir) = probe {
+                if dir.exists() {
+                    let canon_dir = dir
+                        .canonicalize()
+                        .map_err(|e| format!("无法解析知识库父目录: {e}"))?;
+                    if !canon_dir.starts_with(&canon_root) {
+                        return Err("路径父目录超出知识库范围（禁止符号链接越界）".into());
+                    }
+                    break;
+                }
+                probe = dir.parent();
+            }
+        }
+    }
+    Ok(candidate)
 }
 
 pub fn verify_transfer_path_allowed(
@@ -314,6 +344,28 @@ mod tests {
         assert!(resolve_safe_vault_path(root, "../secret.md", false).is_err());
         assert!(resolve_safe_vault_path(root, ".v5notes/vault.json", false).is_err());
         assert!(resolve_safe_vault_path(root, "notes/demo.md", false).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blocks_symlink_escape_outside_vault() {
+        let base = std::env::temp_dir().join(format!("v5notes-mcp-symlink-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let vault = base.join("vault");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let secret_file = outside.join("secret.md");
+        std::fs::write(&secret_file, "top-secret").unwrap();
+
+        std::os::unix::fs::symlink(&outside, vault.join("link_dir")).unwrap();
+        std::os::unix::fs::symlink(&secret_file, vault.join("link_file.md")).unwrap();
+
+        assert!(resolve_safe_vault_path(&vault, "link_file.md", false).is_err());
+        assert!(resolve_safe_vault_path(&vault, "link_dir/new-note.md", false).is_err());
+        assert!(resolve_safe_vault_path(&vault, "normal/note.md", false).is_ok());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

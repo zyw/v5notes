@@ -67,30 +67,40 @@ export function createAccountApi(
 ) {
   const rawCall = createRequest(config, onUnauthorized, transport)
 
+  let refreshInFlight: Promise<boolean> | null = null
+
   const performRefresh = async (): Promise<boolean> => {
+    if (refreshInFlight) return refreshInFlight
     const refreshToken = config().refreshToken
     if (!refreshToken) return false
-    try {
-      const encrypted = encryptLogin(JSON.stringify({ refreshToken }), publicKey())
-      const pair = await rawCall<{ access_token: string; refresh_token?: string }>(
-        '/auth/refresh',
-        { method: 'POST', body: encrypted.body, headers: { 'encrypt-key': encrypted.key } },
-        false,
-      )
-      if (!pair?.access_token || !pair.refresh_token) return false
-      // Awaited: keychain persistence must complete before the caller retries
-      // the original request (and before a reload could race the write).
-      await onTokensRefreshed?.(pair.access_token, pair.refresh_token)
-      return true
-    } catch {
-      return false
-    }
+    refreshInFlight = (async () => {
+      try {
+        const encrypted = encryptLogin(JSON.stringify({ refreshToken }), publicKey())
+        const pair = await rawCall<{ access_token: string; refresh_token?: string }>(
+          '/auth/refresh',
+          { method: 'POST', body: encrypted.body, headers: { 'encrypt-key': encrypted.key } },
+          false,
+        )
+        if (!pair?.access_token || !pair.refresh_token) return false
+        // Awaited: credential persistence must complete before the caller retries
+        // the original request (and before a reload could race the write).
+        await onTokensRefreshed?.(pair.access_token, pair.refresh_token)
+        return true
+      } catch {
+        return false
+      } finally {
+        refreshInFlight = null
+      }
+    })()
+    return refreshInFlight
   }
 
   const call = createRequest(config, onUnauthorized, transport, performRefresh)
 
   return {
     ping: () => call<unknown>('/client/ping', {}, false),
+    refreshSession: () => performRefresh(),
+    logout: () => call<void>('/auth/logout', { method: 'POST' }),
     userInfo: async () => (await call<{ user: UserProfile }>('/system/user/getInfo')).user,
     login: (username: string, password: string) => {
       const encrypted = encryptLogin(JSON.stringify({

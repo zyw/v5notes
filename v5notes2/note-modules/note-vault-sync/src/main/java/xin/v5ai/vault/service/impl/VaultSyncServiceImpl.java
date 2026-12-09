@@ -1,6 +1,7 @@
 package xin.v5ai.vault.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,13 +28,18 @@ import xin.v5ai.vault.util.VaultPathRules;
 import xin.v5ai.vault.util.VaultQuotaRules;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class VaultSyncServiceImpl implements IVaultSyncService {
 
     /** Max changes per manifest page; client pages via hasMore until exhausted (design §8.2). */
     public static final int MANIFEST_PAGE_LIMIT = 500;
+
+    /** Per-user monitor to serialize concurrent createVault quota checks on the same node. */
+    private final ConcurrentHashMap<Long, Object> userCreateLocks = new ConcurrentHashMap<>();
 
     private final VaultSpaceMapper spaceMapper;
     private final VaultReplicaMapper replicaMapper;
@@ -75,21 +81,26 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         if (name.isEmpty() || name.length() > 100) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "库名称无效");
         }
-        ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
-        if (resolvedQuota.vaultLimit() > 0) {
-            long existingCount = spaceMapper.selectCount(new LambdaQueryWrapper<VaultSpace>()
-                .eq(VaultSpace::getUserId, userId));
-            if (VaultQuotaRules.wouldExceedVaults(existingCount, resolvedQuota.vaultLimit())) {
-                throw new VaultBusinessException(403, VaultErrorCodes.QUOTA_VAULTS_EXCEEDED,
-                    "云端库数已达上限（" + resolvedQuota.vaultLimit() + " 个），请删除闲置云端库或升级套餐");
+        Object lock = userCreateLocks.computeIfAbsent(userId, k -> new Object());
+        synchronized (lock) {
+            ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
+            if (resolvedQuota.vaultLimit() > 0) {
+                List<VaultSpace> existingSpaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
+                    .eq(VaultSpace::getUserId, userId)
+                    .last("FOR UPDATE"));
+                long existingCount = existingSpaces == null ? 0L : existingSpaces.size();
+                if (VaultQuotaRules.wouldExceedVaults(existingCount, resolvedQuota.vaultLimit())) {
+                    throw new VaultBusinessException(403, VaultErrorCodes.QUOTA_VAULTS_EXCEEDED,
+                        "云端库数已达上限（" + resolvedQuota.vaultLimit() + " 个），请删除闲置云端库或升级套餐");
+                }
             }
+            VaultSpace space = new VaultSpace();
+            space.setUserId(userId);
+            space.setName(name);
+            space.setUsedBytes(0L);
+            spaceMapper.insert(space);
+            return toSpaceVo(space, true);
         }
-        VaultSpace space = new VaultSpace();
-        space.setUserId(userId);
-        space.setName(name);
-        space.setUsedBytes(0L);
-        spaceMapper.insert(space);
-        return toSpaceVo(space, true);
     }
 
     @Override
@@ -102,6 +113,49 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             out.add(toSpaceVo(space, !hasLiveFiles(space.getId())));
         }
         return out;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultSpaceVo renameVault(Long userId, Long vaultId, VaultCreateBo bo) {
+        String name = bo.getName() == null ? "" : bo.getName().trim();
+        if (name.isEmpty() || name.length() > 100) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "库名称无效");
+        }
+        VaultSpace space = lockOwnedVault(userId, vaultId);
+        space.setName(name);
+        space.setUpdateTime(LocalDateTime.now());
+        spaceMapper.updateById(space);
+        return toSpaceVo(space, !hasLiveFiles(space.getId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteVault(Long userId, Long vaultId) {
+        VaultSpace space = lockOwnedVault(userId, vaultId);
+        replicaMapper.delete(new LambdaQueryWrapper<VaultReplica>().eq(VaultReplica::getVaultId, vaultId));
+        List<VaultFile> liveFiles = fileMapper.selectList(new LambdaQueryWrapper<VaultFile>()
+            .eq(VaultFile::getVaultId, vaultId)
+            .eq(VaultFile::getDeleted, 0));
+        Date now = new Date();
+        if (liveFiles != null) {
+            for (VaultFile file : liveFiles) {
+                long nextRev = (file.getRev() == null ? 0L : file.getRev()) + 1;
+                fileMapper.update(null, new LambdaUpdateWrapper<VaultFile>()
+                    .eq(VaultFile::getId, file.getId())
+                    .set(VaultFile::getDeleted, 1)
+                    .set(VaultFile::getRev, nextRev)
+                    .set(VaultFile::getContent, null)
+                    .set(VaultFile::getUpdateTime, now));
+                if ("asset".equals(file.getFileType())) {
+                    assetService.releaseReference(file.getId(), assetService.findByFileId(file.getId()));
+                }
+            }
+        }
+        space.setUsedBytes(0L);
+        space.setUpdateTime(LocalDateTime.now());
+        spaceMapper.updateById(space);
+        spaceMapper.deleteById(vaultId);
     }
 
     @Override
@@ -236,7 +290,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     }
 
     private VaultFileMetaVo putFileInternal(Long userId, Long vaultId, VaultFilePutBo bo) {
-        VaultSpace space = requireOwnedVault(userId, vaultId);
+        VaultSpace space = lockOwnedVault(userId, vaultId);
         VaultPathRules.NormalizedVaultPath normalized;
         try {
             normalized = VaultPathRules.normalize(bo.getPath());
@@ -346,16 +400,34 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             fileMapper.insert(file);
         } else {
             file = byFileId;
+            long expectedRev = file.getRev();
+            long nextRev = expectedRev + 1;
+            String textContent = isAsset ? null : new String(bytes, StandardCharsets.UTF_8);
             file.setPath(normalized.displayPath());
             file.setIdentityKey(normalized.identityKey());
             file.setFileType(type);
             file.setContentHash(hash);
             file.setSizeBytes(size);
-            file.setRev(file.getRev() + 1);
+            file.setRev(nextRev);
             file.setDeleted(0);
-            file.setContent(isAsset ? null : new String(bytes, StandardCharsets.UTF_8));
+            file.setContent(textContent);
             file.setUpdateTime(now);
-            fileMapper.updateById(file);
+            int updated = fileMapper.update(null, new LambdaUpdateWrapper<VaultFile>()
+                .eq(VaultFile::getId, file.getId())
+                .eq(VaultFile::getRev, expectedRev)
+                .eq(VaultFile::getDeleted, 0)
+                .set(VaultFile::getPath, file.getPath())
+                .set(VaultFile::getIdentityKey, file.getIdentityKey())
+                .set(VaultFile::getFileType, file.getFileType())
+                .set(VaultFile::getContentHash, file.getContentHash())
+                .set(VaultFile::getSizeBytes, file.getSizeBytes())
+                .set(VaultFile::getRev, nextRev)
+                .set(VaultFile::getDeleted, 0)
+                .set(VaultFile::getContent, textContent)
+                .set(VaultFile::getUpdateTime, now));
+            if (updated == 0) {
+                throw conflictOrNotFound(file.getId());
+            }
         }
 
         if (isAsset) {
@@ -425,7 +497,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public VaultFileMetaVo deleteFile(Long userId, Long vaultId, VaultFileDeleteBo bo) {
-        VaultSpace space = requireOwnedVault(userId, vaultId);
+        VaultSpace space = lockOwnedVault(userId, vaultId);
         VaultPathRules.NormalizedVaultPath normalized;
         try {
             normalized = VaultPathRules.normalize(bo.getPath());
@@ -440,12 +512,25 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             throw conflict(file);
         }
         long size = nullToZero(file.getSizeBytes());
+        long expectedRev = file.getRev();
+        long nextRev = expectedRev + 1;
+        Date now = new Date();
         file.setDeleted(1);
-        file.setRev(file.getRev() + 1);
+        file.setRev(nextRev);
         // Drop the text body with the row's tombstone; it is no longer readable once deleted.
         file.setContent(null);
-        file.setUpdateTime(new Date());
-        fileMapper.updateById(file);
+        file.setUpdateTime(now);
+        int updated = fileMapper.update(null, new LambdaUpdateWrapper<VaultFile>()
+            .eq(VaultFile::getId, file.getId())
+            .eq(VaultFile::getRev, expectedRev)
+            .eq(VaultFile::getDeleted, 0)
+            .set(VaultFile::getDeleted, 1)
+            .set(VaultFile::getRev, nextRev)
+            .set(VaultFile::getContent, null)
+            .set(VaultFile::getUpdateTime, now));
+        if (updated == 0) {
+            throw conflictOrNotFound(file.getId());
+        }
         // Storage is only released when the last reference disappears (design §6.1).
         if ("asset".equals(file.getFileType())) {
             assetService.releaseReference(file.getId(), assetService.findByFileId(file.getId()));
@@ -460,7 +545,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public VaultFileMetaVo rename(Long userId, Long vaultId, VaultRenameBo bo) {
-        requireOwnedVault(userId, vaultId);
+        lockOwnedVault(userId, vaultId);
         VaultPathRules.NormalizedVaultPath from;
         VaultPathRules.NormalizedVaultPath to;
         try {
@@ -482,11 +567,24 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             throw new VaultConflictException(conflictVo(VaultErrorCodes.CONFLICT_PATH_EXISTS, target));
         }
         String oldPath = file.getPath();
+        long expectedRev = file.getRev();
+        long nextRev = expectedRev + 1;
+        Date now = new Date();
         file.setPath(to.displayPath());
         file.setIdentityKey(to.identityKey());
-        file.setRev(file.getRev() + 1);
-        file.setUpdateTime(new Date());
-        fileMapper.updateById(file);
+        file.setRev(nextRev);
+        file.setUpdateTime(now);
+        int updated = fileMapper.update(null, new LambdaUpdateWrapper<VaultFile>()
+            .eq(VaultFile::getId, file.getId())
+            .eq(VaultFile::getRev, expectedRev)
+            .eq(VaultFile::getDeleted, 0)
+            .set(VaultFile::getPath, file.getPath())
+            .set(VaultFile::getIdentityKey, file.getIdentityKey())
+            .set(VaultFile::getRev, nextRev)
+            .set(VaultFile::getUpdateTime, now));
+        if (updated == 0) {
+            throw conflictOrNotFound(file.getId());
+        }
         VaultChange change = appendChange(vaultId, file.getId(), "rename", file.getPath(), oldPath,
             file.getContentHash(), file.getSizeBytes(), file.getRev());
         return toMeta(file, change.getId());
@@ -600,6 +698,32 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "云端库不存在");
         }
         return space;
+    }
+
+    /**
+     * Acquires a row-level {@code FOR UPDATE} lock on the owned {@code vault_space} row so
+     * concurrent file writes/deletes/renames serialize {@code used_bytes} updates and quota checks.
+     * Falls back to {@link #requireOwnedVault} when the lock query is unstubbed in unit tests.
+     */
+    private VaultSpace lockOwnedVault(Long userId, Long vaultId) {
+        VaultSpace locked = spaceMapper.selectOne(new LambdaQueryWrapper<VaultSpace>()
+            .eq(VaultSpace::getId, vaultId)
+            .last("FOR UPDATE"));
+        if (locked != null) {
+            if (!Objects.equals(locked.getUserId(), userId)) {
+                throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "云端库不存在");
+            }
+            return locked;
+        }
+        return requireOwnedVault(userId, vaultId);
+    }
+
+    private RuntimeException conflictOrNotFound(Long fileId) {
+        VaultFile latest = fileMapper.selectById(fileId);
+        if (latest != null && (latest.getDeleted() == null || latest.getDeleted() == 0)) {
+            return conflict(latest);
+        }
+        return new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.FILE_NOT_FOUND, "文件不存在");
     }
 
     private VaultConflictException conflict(VaultFile file) {

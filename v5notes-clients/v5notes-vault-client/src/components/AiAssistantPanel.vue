@@ -492,12 +492,19 @@ watch(
     mermaidSvgMap.value = {}
     expandedThinkingIds.value = {}
     hoveredMessageId.value = null
+    pendingSelection.value = null
     void renderMermaidPreviews(true)
     void nextTick(scrollMessagesToBottom)
     contextOverridePath.value = null
     closeAllMenus()
   },
 )
+
+watch(draft, next => {
+  if (!next.trim() && pendingSelection.value) {
+    pendingSelection.value = null
+  }
+})
 
 watch(
   [() => messages.value.length, streamText, streamThinking, streaming, repairStatusText, errorText],

@@ -111,8 +111,9 @@ export function useSyncCoordinator(account: AccountState): SyncCoordinatorHandle
           token: account.token.value,
         }),
         onUnauthorized: () => {
-          void account.logout()
+          account.handleUnauthorized()
         },
+        refresh: () => account.refreshSession(),
         // Plugin-declared kinds must sync as text notes, not assets.
         docKinds: () => liveDocKinds(),
       })

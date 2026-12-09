@@ -1,3 +1,5 @@
+import { parseJsonPreservingIds } from './httpJson'
+
 export interface RequestConnection {
   server: string
   clientId: string
@@ -9,44 +11,6 @@ interface Envelope<T> {
   code: number
   msg?: string
   data: T
-}
-
-/** Quote unquoted 16+ digit integer tokens before JSON.parse so 64-bit snowflake IDs never lose precision. */
-function quoteLargeIntegers(raw: string): string {
-  return raw.replace(
-    /("(?:\\.|[^"\\])*")|(:[\s]*)(-?\d{16,})(?=[,\s}\]])/g,
-    (match, str: string | undefined, colon: string | undefined, num: string | undefined) => {
-      if (str !== undefined) return str
-      return `${colon}"${num}"`
-    },
-  )
-}
-
-async function parseJsonPreservingIds(response: Response): Promise<unknown> {
-  if (typeof response.text === 'function') {
-    const raw = await response.text()
-    try {
-      return normalizeIds(JSON.parse(quoteLargeIntegers(raw)))
-    } catch {
-      throw new Error(`服务端返回非 JSON 响应（HTTP ${response.status}）`)
-    }
-  }
-  return normalizeIds(await response.json())
-}
-function normalizeIds(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(normalizeIds)
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      if (typeof item === 'number' && Number.isSafeInteger(item) === false) {
-        out[key] = String(item)
-      } else {
-        out[key] = normalizeIds(item)
-      }
-    }
-    return out
-  }
-  return value
 }
 
 export function createRequest(

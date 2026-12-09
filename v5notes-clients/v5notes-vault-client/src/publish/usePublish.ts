@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import type { useAccount } from '../account/useAccount'
+import { VaultErrorCode } from '../models/errors'
 import {
   createPublishApi,
   PublishApiError,
@@ -84,8 +85,10 @@ export function usePublish(account: AccountHandle) {
       token: account.token.value,
     }),
     () => {
-      // Session expiry is handled by account layer on next authenticated action
+      account.handleUnauthorized()
     },
+    fetch,
+    () => account.refreshSession(),
   )
 
   const sharedPaths = computed(() => new Set(Object.keys(sharesByPath.value)))
@@ -207,7 +210,7 @@ export function usePublish(account: AccountHandle) {
         features.value = { ...features.value, shareEnabled: false }
       } else if (error.businessCode === 'vault.publish.site-disabled') {
         features.value = { ...features.value, sitePublishEnabled: false }
-      } else if (error.businessCode === 'VAULT_PUBLISH_USER_BANNED') {
+      } else if (error.businessCode === VaultErrorCode.PUBLISH_USER_BANNED) {
         features.value = { ...features.value, publishBanned: true, publishBanReason: error.message }
       }
     }

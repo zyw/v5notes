@@ -23,6 +23,8 @@ const emit = defineEmits<{
   cancel: []
   refresh: []
   confirm: [payload: BindConfirmPayload]
+  rename: [vault: VaultSpaceSummary]
+  delete: [vault: VaultSpaceSummary]
 }>()
 
 const mode = ref<'existing' | 'new'>('existing')
@@ -233,6 +235,32 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 </span>
                 <span v-if="cv.empty" class="cloud-pill empty">空库</span>
                 <span v-else class="cloud-pill synced">可合并</span>
+                <span class="cloud-row-actions" @click.stop>
+                  <button
+                    type="button"
+                    class="cloud-row-act"
+                    :aria-label="`重命名云端库 ${cv.name}`"
+                    title="重命名云端库"
+                    :disabled="busy"
+                    @click="emit('rename', cv)"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M11.3 2.7a1.5 1.5 0 0 1 2.1 2.1L6 12.2 3 13l.8-3z" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="cloud-row-act cloud-row-act--danger"
+                    :aria-label="`删除云端库 ${cv.name}`"
+                    title="删除云端库"
+                    :disabled="busy"
+                    @click="emit('delete', cv)"
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M3 4.5h10M6.2 4.5V3.2h3.6v1.3M4.4 4.5l.6 8a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8" />
+                    </svg>
+                  </button>
+                </span>
               </div>
             </div>
           </template>
@@ -275,3 +303,47 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.cloud-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.cloud-row-act {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.cloud-row-act svg {
+  width: 13.5px;
+  height: 13.5px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cloud-row-act:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+}
+
+.cloud-row-act--danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel));
+  color: var(--danger);
+}
+
+.cloud-row-act:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+</style>

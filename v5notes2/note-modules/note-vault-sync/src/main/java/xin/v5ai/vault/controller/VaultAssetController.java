@@ -89,9 +89,7 @@ public class VaultAssetController extends BaseController {
         if (ref == null) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "附件对象不存在");
         }
-        java.util.concurrent.Semaphore sem = downloadPermits.computeIfAbsent(
-            userId, k -> new java.util.concurrent.Semaphore(MAX_CONCURRENT_DOWNLOADS_PER_USER));
-        if (!sem.tryAcquire()) {
+        if (!tryAcquireDownloadPermit(userId)) {
             throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, "附件下载并发过多，请稍后重试");
         }
         try {
@@ -120,8 +118,29 @@ public class VaultAssetController extends BaseController {
                 out.flush();
             }
         } finally {
-            sem.release();
+            releaseDownloadPermit(userId);
         }
+    }
+
+    private boolean tryAcquireDownloadPermit(Long userId) {
+        final boolean[] acquired = {false};
+        downloadPermits.compute(userId, (k, existing) -> {
+            java.util.concurrent.Semaphore sem = existing != null
+                ? existing
+                : new java.util.concurrent.Semaphore(MAX_CONCURRENT_DOWNLOADS_PER_USER);
+            acquired[0] = sem.tryAcquire();
+            return sem;
+        });
+        return acquired[0];
+    }
+
+    private void releaseDownloadPermit(Long userId) {
+        downloadPermits.computeIfPresent(userId, (k, sem) -> {
+            sem.release();
+            return sem.availablePermits() >= MAX_CONCURRENT_DOWNLOADS_PER_USER && !sem.hasQueuedThreads()
+                ? null
+                : sem;
+        });
     }
 
     private static Long parseVaultId(String vaultId) {

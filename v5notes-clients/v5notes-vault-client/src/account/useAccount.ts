@@ -77,6 +77,16 @@ export function useAccount() {
   let unlistenDeepLink: (() => void) | undefined
   let codeTimer: ReturnType<typeof setInterval> | undefined
 
+  function handleUnauthorized() {
+    // 401：清 token，保留未保存草稿（Vault 本地编辑不依赖登录）
+    sessionExpired.value = true
+    token.value = ''
+    refreshToken.value = ''
+    void clearTokens()
+    profile.value = null
+    plan.value = null
+  }
+
   const api = createAccountApi(
     () => ({
       server: server.value,
@@ -84,15 +94,7 @@ export function useAccount() {
       token: token.value,
       refreshToken: refreshToken.value,
     }),
-    () => {
-      // 401：清 token，保留未保存草稿（Vault 本地编辑不依赖登录）
-      sessionExpired.value = true
-      token.value = ''
-      refreshToken.value = ''
-      void clearTokens()
-      profile.value = null
-      plan.value = null
-    },
+    handleUnauthorized,
     fetch,
     async (accessToken, newRefreshToken) => {
       token.value = accessToken
@@ -301,6 +303,13 @@ export function useAccount() {
   }
 
   async function logout() {
+    if (token.value && server.value.trim()) {
+      try {
+        await api.logout()
+      } catch {
+        // Best-effort server-side revocation; always clear local credentials even offline.
+      }
+    }
     stopCodeCountdown()
     codeSentTo.value = ''
     token.value = ''
@@ -450,6 +459,8 @@ export function useAccount() {
     register,
     login,
     logout,
+    refreshSession: () => api.refreshSession(),
+    handleUnauthorized,
     startSocialLogin,
     saveServer,
     refreshProfileAndPlan,

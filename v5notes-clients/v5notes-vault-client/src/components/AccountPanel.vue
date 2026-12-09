@@ -13,12 +13,14 @@ import { DEFAULT_CLIENT_ID } from '../account/constants'
 import {
   bootstrapModeLabel,
   createSyncEngine,
+  deleteCloudVault,
   describeDeviceLabel,
   formatReplicaDisplayName,
   listCloudVaults,
   kickBlockedLabel,
   kickBlockedReason,
   formatHashReport,
+  renameCloudVault,
   type SyncCoordinatorHandles,
   type SyncEngine,
   type SyncEngineStatus,
@@ -27,6 +29,7 @@ import {
 } from '../sync'
 import CloudBindDialog from './CloudBindDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
+import NameDialog from './NameDialog.vue'
 import { liveDocKinds } from '../extension/runtime'
 import type { OpenedVault } from '../vault/types'
 import { readTextFile } from '@tauri-apps/plugin-fs'
@@ -83,6 +86,10 @@ const bindCloudVaults = ref<VaultSpaceSummary[]>([])
 const bindLoading = ref(false)
 const bindError = ref<string | null>(null)
 const bindLocalFileCount = ref(0)
+const renameCloudTarget = ref<VaultSpaceSummary | null>(null)
+const renameCloudError = ref<string | null>(null)
+const deleteCloudTarget = ref<VaultSpaceSummary | null>(null)
+const cloudActionBusy = ref(false)
 // Local fallback engine for standalone mounting (tests/storybook); the real
 // one is owned by the App-level coordinator and passed through `sync`.
 let fallbackEngine: SyncEngine | null = null
@@ -313,8 +320,9 @@ function makeEngine(): SyncEngine {
       token: props.account.token.value,
     }),
     onUnauthorized: () => {
-      void props.account.logout()
+      props.account.handleUnauthorized()
     },
+    refresh: () => props.account.refreshSession(),
     docKinds: () => liveDocKinds(),
   })
   return fallbackEngine
@@ -427,6 +435,56 @@ async function loadBindDialogData() {
     bindError.value = cause instanceof Error ? cause.message : '无法加载云端库列表'
   } finally {
     bindLoading.value = false
+  }
+}
+
+function onRequestRenameCloudVault(vault: VaultSpaceSummary) {
+  renameCloudError.value = null
+  renameCloudTarget.value = vault
+}
+
+async function onConfirmRenameCloudVault(rawName: string) {
+  const target = renameCloudTarget.value
+  if (!target || cloudActionBusy.value) return
+  const trimmed = rawName.trim()
+  if (!trimmed) {
+    renameCloudError.value = '请输入云端库名称'
+    return
+  }
+  if (trimmed.length > 100) {
+    renameCloudError.value = '库名称不能超过 100 个字符'
+    return
+  }
+  cloudActionBusy.value = true
+  renameCloudError.value = null
+  try {
+    const updated = await renameCloudVault(props.account, target.vaultId, trimmed)
+    bindCloudVaults.value = bindCloudVaults.value.map(item =>
+      item.vaultId === target.vaultId ? updated : item,
+    )
+    renameCloudTarget.value = null
+  } catch (cause) {
+    renameCloudError.value = cause instanceof Error ? cause.message : '重命名云端库失败'
+  } finally {
+    cloudActionBusy.value = false
+  }
+}
+
+async function onConfirmDeleteCloudVault() {
+  const target = deleteCloudTarget.value
+  if (!target || cloudActionBusy.value) return
+  cloudActionBusy.value = true
+  bindError.value = null
+  try {
+    await deleteCloudVault(props.account, target.vaultId)
+    bindCloudVaults.value = bindCloudVaults.value.filter(item => item.vaultId !== target.vaultId)
+    deleteCloudTarget.value = null
+    await props.account.refreshProfileAndPlan()
+  } catch (cause) {
+    bindError.value = cause instanceof Error ? cause.message : '删除云端库失败'
+    deleteCloudTarget.value = null
+  } finally {
+    cloudActionBusy.value = false
   }
 }
 
@@ -1077,12 +1135,39 @@ onBeforeUnmount(() => {
       :cloud-vaults="bindCloudVaults"
       :format-bytes="account.formatBytes"
       :loading="bindLoading"
-      :busy="syncBusy"
+      :busy="syncBusy || cloudActionBusy"
       :error="bindError"
       @cancel="bindDialogOpen = false"
       @refresh="loadBindDialogData"
       @confirm="onConfirmBind"
+      @rename="onRequestRenameCloudVault"
+      @delete="deleteCloudTarget = $event"
     />
+
+    <Teleport to="body">
+      <NameDialog
+        :open="Boolean(renameCloudTarget)"
+        title="重命名云端库"
+        label="云端库名称"
+        :initial-value="renameCloudTarget?.name ?? ''"
+        submit-label="保存"
+        :busy="cloudActionBusy"
+        :error="renameCloudError"
+        @cancel="renameCloudTarget = null; renameCloudError = null"
+        @submit="onConfirmRenameCloudVault"
+      />
+
+      <ConfirmDialog
+        :open="Boolean(deleteCloudTarget)"
+        :title="`删除云端库「${deleteCloudTarget?.name ?? ''}」？`"
+        message="将清空该云端库的同步记录与已绑定副本，释放云端空间与库数量配额；各设备上的本地笔记文件不会被删除。"
+        confirm-label="确认删除"
+        :busy="cloudActionBusy"
+        danger
+        @cancel="deleteCloudTarget = null"
+        @confirm="onConfirmDeleteCloudVault"
+      />
+    </Teleport>
 
     <ConfirmDialog
       :open="logoutConfirmOpen"
