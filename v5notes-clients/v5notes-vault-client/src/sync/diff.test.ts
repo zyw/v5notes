@@ -34,9 +34,9 @@ describe('computeLineDiff', () => {
     expect(toEmpty.removed).toBe(2)
   })
 
-  it('normalizes CRLF line endings before diffing', () => {
-    const result = computeLineDiff('a\r\nb\r\n', 'a\nb\n')
-    expect(result.identical).toBe(true)
+  it('normalizes CRLF and CR line endings before diffing', () => {
+    expect(computeLineDiff('a\r\nb\r\n', 'a\nb\n').identical).toBe(true)
+    expect(computeLineDiff('a\rb\r', 'a\nb\n').identical).toBe(true)
   })
 
   it('falls back cleanly on very large inputs without throwing', () => {

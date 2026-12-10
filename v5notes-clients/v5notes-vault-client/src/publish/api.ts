@@ -434,3 +434,62 @@ export async function preparePublishAssetsWithPresign(
   }
   return result
 }
+
+/**
+ * Unifies both first-time share creation and subsequent share updates to upload
+ * attachments directly to OSS via presign + PUT + commit:
+ * - Existing share: presigns & commits assets first, then calls upsertShare with lightweight metadata.
+ * - First-time share: creates the share without inline Base64 assets to obtain shareId,
+ *   then presigns & commits assets directly to OSS. Only issues a follow-up upsertShare if
+ *   any asset had to fall back to inline Base64 or if the share already existed on the server.
+ */
+export async function upsertShareWithDirectAssets(
+  api: Pick<PublishApi, 'upsertShare' | 'presignPublishAsset' | 'commitPublishAsset'>,
+  payload: VaultShareUpsertPayload,
+  existingShareId?: string | null,
+  onShareCreated?: (share: VaultShareItem) => void,
+  transport?: typeof fetch,
+): Promise<VaultShareItem> {
+  const assets = payload.assets
+  if (!assets || assets.length === 0) {
+    return api.upsertShare(payload)
+  }
+  if (existingShareId) {
+    const preparedAssets = await preparePublishAssetsWithPresign(
+      api,
+      'share',
+      existingShareId,
+      assets,
+      transport,
+    )
+    return api.upsertShare({
+      ...payload,
+      assets: preparedAssets,
+    })
+  }
+  const created = await api.upsertShare({
+    ...payload,
+    assets: undefined,
+  })
+  onShareCreated?.(created)
+  const preparedAssets = await preparePublishAssetsWithPresign(
+    api,
+    'share',
+    created.shareId,
+    assets,
+    transport,
+  )
+  const hasInlineFallback = Boolean(preparedAssets?.some(item => Boolean(item.contentBase64)))
+  const existedOnServer = Boolean(
+    created.createTime && created.lastSyncedAt && created.createTime !== created.lastSyncedAt,
+  )
+  if (!hasInlineFallback && !existedOnServer) {
+    return created
+  }
+  return api.upsertShare({
+    ...payload,
+    passwordAction: 'keep',
+    password: undefined,
+    assets: preparedAssets,
+  })
+}

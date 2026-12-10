@@ -409,6 +409,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
 
         Date now = new Date();
         VaultFile file;
+        VaultFileVersion backfillPreviousSnapshot = null;
         if (byFileId == null) {
             if (liveByIdentity != null && (liveByIdentity.getDeleted() == null || liveByIdentity.getDeleted() == 0)) {
                 throw conflict(liveByIdentity);
@@ -437,6 +438,27 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             file = byFileId;
             long expectedRev = file.getRev();
             long nextRev = expectedRev + 1;
+            // Backfill the pre-existing rev before overwriting vault_file.content if it was created
+            // before version history existed (otherwise the previous version would be lost on first edit).
+            if (!isAsset && !"asset".equals(file.getFileType()) && fileVersionMapper() != null
+                && findFileVersion(vaultId, file.getId(), expectedRev) == null) {
+                String previousBody = fileMapper.selectContentById(file.getId());
+                if (previousBody != null) {
+                    VaultFileVersion prev = new VaultFileVersion();
+                    prev.setId(IdWorker.getId());
+                    prev.setVaultId(vaultId);
+                    prev.setFileId(file.getId());
+                    prev.setRev(expectedRev);
+                    prev.setFileType(file.getFileType());
+                    prev.setContentHash(file.getContentHash());
+                    prev.setSizeBytes(file.getSizeBytes());
+                    prev.setContent(previousBody);
+                    prev.setCapturedAt(file.getUpdateTime() != null
+                        ? file.getUpdateTime()
+                        : (file.getCreateTime() != null ? file.getCreateTime() : now));
+                    backfillPreviousSnapshot = prev;
+                }
+            }
             String textContent = isAsset ? null : new String(bytes, StandardCharsets.UTF_8);
             file.setPath(normalized.displayPath());
             file.setIdentityKey(normalized.identityKey());
@@ -481,6 +503,9 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         spaceMapper.updateById(space);
 
         if (!isAsset) {
+            if (backfillPreviousSnapshot != null) {
+                fileVersionMapper().insert(backfillPreviousSnapshot);
+            }
             recordFileVersionSnapshot(file, new String(bytes, StandardCharsets.UTF_8), now);
         }
 

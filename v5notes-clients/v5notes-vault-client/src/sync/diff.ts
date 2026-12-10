@@ -16,11 +16,11 @@ const MAX_LCS_CELLS = 250_000
 
 function splitNormalizedLines(text: string): string[] {
   if (!text) return []
-  return text.replace(/\r\n/g, '\n').split('\n')
+  return text.replace(/\r\n?/g, '\n').split('\n')
 }
 
 /**
- * Computes a line-by-line diff from `baseText` (current) to `targetText` (snapshot).
+ * Computes a line-by-line diff from `baseText` (older / original) to `targetText` (newer / current).
  * Falls back to common prefix/suffix block diff when the LCS matrix exceeds MAX_LCS_CELLS.
  */
 export function computeLineDiff(baseText: string, targetText: string): LineDiffResult {

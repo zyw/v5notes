@@ -552,7 +552,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             entity.setCreateTime(now);
             entity.setUpdateTime(now);
             shareNoteMapper.insert(entity);
-            replaceOwnerAssets(OWNER_SHARE, entity.getId(), bo.getAssets());
+            if (bo.getAssets() != null && !bo.getAssets().isEmpty()) {
+                replaceOwnerAssets(OWNER_SHARE, entity.getId(), bo.getAssets());
+            }
             if (needReview) {
                 int assetCount = bo.getAssets() == null ? 0 : bo.getAssets().size();
                 String summary = assetCount > 0 ? "新建单篇分享（含 " + assetCount + " 个附件）" : "新建单篇分享";
@@ -566,7 +568,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         String newTitle = bo.getTitle().trim();
         boolean titleOrBodyChanged = !Objects.equals(existing.getTitle(), newTitle)
             || !Objects.equals(existing.getContentHash(), contentHash);
-        boolean assetsChanged = replaceOwnerAssets(OWNER_SHARE, existing.getId(), bo.getAssets());
+        boolean assetsChanged = bo.getAssets() != null
+            && replaceOwnerAssets(OWNER_SHARE, existing.getId(), bo.getAssets());
         boolean contentChanged = titleOrBodyChanged || assetsChanged;
 
         existing.setVaultId(vaultId);
@@ -603,6 +606,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         existing.setLastSyncedAt(now);
         existing.setUpdateTime(now);
         shareNoteMapper.updateById(existing);
+        syncShareAssetVisibilityAfterUpdate(existing);
         if (submittedForReview) {
             int assetCount = bo.getAssets() == null ? 0 : bo.getAssets().size();
             String summary = assetCount > 0 ? "更新单篇分享快照（含 " + assetCount + " 个附件）" : "更新单篇分享快照";
@@ -625,6 +629,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
         share.setUpdateTime(now);
         shareNoteMapper.updateById(share);
+        syncShareAssetVisibilityAfterUpdate(share);
         return toShareVo(share);
     }
 
@@ -2657,14 +2662,26 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
     }
 
+    private void syncShareAssetVisibilityAfterUpdate(VaultShareNote share) {
+        if (share == null || share.getId() == null) {
+            return;
+        }
+        boolean publicEligible = share.getPasswordHash() == null && share.getExpiresAt() == null;
+        syncOwnerOssAssetVisibility(OWNER_SHARE, share.getId(), publicEligible);
+    }
+
     private void syncSiteAssetVisibilityAfterUpdate(VaultPublishSite site) {
         if (site == null || site.getId() == null) {
             return;
         }
         boolean publicEligible = "public".equals(site.getVisibility()) && site.getPasswordHash() == null;
+        syncOwnerOssAssetVisibility(OWNER_SITE, site.getId(), publicEligible);
+    }
+
+    private void syncOwnerOssAssetVisibility(String ownerType, Long ownerId, boolean publicEligible) {
         List<VaultPublishAsset> ossAssets = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
-            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
-            .eq(VaultPublishAsset::getOwnerId, site.getId())
+            .eq(VaultPublishAsset::getOwnerType, ownerType)
+            .eq(VaultPublishAsset::getOwnerId, ownerId)
             .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS));
         if (ossAssets == null || ossAssets.isEmpty()) {
             return;

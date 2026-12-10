@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createPublishApi, PublishApiError } from './api'
+import { createPublishApi, PublishApiError, upsertShareWithDirectAssets, type VaultShareItem } from './api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -78,5 +78,182 @@ describe('createPublishApi', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(onUnauthorized).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+function makeShareItem(overrides: Partial<VaultShareItem> = {}): VaultShareItem {
+  return {
+    shareId: '9001',
+    vaultId: null,
+    localVaultKey: 'lv-1',
+    sourcePath: 'notes/demo.md',
+    title: 'Demo',
+    shareToken: 'tok-abc',
+    shareUrl: '/s/tok-abc',
+    contentHash: 'sha256:' + 'a'.repeat(64),
+    sizeBytes: 12,
+    hasPassword: false,
+    expiresAt: null,
+    viewCount: 0,
+    createTime: '2026-12-10T01:00:00Z',
+    lastSyncedAt: '2026-12-10T01:00:00Z',
+    ...overrides,
+  }
+}
+
+describe('upsertShareWithDirectAssets', () => {
+  const sampleAsset = {
+    relPath: 'assets/pic.png',
+    contentHash: 'sha256:' + 'b'.repeat(64),
+    mimeType: 'image/png',
+    contentBase64: 'AQIDBA==',
+  }
+
+  it('creates a brand-new share without base64, uploads assets directly to OSS, and skips a second upsert', async () => {
+    const created = makeShareItem()
+    const upsertShare = vi.fn().mockResolvedValue(created)
+    const presignPublishAsset = vi.fn().mockResolvedValue({
+      mode: 'direct',
+      uploadId: 'up-1',
+      url: 'https://oss.example/put-1',
+      headers: { 'Content-Type': 'image/png' },
+      expiresInSeconds: 900,
+    })
+    const commitPublishAsset = vi.fn().mockResolvedValue({
+      relPath: sampleAsset.relPath,
+      contentHash: sampleAsset.contentHash,
+      mimeType: sampleAsset.mimeType,
+      sizeBytes: 4,
+      url: 'https://cdn.example/pic.png',
+    })
+    const putTransport = vi.fn().mockResolvedValue(new Response(null, { status: 200, headers: { ETag: '"etag-1"' } }))
+    const onShareCreated = vi.fn()
+
+    const res = await upsertShareWithDirectAssets(
+      { upsertShare, presignPublishAsset, commitPublishAsset },
+      {
+        localVaultKey: 'lv-1',
+        sourcePath: 'notes/demo.md',
+        title: 'Demo',
+        content: '![pic](assets/pic.png)',
+        assets: [sampleAsset],
+      },
+      null,
+      onShareCreated,
+      putTransport as unknown as typeof fetch,
+    )
+
+    expect(res).toBe(created)
+    expect(upsertShare).toHaveBeenCalledTimes(1)
+    expect(upsertShare.mock.calls[0][0].assets).toBeUndefined()
+    expect(onShareCreated).toHaveBeenCalledWith(created)
+    expect(presignPublishAsset).toHaveBeenCalledWith(expect.objectContaining({
+      ownerType: 'share',
+      ownerId: '9001',
+      relPath: 'assets/pic.png',
+      sizeBytes: 4,
+    }))
+    expect(putTransport).toHaveBeenCalledTimes(1)
+    expect(commitPublishAsset).toHaveBeenCalledWith({ uploadId: 'up-1', etag: 'etag-1' })
+  })
+
+  it('falls back to a follow-up upsertShare with passwordAction=keep when server returns proxy mode on first creation', async () => {
+    const created = makeShareItem({ hasPassword: true })
+    const updated = makeShareItem({ hasPassword: true, lastSyncedAt: '2026-12-10T01:00:05Z' })
+    const upsertShare = vi.fn().mockResolvedValueOnce(created).mockResolvedValueOnce(updated)
+    const presignPublishAsset = vi.fn().mockResolvedValue({ mode: 'proxy' })
+    const commitPublishAsset = vi.fn()
+
+    const res = await upsertShareWithDirectAssets(
+      { upsertShare, presignPublishAsset, commitPublishAsset },
+      {
+        localVaultKey: 'lv-1',
+        sourcePath: 'notes/demo.md',
+        title: 'Demo',
+        content: 'body',
+        passwordAction: 'set',
+        password: 'secret',
+        assets: [sampleAsset],
+      },
+      null,
+    )
+
+    expect(res).toBe(updated)
+    expect(upsertShare).toHaveBeenCalledTimes(2)
+    expect(upsertShare.mock.calls[0][0]).toMatchObject({ passwordAction: 'set', password: 'secret', assets: undefined })
+    expect(upsertShare.mock.calls[1][0]).toMatchObject({
+      passwordAction: 'keep',
+      password: undefined,
+      assets: [sampleAsset],
+    })
+    expect(commitPublishAsset).not.toHaveBeenCalled()
+  })
+
+  it('presigns and strips base64 before upsertShare when existingShareId is known', async () => {
+    const updated = makeShareItem({ lastSyncedAt: '2026-12-10T02:00:00Z' })
+    const upsertShare = vi.fn().mockResolvedValue(updated)
+    const presignPublishAsset = vi.fn().mockResolvedValue({
+      mode: 'instant',
+      assetId: 'a1',
+      sha256: sampleAsset.contentHash,
+      sizeBytes: 4,
+    })
+    const commitPublishAsset = vi.fn()
+
+    const res = await upsertShareWithDirectAssets(
+      { upsertShare, presignPublishAsset, commitPublishAsset },
+      {
+        localVaultKey: 'lv-1',
+        sourcePath: 'notes/demo.md',
+        title: 'Demo',
+        content: 'body',
+        assets: [sampleAsset],
+      },
+      '9001',
+    )
+
+    expect(res).toBe(updated)
+    expect(presignPublishAsset).toHaveBeenCalledWith(expect.objectContaining({ ownerType: 'share', ownerId: '9001' }))
+    expect(upsertShare).toHaveBeenCalledTimes(1)
+    expect(upsertShare.mock.calls[0][0].assets).toEqual([
+      { relPath: sampleAsset.relPath, contentHash: sampleAsset.contentHash, mimeType: sampleAsset.mimeType },
+    ])
+  })
+
+  it('issues a reconciling follow-up upsertShare when local cache missed an already-existing server share', async () => {
+    const existingOnServer = makeShareItem({
+      createTime: '2026-12-09T10:00:00Z',
+      lastSyncedAt: '2026-12-10T01:00:00Z',
+    })
+    const reconciled = makeShareItem({
+      createTime: '2026-12-09T10:00:00Z',
+      lastSyncedAt: '2026-12-10T01:00:02Z',
+    })
+    const upsertShare = vi.fn().mockResolvedValueOnce(existingOnServer).mockResolvedValueOnce(reconciled)
+    const presignPublishAsset = vi.fn().mockResolvedValue({
+      mode: 'instant',
+      assetId: 'a1',
+      sha256: sampleAsset.contentHash,
+      sizeBytes: 4,
+    })
+    const commitPublishAsset = vi.fn()
+
+    const res = await upsertShareWithDirectAssets(
+      { upsertShare, presignPublishAsset, commitPublishAsset },
+      {
+        localVaultKey: 'lv-1',
+        sourcePath: 'notes/demo.md',
+        title: 'Demo',
+        content: 'body',
+        assets: [sampleAsset],
+      },
+      null,
+    )
+
+    expect(res).toBe(reconciled)
+    expect(upsertShare).toHaveBeenCalledTimes(2)
+    expect(upsertShare.mock.calls[1][0].assets).toEqual([
+      { relPath: sampleAsset.relPath, contentHash: sampleAsset.contentHash, mimeType: sampleAsset.mimeType },
+    ])
   })
 })

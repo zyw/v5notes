@@ -5,6 +5,7 @@ import {
   createPublishApi,
   preparePublishAssetsWithPresign,
   PublishApiError,
+  upsertShareWithDirectAssets,
   type PublishFeatures,
   type VaultPublishReleaseItem,
   type VaultPublishSiteItem,
@@ -245,25 +246,25 @@ export function usePublish(account: AccountHandle) {
 
   async function upsertShare(payload: Omit<VaultShareUpsertPayload, 'localVaultKey'>, rootPath: string): Promise<VaultShareItem> {
     const localVaultKey = computeLocalVaultKey(rootPath)
+    const recordShare = (share: VaultShareItem) => {
+      if (!activeVaultKey.value || activeVaultKey.value === localVaultKey) {
+        sharesByPath.value = { ...sharesByPath.value, [share.sourcePath]: share }
+      }
+      upsertAllSharesItem(share)
+    }
     try {
       const existingShareId =
         sharesByPath.value[payload.sourcePath]?.shareId
         ?? allShares.value.find(
           s => s.localVaultKey === localVaultKey && s.sourcePath === payload.sourcePath,
         )?.shareId
-      const preparedAssets =
-        existingShareId && payload.assets?.length
-          ? await preparePublishAssetsWithPresign(api, 'share', existingShareId, payload.assets)
-          : payload.assets
-      const item = await api.upsertShare({
-        ...payload,
-        assets: preparedAssets,
-        localVaultKey,
-      })
-      if (!activeVaultKey.value || activeVaultKey.value === localVaultKey) {
-        sharesByPath.value = { ...sharesByPath.value, [item.sourcePath]: item }
-      }
-      upsertAllSharesItem(item)
+      const item = await upsertShareWithDirectAssets(
+        api,
+        { ...payload, localVaultKey },
+        existingShareId,
+        recordShare,
+      )
+      recordShare(item)
       return item
     } catch (error) {
       handleDisabledError(error)

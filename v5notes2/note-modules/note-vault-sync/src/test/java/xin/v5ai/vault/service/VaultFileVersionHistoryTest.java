@@ -32,6 +32,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -194,5 +195,53 @@ class VaultFileVersionHistoryTest {
 
         // Unknown / pruned rev still throws conflict so manifest replay stays safe.
         assertThrows(VaultConflictException.class, () -> service(20).getContent(7L, 1L, "notes/a.md", 99L));
+    }
+
+    @Test
+    void backfillsMissingPreviousVersionSnapshotBeforeOverwriting() {
+        stubOwnedVault(7L, 1L);
+        String oldBody = "# old v2 content";
+        String newBody = "# new v3 content";
+
+        VaultFile existing = new VaultFile();
+        existing.setId(99L);
+        existing.setVaultId(1L);
+        existing.setPath("notes/a.md");
+        existing.setIdentityKey("notes/a.md");
+        existing.setFileType("note");
+        existing.setContentHash(VaultContentHash.ofText(oldBody));
+        existing.setSizeBytes((long) oldBody.length());
+        existing.setRev(2L);
+        existing.setDeleted(0);
+        existing.setUpdateTime(new Date(2000L));
+
+        VaultFilePutBo bo = new VaultFilePutBo();
+        bo.setFileId("99");
+        bo.setBaseRev(2L);
+        bo.setPath("notes/a.md");
+        bo.setType("note");
+        bo.setBody(newBody);
+        bo.setHash(VaultContentHash.ofText(newBody));
+
+        when(fileMapper.selectOne(any())).thenReturn(existing);
+        when(fileMapper.selectById(99L)).thenReturn(existing);
+        when(versionMapper.selectOne(any())).thenReturn(null);
+        when(fileMapper.selectContentById(99L)).thenReturn(oldBody);
+        when(fileMapper.update(isNull(), any())).thenReturn(1);
+        doAnswer(inv -> {
+            ((VaultChange) inv.getArgument(0)).setId(1002L);
+            return 1;
+        }).when(changeMapper).insert(any(VaultChange.class));
+        when(versionMapper.selectList(any())).thenReturn(List.of());
+
+        service(20).putFile(7L, 1L, bo);
+
+        ArgumentCaptor<VaultFileVersion> inserted = ArgumentCaptor.forClass(VaultFileVersion.class);
+        verify(versionMapper, times(2)).insert(inserted.capture());
+        List<VaultFileVersion> snapshots = inserted.getAllValues();
+        assertEquals(2L, snapshots.get(0).getRev());
+        assertEquals(oldBody, snapshots.get(0).getContent());
+        assertEquals(3L, snapshots.get(1).getRev());
+        assertEquals(newBody, snapshots.get(1).getContent());
     }
 }

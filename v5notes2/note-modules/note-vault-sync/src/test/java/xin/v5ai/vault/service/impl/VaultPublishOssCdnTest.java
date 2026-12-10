@@ -13,6 +13,8 @@ import xin.v5ai.vault.domain.VaultPublishSite;
 import xin.v5ai.vault.domain.VaultShareNote;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetCommitBo;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetPresignBo;
+import xin.v5ai.vault.domain.bo.VaultSharePatchBo;
+import xin.v5ai.vault.domain.bo.VaultShareUpsertBo;
 import xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo;
 import xin.v5ai.vault.domain.vo.VaultPublicAssetVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
@@ -293,5 +295,68 @@ class VaultPublishOssCdnTest {
             eq("image/png")
         );
         verify(publishAssetMapper).update(isNull(), any());
+    }
+
+    @Test
+    void upsertShare_nullAssetsPreservesExistingOssAssets() {
+        VaultShareNote existing = new VaultShareNote();
+        existing.setId(707L);
+        existing.setUserId(USER_ID);
+        existing.setLocalVaultKey("lv-1");
+        existing.setSourcePath("note.md");
+        existing.setTitle("Old");
+        existing.setContentHash("sha256:" + "a".repeat(64));
+        existing.setShareToken("tok1234567890123");
+        existing.setStatus("1");
+        when(shareNoteMapper.selectOne(any())).thenReturn(existing);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of());
+
+        VaultShareUpsertBo bo = new VaultShareUpsertBo();
+        bo.setLocalVaultKey("lv-1");
+        bo.setSourcePath("note.md");
+        bo.setTitle("New");
+        bo.setContent("updated body");
+        bo.setAssets(null);
+
+        service.upsertShare(USER_ID, bo);
+
+        verify(shareNoteMapper).updateById(any(VaultShareNote.class));
+        verify(publishAssetMapper, never()).delete(any());
+        verify(publishAssetMapper, never()).deleteById(any(Long.class));
+    }
+
+    @Test
+    void patchShare_addingPasswordOrExpiryClearsCdnUrlAndSwitchesToPrivate() {
+        VaultShareNote share = new VaultShareNote();
+        share.setId(708L);
+        share.setUserId(USER_ID);
+        share.setStatus("1");
+        share.setPasswordHash(null);
+        share.setExpiresAt(null);
+        when(shareNoteMapper.selectById(708L)).thenReturn(share);
+
+        VaultPublishAsset publicOssAsset = new VaultPublishAsset();
+        publicOssAsset.setId(910L);
+        publicOssAsset.setOwnerType("share");
+        publicOssAsset.setOwnerId(708L);
+        publicOssAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        publicOssAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        publicOssAsset.setStorageKey("publish/share/708/cc/" + HEX + ".png");
+        publicOssAsset.setCdnUrl("https://cdn.v5notes.example/publish/share/708/cc/" + HEX + ".png");
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(publicOssAsset));
+
+        VaultSharePatchBo pwdBo = new VaultSharePatchBo();
+        pwdBo.setPasswordAction("set");
+        pwdBo.setPassword("secret123");
+        service.patchShare(USER_ID, 708L, pwdBo);
+        verify(publishAssetMapper, times(1)).update(isNull(), any());
+
+        share.setPasswordHash(null);
+        share.setExpiresAt(null);
+        VaultSharePatchBo expBo = new VaultSharePatchBo();
+        expBo.setPasswordAction("keep");
+        expBo.setExpiresIn("7d");
+        service.patchShare(USER_ID, 708L, expBo);
+        verify(publishAssetMapper, times(2)).update(isNull(), any());
     }
 }
