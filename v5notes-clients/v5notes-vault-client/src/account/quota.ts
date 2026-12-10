@@ -31,7 +31,7 @@ export interface AccountPlan {
   vaultSync: VaultSyncQuotaBucket
 }
 
-export function stubVaultSyncQuota(): VaultSyncQuotaBucket {
+export function emptyVaultSyncQuota(): VaultSyncQuotaBucket {
   return {
     available: false,
     usedBytes: 0,
@@ -57,7 +57,7 @@ export function mapVaultQuota(raw: {
   overQuota?: boolean
   maxFileBytes?: number
 } | null | undefined): VaultSyncQuotaBucket {
-  if (!raw) return stubVaultSyncQuota()
+  if (!raw) return emptyVaultSyncQuota()
   return {
     available: raw.available !== false,
     usedBytes: raw.usedBytes ?? 0,
@@ -95,7 +95,7 @@ export function mapCloudQuotaToPlan(
           expireAt: cloud.expireAt ?? null,
         }
       : null,
-    vaultSync: vaultSync ?? stubVaultSyncQuota(),
+    vaultSync: vaultSync ?? emptyVaultSyncQuota(),
   }
 }
 

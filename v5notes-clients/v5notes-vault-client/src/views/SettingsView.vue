@@ -3848,8 +3848,7 @@ button.status-chip:hover:not(:disabled) { background: color-mix(in srgb, var(--a
   border-top: 1px solid color-mix(in srgb, var(--line) 84%, transparent);
 }
 .settings-workspace :deep(.account-panel .sync-guide h3),
-.settings-workspace :deep(.account-panel .device-panel h3),
-.settings-workspace :deep(.account-panel .plan-stub h3) {
+.settings-workspace :deep(.account-panel .device-panel h3) {
   font-size: 11px;
 }
 .settings-workspace :deep(.account-panel .account-card) {

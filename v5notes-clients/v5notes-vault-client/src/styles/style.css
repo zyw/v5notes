@@ -3437,14 +3437,6 @@ body {
   cursor: pointer;
 }
 
-/* Export does not follow the editor theme yet; say so where the choice is made. */
-.palette-theme-note {
-  flex: 1 0 100%;
-  padding-left: 22px;
-  color: var(--ws-heading);
-  font-family: var(--font-ui);
-  font-size: 10.5px;
-}
 
 .palette-theme-select:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 52%, transparent);
@@ -5473,7 +5465,6 @@ button.dock-save:hover:not(:disabled) {
   font-weight: 600;
 }
 
-.plan-stub h3,
 .sync-guide h3,
 .device-panel h3 {
   margin: 0 0 8px;

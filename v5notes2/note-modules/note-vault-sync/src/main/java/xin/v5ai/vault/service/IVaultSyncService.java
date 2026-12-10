@@ -47,7 +47,7 @@ public interface IVaultSyncService {
     VaultQuotaVo quota(Long userId);
 
     /**
-     * Phase 5 stub: version history not persisted yet; always empty.
+     * 查询指定文件已持久化的历史版本列表（按版本号倒序）。
      */
     List<VaultFileVersionVo> listFileVersions(Long userId, Long vaultId, String path);
 }

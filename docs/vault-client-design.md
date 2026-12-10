@@ -643,52 +643,52 @@ Phase 0 脚手架/冻结
 
 **交付：** 可编译的空壳 `v5notes-vault-client` + 文档决策闭合。
 
-- [ ] 命名与边界已冻结（本文「命名冻结」+ 插件/主题/发布政策；**保留**：双客户端/双 API、本地权威、冲突副本、主题一等、第三方无发布）  
-- [ ] 仓库：`v5notes-clients/v5notes-vault-client/`（Tauri + Vue）；bundle id / deep link `v5notes-vault://` 与 cloud 区分（§8.4）
-- [ ] `vault.json` / `sync-state` schema 与错误码表落地（§6.5 / §8.2）  
-- [ ] 工程形态：monorepo **或** 独立仓 + editor / account-sdk 引用方式定稿（影响脚手架，不影响产品语义）  
-- [ ] **同步身份：** §6.2 冻结（相对 path + NFC + case-fold 身份键 + 展示 path + 保留名 + symlink 不跟随出库）  
-- [ ] **Sync 包含/排除总表：** §6.4 冻结（含 `sync-state` / `index.sqlite` / 设备字段 / 本地 trash **永不同步**）  
-- [ ] **fileId / rename / tombstone / 同 path 重建：** §8.2 冻结  
-- [ ] **冲突矩阵 + bootstrap 权威：** §9.3 冻结（删改/改名/双 rename；冲突副本命名；cursor/baseRev/dirty；云端已有内容时禁止静默整库覆盖）  
-- [ ] 套餐字段：`cloud_*` / `vault_sync_*` 分列；**售卖形态**勾选 §8.3 的 A（双 SKU）或 B（一账号双配额）  
-- [ ] **超额 pull 政策：** 勾选「仍允许只读 pull」（默认）或显式改为双禁；副本数超限 = 拒新 bind  
-- [ ] **Catalog 前缀：** 独立于文件 sync 协议版本（§8.2 选项 A 或 B）  
-- [ ] **双产品一句话：** 登录/帮助最小文案定稿（§7；Cloud 与 Vault 数据默认不通）  
-- [ ] 插件 P1 对外承诺级别：权限代理 + Safe Mode，**不**承诺进程级沙箱（见插件设计 §6.2）  
-- [ ] 明确：Cloud 与 Vault **数据默认不通**；迁移靠显式工具（后置）  
+- [x] 命名与边界已冻结（本文「命名冻结」+ 插件/主题/发布政策；**保留**：双客户端/双 API、本地权威、冲突副本、主题一等、第三方无发布）  
+- [x] 仓库：`v5notes-clients/v5notes-vault-client/`（Tauri + Vue）；bundle id / deep link `v5notes-vault://` 与 cloud 区分（§8.4）
+- [x] `vault.json` / `sync-state` schema 与错误码表落地（§6.5 / §8.2）  
+- [x] 工程形态：monorepo **或** 独立仓 + editor / account-sdk 引用方式定稿（影响脚手架，不影响产品语义）  
+- [x] **同步身份：** §6.2 冻结（相对 path + NFC + case-fold 身份键 + 展示 path + 保留名 + symlink 不跟随出库）  
+- [x] **Sync 包含/排除总表：** §6.4 冻结（含 `sync-state` / `index.sqlite` / 设备字段 / 本地 trash **永不同步**）  
+- [x] **fileId / rename / tombstone / 同 path 重建：** §8.2 冻结  
+- [x] **冲突矩阵 + bootstrap 权威：** §9.3 冻结（删改/改名/双 rename；冲突副本命名；cursor/baseRev/dirty；云端已有内容时禁止静默整库覆盖）  
+- [x] 套餐字段：`cloud_*` / `vault_sync_*` 分列；**售卖形态**勾选 §8.3 的 A（双 SKU）或 B（一账号双配额）  
+- [x] **超额 pull 政策：** 勾选「仍允许只读 pull」（默认）或显式改为双禁；副本数超限 = 拒新 bind  
+- [x] **Catalog 前缀：** 独立于文件 sync 协议版本（§8.2 选项 A 或 B）  
+- [x] **双产品一句话：** 登录/帮助最小文案定稿（§7；Cloud 与 Vault 数据默认不通）  
+- [x] 插件 P1 对外承诺级别：权限代理 + Safe Mode，**不**承诺进程级沙箱（见插件设计 §6.2）  
+- [x] 明确：Cloud 与 Vault **数据默认不通**；迁移靠显式工具（后置）  
 
 ### Phase 1 — 本地 Vault MVP（免登录）
 
 **交付：** 打开 App 即可建库写笔记，零网络。
 
-- [ ] 欢迎页三选一（§6.7）：创建 / 打开 / 应用内默认库  
-- [ ] `.v5notes/vault.json`（§6.5）+ 默认 `syncignore`（§6.6）；笔记真相为库内 `.md`  
-- [ ] 路径身份键与非法名拦截（§6.2）  
-- [ ] 侧栏树：展开折叠、新建目录/笔记、重命名、删除（本地）  
-- [ ] `VaultFs` + `VaultEditorBridge` + V5Editor（预览/编辑切换保留实例策略对齐 AGENTS 精神）  
-- [ ] 本地搜索 MVP（标题 + 正文；可先扫描，后换 FTS）  
-- [ ] 无账号、无 Sync、无插件市场  
+- [x] 欢迎页三选一（§6.7）：创建 / 打开 / 应用内默认库  
+- [x] `.v5notes/vault.json`（§6.5）+ 默认 `syncignore`（§6.6）；笔记真相为库内 `.md`  
+- [x] 路径身份键与非法名拦截（§6.2）  
+- [x] 侧栏树：展开折叠、新建目录/笔记、重命名、删除（本地）  
+- [x] `VaultFs` + `VaultEditorBridge` + V5Editor（预览/编辑切换保留实例策略对齐 AGENTS 精神）  
+- [x] 本地搜索 MVP（标题 + 正文；可先扫描，后换 FTS）  
+- [x] 无账号、无 Sync、无插件市场  
 
 ### Phase 2 — 本地体验打磨（仍可离线）
 
 **交付：** 日常本地使用不脆；为 Theme API 预埋 CSS 变量。
 
-- [ ] 文件 watcher、崩溃安全原子写、移盘/权限失效提示  
-- [ ] 最近打开的库、本地 trash（如 `.v5notes/trash`）  
-- [ ] 应用内设计 token / CSS 变量契约初版（供 Phase 6 主题校验）  
-- [ ] 内置 fallback 外观；设置里预留「外观」入口（可先只切内置）  
-- [ ] 基础快捷键、脏文档保存守卫  
+- [x] 文件 watcher、崩溃安全原子写、移盘/权限失效提示  
+- [x] 最近打开的库、本地 trash（如 `.v5notes/trash`）  
+- [x] 应用内设计 token / CSS 变量契约初版（供 Phase 6 主题校验）  
+- [x] 内置 fallback 外观；设置里预留「外观」入口（可先只切内置）  
+- [x] 基础快捷键、脏文档保存守卫  
 
 ### Phase 3 — Account 接入（账号可选）
 
 **交付：** 能登录看套餐；未购套餐仍可纯本地用。
 
-- [ ] 接入 Account SDK（登录/注册；社交登录策略与 cloud 客户端对齐或复用后端）  
-- [ ] 设置页：账号、套餐状态、退出；token 仅内存/安全存储，不存密码  
-- [ ] 同步入口：未登录/无额度 → 引导注册购买；**不阻断**本地编辑  
-- [ ] 登录/设置中展示双产品边界一句（§7「我的笔记在哪」）  
-- [ ] `deviceType` / clientId：`vault_client`（与 cloud client 区分）  
+- [x] 接入 Account SDK（登录/注册；社交登录策略与 cloud 客户端对齐或复用后端）  
+- [x] 设置页：账号、套餐状态、退出；token 仅内存/安全存储，不存密码  
+- [x] 同步入口：未登录/无额度 → 引导注册购买；**不阻断**本地编辑  
+- [x] 登录/设置中展示双产品边界一句（§7「我的笔记在哪」）  
+- [x] `deviceType` / clientId：`vault_client`（与 cloud client 区分）  
 
 ### Phase 4 — `note-vault-sync` + SyncEngine（首版同步）
 
@@ -696,27 +696,27 @@ Phase 0 脚手架/冻结
 
 **后端（模块 `note-vault-sync`，前缀 `/vault/v1`）：**
 
-- [ ] 表：`vault_space` / `vault_file` / `vault_change` / `vault_replica`（§8.2）  
-- [ ] Vault 创建/列表、副本绑定  
-- [ ] `manifest?since=`、单文件 up/down、tombstone、rename（保留 `fileId`）  
-- [ ] `baseRev` 冲突 → `409 vault.conflict.rev`；配额与错误码表；超额 pull 政策按 §8.3  
+- [x] 表：`vault_space` / `vault_file` / `vault_change` / `vault_replica`（§8.2）  
+- [x] Vault 创建/列表、副本绑定  
+- [x] `manifest?since=`、单文件 up/down、tombstone、rename（保留 `fileId`）  
+- [x] `baseRev` 冲突 → `409 vault.conflict.rev`；配额与错误码表；超额 pull 政策按 §8.3  
 
 **客户端：**
 
-- [ ] `SyncEngine`：dirty 扫描、push/pull、cursor；路径身份与过滤服从 §6.2 / §6.4  
-- [ ] **首次绑定 bootstrap** 仅增量写入（§5.3 / §9.3）；禁止整库替换 API / 静默全量覆盖  
-- [ ] 冲突默认生成冲突副本（矩阵见 §9.3；禁止静默覆盖）  
-- [ ] 同步状态 UI（进行中/失败/配额不足）  
-- [ ] **`.v5notes` 配置/意图同步规则在本 Phase 即生效**（§6.4），**不依赖** Phase 6 `PluginHost`；代码二进制默认同步关 
+- [x] `SyncEngine`：dirty 扫描、push/pull、cursor；路径身份与过滤服从 §6.2 / §6.4  
+- [x] **首次绑定 bootstrap** 仅增量写入（§5.3 / §9.3）；禁止整库替换 API / 静默全量覆盖  
+- [x] 冲突默认生成冲突副本（矩阵见 §9.3；禁止静默覆盖）  
+- [x] 同步状态 UI（进行中/失败/配额不足）  
+- [x] **`.v5notes` 配置/意图同步规则在本 Phase 即生效**（§6.4），**不依赖** Phase 6 `PluginHost`；代码二进制默认同步关 
 
 ### Phase 5 — 同步硬化与附件
 
 **交付：** 多设备可日常用。
 
-- [ ] 后台/空闲同步、重试队列、断网恢复  
-- [ ] 设备管理（列表、踢设备）  
-- [ ] 附件与体积上限；版本历史（按需；完整历史仍见[延期能力](#延期能力)）  
-- [ ] 配额与套餐文案与 Cloud 产品区分清楚  
+- [x] 后台/空闲同步、重试队列、断网恢复  
+- [x] 设备管理（列表、踢设备）  
+- [x] 附件与体积上限；版本历史（已落库持久化、预览、对比、还原与按保留期清理）  
+- [x] 配额与套餐文案与 Cloud 产品区分清楚  
 - [ ] （可选后置）E2E 加密  
 - [x] **协议补丁：** manifest 分页 `hasMore` + 500 上限，客户端翻页直到耗尽（§8.2）  
 - [x] **协议补丁：** 活跃身份键用 vault 行锁 + 插入前复查，并发首次上传 409；不用会挡住 tombstone 的 UNIQUE（§8.2）  
@@ -729,33 +729,33 @@ Phase 0 脚手架/冻结
 
 **交付：** 可加载官方/本地功能插件；主题可切换。细则见[插件系统](#插件系统)。
 
-- [ ] 包：`@v5notes/vault-plugin-api`（含 `ThemeApi`）  
-- [ ] `PluginHost`：`manifest` + `onload`/`onunload`；权限代理；Safe Mode  
-- [ ] P1 能力：`addCommand`、`loadData`/`saveData`、启用 UI；`vault:read/write`、`ui:commands`  
-- [ ] **Theme API（P1b）**：应用目录 `extensions/themes`、`appearance.json`（每库）、`theme.css` 校验与回退、设置「外观」  
-- [ ] 官方核心插件起步：日记、模板（吃自己的狗粮）  
-- [ ] **不**做第三方发布 API；**不**开放无限制 `network`  
+- [x] 包：`@v5notes/vault-plugin-api`（含 `ThemeApi`）  
+- [x] `PluginHost`：`manifest` + `onload`/`onunload`；权限代理；Safe Mode  
+- [x] P1 能力：`addCommand`、`loadData`/`saveData`、启用 UI；`vault:read/write`、`ui:commands`  
+- [x] **Theme API（P1b）**：应用目录 `extensions/themes`、`appearance.json`（每库）、`theme.css` 校验与回退、设置「外观」  
+- [x] 官方核心插件起步：日记、模板（吃自己的狗粮）  
+- [x] **不**做第三方发布 API；**不**开放无限制 `network`  
 
 ### Phase 7 — 插件扩展、安全网络与目录
 
 **交付：** 社区可装功能插件与主题；联网仅安全白名单。
 
-- [ ] SettingTab、Ribbon/Status、`registerView`、Markdown post processor  
-- [ ] `registerEditorExtension`（V5Editor 扩展点）、`MetadataCache` 基础  
-- [ ] `network:safe` + `networkAllowlist`（禁止静默全库外传、禁止发布管线）  
-- [ ] 本地「从文件夹安装」插件/主题  
-- [ ] Catalog（`kind=plugin|theme`；前缀/版本独立于文件 sync，见 §8.2）；审核/标签拒绝 publishing；签名校验（官方源）  
-- [ ] 更多核心插件：反向链接等  
-- [ ] 启用意图与外观意图随库同步已在 Phase 4 按 §6.4 落地；本 Phase 仅补齐宿主加载与各端自装二进制体验  
+- [x] SettingTab、Ribbon/Status、`registerView`、Markdown post processor  
+- [x] `registerEditorExtension`（V5Editor 扩展点）、`MetadataCache` 基础  
+- [x] `network:safe` + `networkAllowlist`（禁止静默全库外传、禁止发布管线）  
+- [x] 本地「从文件夹安装」插件/主题  
+- [x] Catalog（`kind=plugin|theme`；前缀/版本独立于文件 sync，见 §8.2）；审核/标签拒绝 publishing；签名校验（官方源）  
+- [x] 更多核心插件：反向链接等  
+- [x] 启用意图与外观意图随库同步已在 Phase 4 按 §6.4 落地；本 Phase 仅补齐宿主加载与各端自装二进制体验  
 
 ### Phase 8 — 官方增值与产品收尾（可选）
 
 **交付：** 官方能力与双产品叙事完整；第三方仍无发布权。
 
-- [ ] 若做发布/分享：仅 **官方产品通道**（非社区插件权限）  
-- [ ] 导出/备份工具（整库 zip 仅作备份，不作日常 Sync）  
-- [ ] Cloud ↔ Vault 显式迁移工具（若需要）  
-- [ ] 帮助文档、双客户端关系说明、套餐页文案  
+- [x] 若做发布/分享：仅 **官方产品通道**（非社区插件权限；单篇分享 + 公开站点发布、自定义域名、统计、回滚与审核通知已闭环）  
+- [x] 导出/备份工具（整库 zip 明文备份已落地，仅作备份、不作日常 Sync；加密 zip 仍见[延期能力](#延期能力)）  
+- [ ] Cloud ↔ Vault 显式迁移工具（若需要；目前仅手工步骤说明，未做自动化迁移向导）  
+- [x] 帮助文档、双客户端关系说明、套餐页文案  
 
 ### 并行轨 — Cloud Client（`v5notes-client2`）
 
@@ -1427,7 +1427,7 @@ v5notes-clients/packages/
 **受众：** Yanwei Zhu  
 **用途：** 在 Phase 0–8 垂直切片已落地、M4 产品收尾仍为 stub/局部能力的前提下，分别展开五项延期项，便于拍板「做不做 / 何时做 / 做到哪」。  
 **依据：** 本文前部、[插件系统](#插件系统)、`docs/vault-acceptance-report.md`（若仍在仓内）；交接 `internal/phase4|5|8-*-handoff.md`。本节由原 `vault-deferred-features.md` 并入。协议补丁（分页、推送侧 rename/tombstone、首绑按 hash 出副本、活跃身份行锁）已落地，不在本延期清单里。  
-**总判：** 五项均未交付完整产品能力；现有多为设置页文案、本机草稿、空 API 或局部本地工具。
+**总判（已更新）：** 延期 1（官方发布/站点托管）与延期 3（完整版本历史）**已落地**；延期 2（OSS 直传）、延期 4（加密备份 zip / Sync E2E）与延期 5（自动化迁移）仍待排期。
 
 ---
 
@@ -1448,21 +1448,19 @@ v5notes-clients/packages/
 
 ---
 
-## 延期 1. 完整站点托管（官方 Publish beyond stub）
+## 延期 1. 完整站点托管（官方 Publish — 已落地）
 
 ### 是什么（用户能感知到什么）
 
 用户在 Vault 客户端用**官方「发布 / 分享」**，把选中笔记或整站发布成可公开（或未列出）访问的 Web 站点：有稳定公开 URL、可更新、可下线；外观与权限由官方产品控制，而不是靠社区插件「一键发博客」。
 
-### 现状（代码里已有 stub / 缺口）
+### 现状（已落地能力与剩余运维项）
 
-| 已有 | 缺口 |
+| 已落地 | 剩余 / 后置 |
 |---|---|
-| 设置页「官方发布 / 分享」；本机 draft（站点标题、可见性 `private\|unlisted\|public`）写入 `localStorage` | 无公开 URL、无 CDN、无部署流水线 |
-| `channel=product`、`status=preview`；文案写明永不对第三方开放 | 无 Publish HTTP API / 无托管后端 |
-| 插件宿主 / Catalog **永久拒绝** `publish:*` / `publishing`（正确禁区） | 预览保存 ≠ 上线；验收报告 #12 仅认 stub 文案 PASS |
-
-关键路径：`v5notes-clients/v5notes-vault-client/src/publish/officialPublish.ts`、`SettingsView.vue`；Phase 8 交接明确延期「完整站点托管 / 公开 URL / CDN」。
+| 官方单篇分享 + 完整公开站点发布（`note-vault-publish` + `v5notes-public-reader` + 客户端发布 UI） | 公开附件直出 CDN / 对象存储（归入延期 2） |
+| 自定义域名绑定/校验、访问统计、版本回滚、管理端审核与作者侧审核通知、公开资产流式输出 | 商业化计费套餐细化（站点数/带宽 SKU） |
+| 插件宿主 / Catalog **永久拒绝** `publish:*` / `publishing`（红线保持） | — |
 
 ### 目标能力边界
 
@@ -1570,21 +1568,19 @@ v5notes-clients/packages/
 
 ---
 
-## 延期 3. 完整版本历史（beyond stub）
+## 延期 3. 完整版本历史（已落地）
 
 ### 是什么（用户能感知到什么）
 
 对某个已同步文件，用户可查看**历史版本列表**（时间、设备/大小摘要），预览并**还原**到某一版；还原后按增量 Sync 传播到其他设备。套餐可限制「保留天数 / 版本数」。
 
-### 现状（代码里已有 stub / 缺口）
+### 现状（已落地能力与剩余项）
 
-| 已有 | 缺口 |
+| 已落地 | 剩余 / 后置 |
 |---|---|
-| `GET /vault/v1/vaults/{id}/files/versions?path=` | **恒返回 `[]`**（仅 path 校验） |
-| `VaultFileVersionVo` 形状；客户端 `listFileVersions`；设置页「接口已预留」文案 | 无版本落库、无按 rev 快照、无还原 UI |
-| 同步只保留当前 `contentHash` 去重 blob | `GET …/content?rev=` 未形成产品级历史 |
-
-Phase 5 交接：*完整版本历史落库与还原 UI*。计费表已预留「版本历史保留天数」能力行，但未兑现。
+| `vault_file_version` 落库持久化（`6929ae0`）、按 rev 读取旧版内容与还原 | 大附件历史对象随延期 2 迁至 OSS |
+| 客户端版本历史面板（列表、预览、Diff 对比、安全还原，含脏文档守卫） | 按套餐档位动态下发保留天数 |
+| 历史版本保留期定时清理任务（`368730f`） | — |
 
 ### 目标能力边界
 
@@ -1762,11 +1758,11 @@ Phase 8：*自动化导入工具（本 PR 仅显式说明）*；下一步曾写�
 
 | # | 能力 | 现状层级 | 工作量 | 建议相对顺序 | 是否挡核心 Sync |
 |---|---|---|---|---|---|
-| 2 | OSS 直传 | 工程债（DB blob） | M | **1（M2 后优先）** | 否，但挡规模化 |
-| 3 | 完整版本历史 | API 空 stub | M～L | **2（随 OSS/计费）** | 否 |
+| 1 | 完整站点托管 | **已落地**（单篇/整站/域名/统计/回滚/审核通知/流式输出） | — | 已完成 | 否 |
+| 3 | 完整版本历史 | **已落地**（落库/预览/Diff/还原/保留期清理） | — | 已完成 | 否 |
+| 2 | OSS 直传 | 工程债（DB blob） | M | **1（当前最高优）** | 否，但挡规模化 |
 | 4A | 加密备份 zip | 明文 zip 已可用 | S～M | **可随时插队** | 否 |
-| 5 | 自动化迁移 | 文案步骤 only | M～L | **3（有双端用户再做）** | 否 |
-| 1 | 完整站点托管 | 本机 draft stub | L | **4（独立增值轨）** | 否 |
+| 5 | 自动化迁移 | 文案步骤 only | M～L | **2（有双端用户再做）** | 否 |
 | 4B | Sync E2E | 明确未做 | L | **另立项；与 Publish/搜索取舍** | 否 |
 
 **拍板时请各选一行：** `暂缓` / `立项-目标版本` / `降级为更小切片（注明）`。
@@ -1780,8 +1776,8 @@ Phase 8：*自动化导入工具（本 PR 仅显式说明）*；下一步曾写�
 | 设计、插件、工程拍板、本延期清单 | 本文 |
 | 验收报告 | `docs/vault-acceptance-report.md` |
 | Phase 4/5/8 交接 | `internal/phase4-vault-sync-handoff.md` 等 |
-|  stub 审计（内部） | `internal/deferred-vault-features-audit.md` |
-| Publish stub | `v5notes-clients/v5notes-vault-client/src/publish/` |
+| stub 审计（内部） | `internal/deferred-vault-features-audit.md` |
+| 官方发布客户端 | `v5notes-clients/v5notes-vault-client/src/publish/` |
 | 备份/迁移文案 | `v5notes-clients/v5notes-vault-client/src/backup/` |
 | 附件/Sync | `v5notes-clients/v5notes-vault-client/src/sync/` |
-| 版本 stub API | `note-vault-sync` → `VaultFileController#versions` |
+| 版本历史 API | `note-vault-sync` → `VaultFileController#versions` |

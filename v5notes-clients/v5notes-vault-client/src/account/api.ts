@@ -57,7 +57,7 @@ function publicKey(): string {
 
 /**
  * Vault Account 客户端：登录 / 资料 / 套餐查询。
- * 不包含笔记 CRUD；Sync 走 Phase 4 `/vault/v1`。
+ * 不包含笔记 CRUD；Sync 走 `/vault/v1`。
  */
 export function createAccountApi(
   config: () => Connection,
@@ -188,7 +188,7 @@ export function createAccountApi(
           maxFileBytes?: number
         }>('/vault/v1/quota'))
       } catch {
-        // Phase 4 后端未部署时保持 stub
+        // 后端未返回同步配额时回退为不可用状态
       }
       return mapCloudQuotaToPlan(cloud, vaultSync)
     },
