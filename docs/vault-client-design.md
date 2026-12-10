@@ -761,9 +761,9 @@ Phase 0 脚手架/冻结
 
 与 Vault 排期并行，互不阻塞 Phase 1–2：
 
-- [ ] 继续云端笔记与现有 `/client/notes*`  
-- [ ] 套餐展示与 Vault 同步额度文案区分  
-- [ ] 文档：两产品关系；首期 **不** 引入 Vault 同款第三方插件宿主  
+- [x] 继续云端笔记与现有 `/client/notes*`  
+- [x] 套餐展示与 Vault 同步额度文案区分（`WorkspaceDialogs.vue` 与 `SettingsDialog.vue` 已在三语中明确区分 Cloud 与 Vault 额度）  
+- [x] 文档：两产品关系；首期 **不** 引入 Vault 同款第三方插件宿主（`LoginView.vue`、`SettingsDialog.vue` 与 `v5notes-client2/README.md` 已同步说明）  
 
 ### 建议里程碑（验收口径）
 
@@ -1427,7 +1427,7 @@ v5notes-clients/packages/
 **受众：** Yanwei Zhu  
 **用途：** 在 Phase 0–8 垂直切片已落地、M4 产品收尾仍为 stub/局部能力的前提下，分别展开五项延期项，便于拍板「做不做 / 何时做 / 做到哪」。  
 **依据：** 本文前部、[插件系统](#插件系统)、`docs/vault-acceptance-report.md`（若仍在仓内）；交接 `internal/phase4|5|8-*-handoff.md`。本节由原 `vault-deferred-features.md` 并入。协议补丁（分页、推送侧 rename/tombstone、首绑按 hash 出副本、活跃身份行锁）已落地，不在本延期清单里。  
-**总判（已更新）：** 延期 1（官方发布/站点托管）与延期 3（完整版本历史）**已落地**；延期 2（OSS 直传）、延期 4（加密备份 zip / Sync E2E）与延期 5（自动化迁移）仍待排期。
+**总判（已更新）：** 延期 1（官方发布/站点托管）、延期 2（OSS 直传与 CDN 分发）与延期 3（完整版本历史）**已落地**；延期 4（加密备份 zip / Sync E2E）与延期 5（自动化迁移）仍待排期。
 
 ---
 
@@ -1458,7 +1458,7 @@ v5notes-clients/packages/
 
 | 已落地 | 剩余 / 后置 |
 |---|---|
-| 官方单篇分享 + 完整公开站点发布（`note-vault-publish` + `v5notes-public-reader` + 客户端发布 UI） | 公开附件直出 CDN / 对象存储（归入延期 2） |
+| 官方单篇分享 + 完整公开站点发布（`note-vault-publish` + `v5notes-public-reader` + 客户端发布 UI） | 公开附件直出 CDN / 对象存储（已于延期 2 `306ee25` 落地，待生产按需开启配置） |
 | 自定义域名绑定/校验、访问统计、版本回滚、管理端审核与作者侧审核通知、公开资产流式输出 | 商业化计费套餐细化（站点数/带宽 SKU） |
 | 插件宿主 / Catalog **永久拒绝** `publish:*` / `publishing`（红线保持） | — |
 
@@ -1506,21 +1506,19 @@ v5notes-clients/packages/
 
 ---
 
-## 延期 2. OSS 直传（附件 / Sync 对象存储）
+## 延期 2. OSS 直传（附件 / Sync 对象存储 — 已落地）
 
 ### 是什么（用户能感知到什么）
 
 大附件（图、PDF、音视频）同步时，客户端**直接上传/下载对象存储**，不再把整文件 base64 塞进 API 与数据库；同步更快、更稳，配额按真实对象体积计费更准。用户侧主要感到：大文件不再卡、少失败，超限提示仍清晰。
 
-### 现状（代码里已有 stub / 缺口）
+### 现状（已落地能力与剩余运维项）
 
-| 已有 | 缺口 |
+| 已落地（`306ee25`，详见 [`vault-oss-direct-cdn-design.md`](./vault-oss-direct-cdn-design.md)） | 剩余 / 后置 |
 |---|---|
-| 内容寻址 `vault_file_blob`（`content_hash` + DB `byte[]`） | 无 `uploadToken` / presign / OSS 客户端 |
-| `PUT/GET …/files` 支持 `body`（文本）与 `base64Body`（附件） | 大文件经 API 网关，扩展性差 |
-| 附件分类、默认 25MB 超限跳过角标；重试队列 | 设计写明「Phase 5 可改 OSS 直传」——**未做** |
-
-关键注释：`v5notes-clients/v5notes-vault-client/src/sync/attachments.ts`（*OSS direct upload remains deferred*）；Phase 4/5 交接均列延期。
+| Sync 附件预签名直传 / 秒传 / 预签名下载与挂起孤儿清理（`VaultAssetController` + `vault_asset_upload_pending`） | 生产环境执行 `V45` 迁移并按需开启 `vault.storage.*` 直传与 CDN 开关 |
+| 公开阅读资源预签名直传、CDN / 短时签名 302 分发与存量 DB BLOB 分批迁移任务 | 存量 DB 大对象按批次触发管理员迁移接口搬迁至 OSS |
+| 客户端 Tauri Rust 原生直传（`direct_transfer.rs`）、403 自动重签及旧服务端 proxy 无感降级 | 后续 Sync E2E 落地时对接「本地先加密后直传 OSS」 |
 
 ### 目标能力边界
 
@@ -1759,11 +1757,11 @@ Phase 8：*自动化导入工具（本 PR 仅显式说明）*；下一步曾写�
 | # | 能力 | 现状层级 | 工作量 | 建议相对顺序 | 是否挡核心 Sync |
 |---|---|---|---|---|---|
 | 1 | 完整站点托管 | **已落地**（单篇/整站/域名/统计/回滚/审核通知/流式输出） | — | 已完成 | 否 |
+| 2 | OSS 直传 | **已落地**（Sync 预签名直传/秒传/GC + 公开资源 CDN/302 分发 + 存量迁移，`306ee25`） | — | 已完成 | 否 |
 | 3 | 完整版本历史 | **已落地**（落库/预览/Diff/还原/保留期清理） | — | 已完成 | 否 |
-| 2 | OSS 直传 | 工程债（DB blob） | M | **1（当前最高优）** | 否，但挡规模化 |
-| 4A | 加密备份 zip | 明文 zip 已可用 | S～M | **可随时插队** | 否 |
+| 4A | 加密备份 zip | 明文 zip 已可用（设计稿 `vault-encryption-backup-e2e-design.md` 已就绪） | S～M | **1（可随时插队）** | 否 |
 | 5 | 自动化迁移 | 文案步骤 only | M～L | **2（有双端用户再做）** | 否 |
-| 4B | Sync E2E | 明确未做 | L | **另立项；与 Publish/搜索取舍** | 否 |
+| 4B | Sync E2E | 设计稿已就绪，未立项编码 | L | **另立项；与 Publish/搜索取舍** | 否 |
 
 **拍板时请各选一行：** `暂缓` / `立项-目标版本` / `降级为更小切片（注明）`。
 
