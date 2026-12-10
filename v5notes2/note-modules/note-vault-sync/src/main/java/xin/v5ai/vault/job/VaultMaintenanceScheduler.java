@@ -29,15 +29,15 @@ public class VaultMaintenanceScheduler {
         }
         try {
             VaultCleanupResultVo orphans = adminService.cleanupOrphanAssets();
-            log.info("[VaultMaintenanceScheduler] 孤儿附件回收完成: cleaned={}, failed={}, freedBytes={}",
-                orphans.getCleanedCount(), orphans.getFailedCount(), orphans.getFreedBytes());
+            log.info("[VaultMaintenanceScheduler] 孤儿附件回收完成: deleted={}, failed={}, freedBytes={}",
+                orphans.getDeletedCount(), orphans.getFailedCount(), orphans.getFreedBytes());
         } catch (Exception ex) {
             log.warn("[VaultMaintenanceScheduler] 孤儿附件回收异常: {}", ex.getMessage(), ex);
         }
         try {
             VaultCleanupResultVo tombstones = adminService.cleanupExpiredTombstones();
-            log.info("[VaultMaintenanceScheduler] 过期墓碑清理完成: cleaned={}, failed={}",
-                tombstones.getCleanedCount(), tombstones.getFailedCount());
+            log.info("[VaultMaintenanceScheduler] 过期墓碑清理完成: deleted={}, failed={}",
+                tombstones.getDeletedCount(), tombstones.getFailedCount());
         } catch (Exception ex) {
             log.warn("[VaultMaintenanceScheduler] 过期墓碑清理异常: {}", ex.getMessage(), ex);
         }
