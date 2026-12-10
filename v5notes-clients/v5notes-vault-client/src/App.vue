@@ -161,6 +161,51 @@ const hubShareCounts = computed(() =>
   countActiveSharesByRootPath(publish.allShares.value, registryEntries.value, localCloudMap.value),
 )
 
+let publishPollTimer: ReturnType<typeof setInterval> | null = null
+let lastPublishPollAt = 0
+
+async function pollPublishGovernance(force = false): Promise<void> {
+  if (!account.loggedIn.value) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+  const now = Date.now()
+  if (!force && now - lastPublishPollAt < 30_000) return
+  lastPublishPollAt = now
+  try {
+    const cloudVaultId =
+      sync.syncStatus.value?.cloudVaultId || vault.value?.config.binding?.cloudVaultId || null
+    const notices = await publish.checkGovernanceUpdates(vault.value?.rootPath, cloudVaultId)
+    if (notices.length > 0) {
+      showAppToast(notices.length === 1 ? notices[0] : `${notices[0]}（另有 ${notices.length - 1} 条状态更新）`, 5200)
+    }
+  } catch {
+    /* 网络波动时静默跳过，等待下次轮询 */
+  }
+}
+
+function schedulePublishGovernancePoll(): void {
+  if (publishPollTimer) {
+    clearInterval(publishPollTimer)
+    publishPollTimer = null
+  }
+  if (!account.loggedIn.value) return
+  const intervalMs = publish.hasPendingReviews.value ? 45_000 : 300_000
+  publishPollTimer = setInterval(() => {
+    void pollPublishGovernance(true)
+  }, intervalMs)
+}
+
+function onWindowFocusForPublish(): void {
+  void pollPublishGovernance(false)
+}
+
+watch(
+  () => [account.loggedIn.value, publish.hasPendingReviews.value] as const,
+  () => {
+    schedulePublishGovernancePoll()
+  },
+  { immediate: true },
+)
+
 watch(
   () => [
     account.loggedIn.value,
@@ -1295,6 +1340,7 @@ onMounted(async () => {
   void syncTrayColorMode(initialAppearance.colorMode)
   window.addEventListener('beforeunload', onBeforeUnload)
   window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('focus', onWindowFocusForPublish)
   document.addEventListener('click', onDocumentClick)
 
   if (isTauri()) {
@@ -1361,6 +1407,10 @@ onUnmounted(() => {
     clearTimeout(appToastTimer)
     appToastTimer = null
   }
+  if (publishPollTimer) {
+    clearInterval(publishPollTimer)
+    publishPollTimer = null
+  }
   unlistenTrayExit?.()
   unlistenTrayExit = null
   unlistenTrayOpenSettings?.()
@@ -1371,6 +1421,7 @@ onUnmounted(() => {
   unlistenTrayColorMode = null
   window.removeEventListener('beforeunload', onBeforeUnload)
   window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener('focus', onWindowFocusForPublish)
   document.removeEventListener('click', onDocumentClick)
 })
 </script>

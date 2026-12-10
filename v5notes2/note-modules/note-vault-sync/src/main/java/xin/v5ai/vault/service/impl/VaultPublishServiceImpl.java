@@ -30,7 +30,15 @@ import xin.v5ai.vault.util.VaultUnlockRateLimiter;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -113,6 +121,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     private final VaultPublishReportMapper reportMapper;
     private final VaultContentModerationService moderationService;
+    private final DataSource dataSource;
     private final ConcurrentHashMap<String, FallbackRateBucket> fallbackRateWindows = new ConcurrentHashMap<>();
 
     @Autowired
@@ -131,6 +140,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         ObjectProvider<VaultUserQuotaMapper> userQuotaMapperProvider,
         ObjectProvider<VaultPublishReportMapper> reportMapperProvider,
         ObjectProvider<VaultContentModerationService> moderationServiceProvider,
+        ObjectProvider<DataSource> dataSourceProvider,
         @Value("${v5notes.vault.publish.unlock-secret:${sa-token.jwt-secret-key:}}") String configuredUnlockSecret
     ) {
         this(
@@ -151,7 +161,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             reviewLogMapperProvider != null ? reviewLogMapperProvider.getIfAvailable() : null,
             userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null,
             reportMapperProvider != null ? reportMapperProvider.getIfAvailable() : null,
-            moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null
+            moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null,
+            dataSourceProvider != null ? dataSourceProvider.getIfAvailable() : null
         );
     }
 
@@ -309,6 +320,46 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultPublishReportMapper reportMapper,
         VaultContentModerationService moderationService
     ) {
+        this(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            jsonMapper,
+            dnsVerifier,
+            redissonClient,
+            configuredUnlockSecret,
+            reviewNotifier,
+            reviewLogMapper,
+            userQuotaMapper,
+            reportMapper,
+            moderationService,
+            null
+        );
+    }
+
+    public VaultPublishServiceImpl(
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        VaultAdminMapper adminMapper,
+        JsonMapper jsonMapper,
+        VaultDomainDnsVerifier dnsVerifier,
+        RedissonClient redissonClient,
+        String configuredUnlockSecret,
+        VaultPublishReviewNotifier reviewNotifier,
+        VaultPublishReviewLogMapper reviewLogMapper,
+        VaultUserQuotaMapper userQuotaMapper,
+        VaultPublishReportMapper reportMapper,
+        VaultContentModerationService moderationService,
+        DataSource dataSource
+    ) {
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
         this.publishPageMapper = publishPageMapper;
@@ -326,6 +377,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         this.userQuotaMapper = userQuotaMapper;
         this.reportMapper = reportMapper;
         this.moderationService = moderationService;
+        this.dataSource = dataSource;
     }
 
     private static byte[] resolveUnlockSecret(String configuredSecret) {
@@ -1419,6 +1471,15 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     @Override
     public VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId) {
+        VaultPublishAsset asset = getPublicAssetMeta(ownerType, ownerId, contentHash, unlockToken, accessKey, viewerUserId);
+        if (asset.getContent() == null) {
+            asset.setContent(publishAssetMapper.selectContentById(asset.getId()));
+        }
+        return asset;
+    }
+
+    @Override
+    public VaultPublishAsset getPublicAssetMeta(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId) {
         if (OWNER_SHARE.equals(ownerType)) {
             enforcePublicReadSwitch(KEY_SHARE_ENABLE, VaultErrorCodes.SHARE_DISABLED, "单篇分享服务暂未开放");
             VaultShareNote share = shareNoteMapper.selectById(ownerId);
@@ -1464,10 +1525,83 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (asset == null) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "附件不存在");
         }
-        if (asset.getContent() == null) {
-            asset.setContent(publishAssetMapper.selectContentById(asset.getId()));
-        }
         return asset;
+    }
+
+    @Override
+    public void streamPublicAsset(VaultPublishAsset asset, long offset, long length, OutputStream out) throws IOException {
+        if (asset == null || length <= 0) {
+            return;
+        }
+        byte[] inMemory = asset.getContent();
+        if (inMemory != null) {
+            writeByteArraySlice(inMemory, offset, length, out);
+            return;
+        }
+        if (dataSource != null && asset.getId() != null) {
+            try (Connection conn = dataSource.getConnection();
+                 PreparedStatement ps = conn.prepareStatement("SELECT content FROM vault_publish_asset WHERE id = ?")) {
+                ps.setLong(1, asset.getId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return;
+                    }
+                    try (InputStream in = rs.getBinaryStream(1)) {
+                        if (in != null) {
+                            copyStreamSlice(in, offset, length, out);
+                        }
+                    }
+                }
+                return;
+            } catch (SQLException ex) {
+                throw new IOException("流式读取公开附件失败 assetId=" + asset.getId(), ex);
+            }
+        }
+        byte[] fallback = asset.getId() == null ? null : publishAssetMapper.selectContentById(asset.getId());
+        if (fallback != null) {
+            writeByteArraySlice(fallback, offset, length, out);
+        }
+    }
+
+    private static void writeByteArraySlice(byte[] data, long offset, long length, OutputStream out) throws IOException {
+        if (offset >= data.length || length <= 0) {
+            return;
+        }
+        int pos = (int) Math.max(0L, offset);
+        int remaining = (int) Math.min(length, data.length - pos);
+        int chunkSize = 16 * 1024;
+        while (remaining > 0) {
+            int toWrite = Math.min(chunkSize, remaining);
+            out.write(data, pos, toWrite);
+            pos += toWrite;
+            remaining -= toWrite;
+        }
+    }
+
+    private static void copyStreamSlice(InputStream in, long offset, long length, OutputStream out) throws IOException {
+        long toSkip = Math.max(0L, offset);
+        byte[] buf = new byte[16 * 1024];
+        while (toSkip > 0) {
+            long skipped = in.skip(toSkip);
+            if (skipped > 0) {
+                toSkip -= skipped;
+            } else {
+                int r = in.read(buf, 0, (int) Math.min(buf.length, toSkip));
+                if (r < 0) {
+                    return;
+                }
+                toSkip -= r;
+            }
+        }
+        long remaining = length;
+        while (remaining > 0) {
+            int read = in.read(buf, 0, (int) Math.min(buf.length, remaining));
+            if (read < 0) {
+                break;
+            }
+            out.write(buf, 0, read);
+            remaining -= read;
+        }
     }
 
     @Override

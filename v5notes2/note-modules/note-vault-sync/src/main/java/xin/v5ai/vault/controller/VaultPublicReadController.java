@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.common.core.domain.R;
 import xin.v5ai.common.core.utils.ServletUtils;
@@ -33,7 +34,6 @@ import xin.v5ai.vault.domain.vo.VaultPublicUnlockVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.service.IVaultPublishService;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -133,7 +133,7 @@ public class VaultPublicReadController {
     }
 
     @GetMapping("/assets/{ownerType}/{ownerId}/{contentHash}")
-    public ResponseEntity<byte[]> getAsset(
+    public ResponseEntity<StreamingResponseBody> getAsset(
         @PathVariable String ownerType,
         @PathVariable String ownerId,
         @PathVariable String contentHash,
@@ -148,7 +148,7 @@ public class VaultPublicReadController {
         } catch (NumberFormatException ex) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerId 无效");
         }
-        VaultPublishAsset asset = publishService.getPublicAsset(
+        VaultPublishAsset asset = publishService.getPublicAssetMeta(
             ownerType,
             id,
             contentHash,
@@ -166,49 +166,59 @@ public class VaultPublicReadController {
                 mediaType = MediaType.APPLICATION_OCTET_STREAM;
             }
         }
-        byte[] data = asset.getContent() == null ? new byte[0] : asset.getContent();
+        long totalLength = asset.getSizeBytes() != null
+            ? Math.max(0L, asset.getSizeBytes())
+            : (asset.getContent() != null ? asset.getContent().length : 0L);
         CacheControl cacheControl = CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate();
 
-        if (rangeHeader != null && !rangeHeader.isBlank() && data.length > 0) {
+        if (rangeHeader != null && !rangeHeader.isBlank() && totalLength > 0) {
             try {
                 List<HttpRange> ranges = HttpRange.parseRanges(rangeHeader);
                 if (!ranges.isEmpty()) {
                     HttpRange range = ranges.get(0);
-                    long start = range.getRangeStart(data.length);
-                    long end = range.getRangeEnd(data.length);
-                    if (start >= 0 && start <= end && end < data.length) {
-                        byte[] slice = Arrays.copyOfRange(data, (int) start, (int) end + 1);
+                    long start = range.getRangeStart(totalLength);
+                    long end = range.getRangeEnd(totalLength);
+                    if (start >= 0 && start <= end && end < totalLength) {
+                        long sliceLength = end - start + 1;
+                        StreamingResponseBody body = outputStream -> {
+                            publishService.streamPublicAsset(asset, start, sliceLength, outputStream);
+                            outputStream.flush();
+                        };
                         ResponseEntity.BodyBuilder builder = ResponseEntity.status(org.springframework.http.HttpStatus.PARTIAL_CONTENT)
                             .contentType(mediaType)
                             .cacheControl(cacheControl)
                             .header("X-Content-Type-Options", "nosniff")
                             .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-                            .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + data.length)
-                            .contentLength(slice.length);
+                            .header(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + totalLength)
+                            .contentLength(sliceLength);
                         if (!inlineSafe) {
                             builder.header(HttpHeaders.CONTENT_DISPOSITION, "attachment");
                         }
-                        return builder.body(slice);
+                        return builder.body(body);
                     }
                 }
             } catch (IllegalArgumentException ex) {
                 return ResponseEntity.status(org.springframework.http.HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
                     .header("X-Content-Type-Options", "nosniff")
-                    .header(HttpHeaders.CONTENT_RANGE, "bytes */" + data.length)
+                    .header(HttpHeaders.CONTENT_RANGE, "bytes */" + totalLength)
                     .build();
             }
         }
 
+        StreamingResponseBody body = outputStream -> {
+            publishService.streamPublicAsset(asset, 0L, totalLength, outputStream);
+            outputStream.flush();
+        };
         ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
             .contentType(mediaType)
             .cacheControl(cacheControl)
             .header("X-Content-Type-Options", "nosniff")
             .header(HttpHeaders.ACCEPT_RANGES, "bytes")
-            .contentLength(data.length);
+            .contentLength(totalLength);
         if (!inlineSafe) {
             builder.header(HttpHeaders.CONTENT_DISPOSITION, "attachment");
         }
-        return builder.body(data);
+        return builder.body(body);
     }
 
     @PostMapping("/reports")

@@ -72,6 +72,28 @@ public class VaultPublishReviewNotifier {
     ) {
     }
 
+    public record ReviewResultNotifyPayload(
+        String ownerType,
+        Long ownerId,
+        Long authorUserId,
+        String title,
+        String targetRef,
+        String action,
+        String reason,
+        Date decidedAt
+    ) {
+    }
+
+    public record UserBanNotifyPayload(
+        Long authorUserId,
+        boolean banned,
+        String reason,
+        Date banUntil,
+        boolean takedownExisting,
+        Date decidedAt
+    ) {
+    }
+
     private final VaultAdminMapper adminMapper;
     private final MailProperties mailProperties;
     private final RedissonClient redissonClient;
@@ -248,6 +270,219 @@ public class VaultPublishReviewNotifier {
             log.warn("内容举报通知邮件发送失败 ownerType={}, ownerId={}, err={}",
                 payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
         }
+    }
+
+    @Async
+    public void notifyReviewResult(ReviewResultNotifyPayload payload) {
+        if (payload == null || payload.authorUserId() == null || payload.ownerId() == null) {
+            return;
+        }
+        String typeLabel = "share".equals(payload.ownerType()) ? "单篇分享" : "发布站点";
+        String title = StringUtils.blankToDefault(payload.title(), "未命名");
+        String action = StringUtils.blankToDefault(payload.action(), "approve").toLowerCase(Locale.ROOT);
+        String reason = StringUtils.trim(payload.reason());
+
+        String statusLabel = switch (action) {
+            case "approve" -> "已通过审核";
+            case "takedown" -> "因举报被下架";
+            default -> "审核未通过";
+        };
+        String message = typeLabel + "《" + title + "》" + statusLabel
+            + (StringUtils.isNotBlank(reason) && !"approve".equals(action) ? "：" + reason : "");
+
+        // 1. 站内系统消息推送给作者
+        if (messageService != null) {
+            try {
+                String refLabel = "share".equals(payload.ownerType()) ? "笔记路径" : "站点路径";
+                StringBuilder detail = new StringBuilder();
+                detail.append(refLabel).append("：")
+                    .append(escapeHtml(StringUtils.blankToDefault(payload.targetRef(), "-")));
+                if (StringUtils.isNotBlank(reason) && !"approve".equals(action)) {
+                    detail.append(" · 原因：").append(escapeHtml(reason));
+                }
+
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("bizType", "vault_publish_review_result");
+                data.put("ownerType", payload.ownerType());
+                data.put("ownerId", String.valueOf(payload.ownerId()));
+                data.put("action", action);
+                data.put("title", title);
+                data.put("targetRef", payload.targetRef());
+                if (StringUtils.isNotBlank(reason)) {
+                    data.put("reason", reason);
+                }
+                data.put("noticeContent", detail.toString());
+
+                PushPayloadDTO pushPayload = PushPayloadDTO.of(
+                    PushTypeEnum.MESSAGE,
+                    PushSourceEnum.BACKEND,
+                    message,
+                    data,
+                    "/vault/publish"
+                );
+                messageService.publishMessage(List.of(payload.authorUserId()), pushPayload);
+                log.info("发布审核结果站内通知已推送 authorUserId={}, ownerType={}, ownerId={}, action={}",
+                    payload.authorUserId(), payload.ownerType(), payload.ownerId(), action);
+            } catch (Exception ex) {
+                log.warn("发布审核结果站内通知发送失败 authorUserId={}, ownerType={}, ownerId={}, err={}",
+                    payload.authorUserId(), payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
+            }
+        }
+
+        // 2. 邮件通知作者（若开启邮件服务且作者已绑定邮箱）
+        sendAuthorReviewResultMail(payload, typeLabel, title, action, statusLabel, reason);
+    }
+
+    @Async
+    public void notifyUserPublishBan(UserBanNotifyPayload payload) {
+        if (payload == null || payload.authorUserId() == null) {
+            return;
+        }
+        String reason = StringUtils.trim(payload.reason());
+        String untilStr = payload.banUntil() == null ? "永久" : TIME_FMT.format(payload.banUntil().toInstant());
+        String message = payload.banned()
+            ? "你的发布与分享权限已被管理员禁用（期限：" + untilStr + "）"
+                + (StringUtils.isNotBlank(reason) ? "：" + reason : "")
+            : "你的发布与分享权限已恢复正常";
+
+        if (messageService != null) {
+            try {
+                StringBuilder detail = new StringBuilder();
+                if (payload.banned()) {
+                    detail.append("封禁期限：").append(escapeHtml(untilStr));
+                    if (StringUtils.isNotBlank(reason)) {
+                        detail.append(" · 原因：").append(escapeHtml(reason));
+                    }
+                    if (payload.takedownExisting()) {
+                        detail.append(" · 已同步下架存量公开内容");
+                    }
+                } else {
+                    detail.append("你现在可以正常使用单篇分享与站点发布功能");
+                }
+
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("bizType", "vault_publish_ban");
+                data.put("banned", payload.banned());
+                if (StringUtils.isNotBlank(reason)) {
+                    data.put("reason", reason);
+                }
+                if (payload.banUntil() != null) {
+                    data.put("banUntil", payload.banUntil().getTime());
+                }
+                data.put("noticeContent", detail.toString());
+
+                PushPayloadDTO pushPayload = PushPayloadDTO.of(
+                    PushTypeEnum.MESSAGE,
+                    PushSourceEnum.BACKEND,
+                    message,
+                    data,
+                    "/vault/publish"
+                );
+                messageService.publishMessage(List.of(payload.authorUserId()), pushPayload);
+                log.info("发布权限变更站内通知已推送 authorUserId={}, banned={}",
+                    payload.authorUserId(), payload.banned());
+            } catch (Exception ex) {
+                log.warn("发布权限变更站内通知发送失败 authorUserId={}, banned={}, err={}",
+                    payload.authorUserId(), payload.banned(), ex.getMessage(), ex);
+            }
+        }
+
+        sendAuthorBanMail(payload, reason, untilStr);
+    }
+
+    private void sendAuthorReviewResultMail(ReviewResultNotifyPayload payload, String typeLabel, String title,
+                                            String action, String statusLabel, String reason) {
+        if (mailProperties == null || !Boolean.TRUE.equals(mailProperties.getEnabled())
+            || Boolean.TRUE.equals(mailProperties.getDryRun())) {
+            return;
+        }
+        try {
+            String authorEmail = resolveUserEmail(payload.authorUserId());
+            if (StringUtils.isBlank(authorEmail)) {
+                return;
+            }
+            String subject = "[V5Notes 发布通知] 你的" + typeLabel + "《" + title + "》" + statusLabel;
+            String timeStr = payload.decidedAt() == null ? "-" : TIME_FMT.format(payload.decidedAt().toInstant());
+            String headingColor = "approve".equals(action) ? "#15803d" : "#b91c1c";
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2937;line-height:1.6;\">");
+            sb.append("<h3 style=\"margin:0 0 12px;color:").append(headingColor).append(";\">")
+                .append(escapeHtml(typeLabel + statusLabel)).append("</h3>");
+            sb.append("<table style=\"border-collapse:collapse;width:100%;max-width:600px;font-size:14px;\">");
+            appendRow(sb, "内容类型", escapeHtml(typeLabel));
+            appendRow(sb, "标题", escapeHtml(title));
+            appendRow(sb, "share".equals(payload.ownerType()) ? "笔记路径" : "站点路径",
+                escapeHtml(StringUtils.blankToDefault(payload.targetRef(), "-")));
+            appendRow(sb, "处理结果", escapeHtml(statusLabel));
+            if (StringUtils.isNotBlank(reason) && !"approve".equals(action)) {
+                appendRow(sb, "说明原因", escapeHtml(reason));
+            }
+            appendRow(sb, "处理时间", escapeHtml(timeStr));
+            sb.append("</table>");
+            sb.append("</div>");
+            sendHtmlMail(authorEmail, subject, sb.toString());
+            log.info("发布审核结果邮件已发送 authorUserId={}, ownerType={}, ownerId={}, to={}",
+                payload.authorUserId(), payload.ownerType(), payload.ownerId(), authorEmail);
+        } catch (Exception ex) {
+            log.warn("发布审核结果邮件发送失败 authorUserId={}, ownerType={}, ownerId={}, err={}",
+                payload.authorUserId(), payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
+        }
+    }
+
+    private void sendAuthorBanMail(UserBanNotifyPayload payload, String reason, String untilStr) {
+        if (mailProperties == null || !Boolean.TRUE.equals(mailProperties.getEnabled())
+            || Boolean.TRUE.equals(mailProperties.getDryRun())) {
+            return;
+        }
+        try {
+            String authorEmail = resolveUserEmail(payload.authorUserId());
+            if (StringUtils.isBlank(authorEmail)) {
+                return;
+            }
+            String subject = payload.banned()
+                ? "[V5Notes 账号通知] 你的发布与分享权限已被禁用"
+                : "[V5Notes 账号通知] 你的发布与分享权限已恢复";
+            String timeStr = payload.decidedAt() == null ? "-" : TIME_FMT.format(payload.decidedAt().toInstant());
+            String headingColor = payload.banned() ? "#b91c1c" : "#15803d";
+
+            StringBuilder sb = new StringBuilder();
+            sb.append("<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1f2937;line-height:1.6;\">");
+            sb.append("<h3 style=\"margin:0 0 12px;color:").append(headingColor).append(";\">")
+                .append(payload.banned() ? "发布与分享权限已禁用" : "发布与分享权限已恢复").append("</h3>");
+            sb.append("<table style=\"border-collapse:collapse;width:100%;max-width:600px;font-size:14px;\">");
+            if (payload.banned()) {
+                appendRow(sb, "封禁期限", escapeHtml(untilStr));
+                if (StringUtils.isNotBlank(reason)) {
+                    appendRow(sb, "封禁原因", escapeHtml(reason));
+                }
+                if (payload.takedownExisting()) {
+                    appendRow(sb, "存量内容", "已同步下架所有公开分享与发布站点");
+                }
+            } else {
+                appendRow(sb, "当前状态", "已恢复正常，可重新发起单篇分享与站点发布");
+            }
+            appendRow(sb, "处理时间", escapeHtml(timeStr));
+            sb.append("</table>");
+            sb.append("</div>");
+            sendHtmlMail(authorEmail, subject, sb.toString());
+            log.info("发布权限变更邮件已发送 authorUserId={}, banned={}, to={}",
+                payload.authorUserId(), payload.banned(), authorEmail);
+        } catch (Exception ex) {
+            log.warn("发布权限变更邮件发送失败 authorUserId={}, banned={}, err={}",
+                payload.authorUserId(), payload.banned(), ex.getMessage(), ex);
+        }
+    }
+
+    private String resolveUserEmail(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        Map<String, Object> user = adminMapper.selectUserBasicById(userId);
+        if (user == null) {
+            return null;
+        }
+        return stringVal(mapGetIgnoreCase(user, "email"));
     }
 
     private void sendPendingSystemNotice(ReviewNotifyPayload payload, Map<String, Object> submitter) {

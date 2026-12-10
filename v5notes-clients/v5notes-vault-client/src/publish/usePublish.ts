@@ -15,6 +15,7 @@ import {
   type VaultSitePublishBatchPayload,
   type VaultSitePublishResult,
 } from './api'
+import { diffPublishGovernanceStatus, hasPendingPublishReviews } from './reviewNotifications'
 
 type AccountHandle = ReturnType<typeof useAccount>
 
@@ -416,6 +417,80 @@ export function usePublish(account: AccountHandle) {
     return api.getShareStats(shareId, days)
   }
 
+  const hasPendingReviews = computed(() =>
+    hasPendingPublishReviews(allShares.value, site.value),
+  )
+
+  async function checkGovernanceUpdates(
+    rootPath?: string | null,
+    cloudVaultId?: string | null,
+  ): Promise<string[]> {
+    if (!account.loggedIn.value || !account.server.value.trim()) {
+      return []
+    }
+    const prevSnapshot = {
+      features: {
+        publishBanned: features.value.publishBanned,
+        publishBanReason: features.value.publishBanReason,
+      },
+      shares: allShares.value.map(item => ({ ...item })),
+      site: site.value ? { ...site.value } : null,
+    }
+
+    const vaultKey = rootPath ? computeLocalVaultKey(rootPath) : activeVaultKey.value
+    const normalizedCloudId =
+      cloudVaultId !== undefined ? (cloudVaultId?.trim() || null) : activeCloudVaultId.value
+
+    const [featRes, sharesRes, siteRes] = await Promise.allSettled([
+      api.getFeatures(),
+      api.listShares(),
+      vaultKey && features.value.sitePublishEnabled
+        ? api.getSiteByVault(vaultKey, normalizedCloudId)
+        : Promise.resolve(site.value),
+    ])
+
+    if (featRes.status === 'fulfilled' && featRes.value) {
+      features.value = {
+        shareEnabled: Boolean(featRes.value.shareEnabled),
+        sitePublishEnabled: Boolean(featRes.value.sitePublishEnabled),
+        reviewRequired: Boolean(featRes.value.reviewRequired),
+        publishBanned: Boolean(featRes.value.publishBanned),
+        publishBanReason: featRes.value.publishBanReason ?? null,
+        publishBanUntil: featRes.value.publishBanUntil ?? null,
+      }
+      featuresProbed.value = true
+    }
+
+    if (sharesRes.status === 'fulfilled') {
+      allShares.value = sharesRes.value
+      if (activeVaultKey.value) {
+        const nextMap: Record<string, VaultShareItem> = {}
+        for (const item of sharesRes.value) {
+          if (
+            item.localVaultKey === activeVaultKey.value ||
+            (activeCloudVaultId.value && item.vaultId === activeCloudVaultId.value)
+          ) {
+            nextMap[item.sourcePath] = item
+          }
+        }
+        sharesByPath.value = nextMap
+      }
+    }
+
+    if (siteRes.status === 'fulfilled' && (!vaultKey || vaultKey === activeVaultKey.value)) {
+      site.value = siteRes.value
+    }
+
+    return diffPublishGovernanceStatus(prevSnapshot, {
+      features: {
+        publishBanned: features.value.publishBanned,
+        publishBanReason: features.value.publishBanReason,
+      },
+      shares: allShares.value,
+      site: site.value,
+    })
+  }
+
   return {
     features,
     featuresProbed,
@@ -426,10 +501,12 @@ export function usePublish(account: AccountHandle) {
     site,
     sharedPaths,
     publishedPaths,
+    hasPendingReviews,
     resolvePublicUrl,
     probeFeatures,
     refreshVaultState,
     refreshAllShares,
+    checkGovernanceUpdates,
     clearVaultState,
     upsertShare,
     patchShare,

@@ -1,9 +1,5 @@
 export {
   OFFICIAL_PUBLISH_CHANNEL,
-  OFFICIAL_PUBLISH_TITLE,
-  OFFICIAL_PUBLISH_LEAD,
-  OFFICIAL_PUBLISH_STUB_STATUS,
-  OFFICIAL_PUBLISH_STUB_HELP,
   OFFICIAL_PUBLISH_STORAGE_KEY,
   OFFICIAL_PUBLISH_DRAFTS_KEY,
   defaultOfficialPublishDraft,
@@ -66,3 +62,9 @@ export {
 } from './shareGroups'
 
 export { parsePublishFrontmatter, type PublishFrontmatter } from './frontmatter'
+
+export {
+  diffPublishGovernanceStatus,
+  hasPendingPublishReviews,
+  type PublishGovernanceSnapshot,
+} from './reviewNotifications'

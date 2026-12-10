@@ -5475,14 +5475,12 @@ button.dock-save:hover:not(:disabled) {
 
 .plan-stub h3,
 .sync-guide h3,
-.device-panel h3,
-.version-stub h3 {
+.device-panel h3 {
   margin: 0 0 8px;
   font-size: 0.95rem;
 }
 
-.device-panel,
-.version-stub {
+.device-panel {
   display: grid;
   gap: 8px;
 }

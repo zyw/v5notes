@@ -65,6 +65,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private final VaultUserQuotaMapper userQuotaMapper;
     private final VaultSensitiveWordMapper sensitiveWordMapper;
     private final VaultContentModerationService moderationService;
+    private final VaultPublishReviewNotifier reviewNotifier;
 
     @Autowired
     public VaultAdminPublishServiceImpl(
@@ -80,7 +81,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         ObjectProvider<VaultPublishReportMapper> reportMapperProvider,
         ObjectProvider<VaultUserQuotaMapper> userQuotaMapperProvider,
         ObjectProvider<VaultSensitiveWordMapper> sensitiveWordMapperProvider,
-        ObjectProvider<VaultContentModerationService> moderationServiceProvider
+        ObjectProvider<VaultContentModerationService> moderationServiceProvider,
+        ObjectProvider<VaultPublishReviewNotifier> reviewNotifierProvider
     ) {
         this(
             adminMapper,
@@ -97,7 +99,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             reportMapperProvider != null ? reportMapperProvider.getIfAvailable() : null,
             userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null,
             sensitiveWordMapperProvider != null ? sensitiveWordMapperProvider.getIfAvailable() : null,
-            moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null
+            moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null,
+            reviewNotifierProvider != null ? reviewNotifierProvider.getIfAvailable() : null
         );
     }
 
@@ -227,6 +230,40 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultSensitiveWordMapper sensitiveWordMapper,
         VaultContentModerationService moderationService
     ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            jsonMapper,
+            reviewLogMapper,
+            reportMapper,
+            userQuotaMapper,
+            sensitiveWordMapper,
+            moderationService,
+            null
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        JsonMapper jsonMapper,
+        VaultPublishReviewLogMapper reviewLogMapper,
+        VaultPublishReportMapper reportMapper,
+        VaultUserQuotaMapper userQuotaMapper,
+        VaultSensitiveWordMapper sensitiveWordMapper,
+        VaultContentModerationService moderationService,
+        VaultPublishReviewNotifier reviewNotifier
+    ) {
         this.adminMapper = adminMapper;
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
@@ -240,6 +277,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         this.userQuotaMapper = userQuotaMapper;
         this.sensitiveWordMapper = sensitiveWordMapper;
         this.moderationService = moderationService;
+        this.reviewNotifier = reviewNotifier;
     }
 
     @Override
@@ -716,8 +754,14 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     public void approveReview(String ownerType, Long ownerId, Long reviewerId) {
         String normalizedType = normalizeRequiredOwnerType(ownerType);
         Date now = new Date();
+        Long authorUserId;
+        String title;
+        String targetRef;
         if (OWNER_SHARE.equals(normalizedType)) {
             VaultShareNote share = requireShare(ownerId);
+            authorUserId = share.getUserId();
+            title = share.getTitle();
+            targetRef = share.getSourcePath();
             share.setReviewStatus(VaultPublishServiceImpl.REVIEW_APPROVED);
             share.setReviewRemark(null);
             share.setReviewedBy(reviewerId);
@@ -726,6 +770,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             shareNoteMapper.updateById(share);
         } else {
             VaultPublishSite site = requireSite(ownerId);
+            authorUserId = site.getUserId();
+            title = site.getTitle();
+            targetRef = site.getSlug();
             site.setReviewStatus(VaultPublishServiceImpl.REVIEW_APPROVED);
             site.setReviewRemark(null);
             site.setReviewedBy(reviewerId);
@@ -734,6 +781,11 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishSiteMapper.updateById(site);
         }
         recordReviewLog(normalizedType, ownerId, "approve", reviewerId, null, now);
+        if (reviewNotifier != null && authorUserId != null) {
+            reviewNotifier.notifyReviewResult(new VaultPublishReviewNotifier.ReviewResultNotifyPayload(
+                normalizedType, ownerId, authorUserId, title, targetRef, "approve", null, now
+            ));
+        }
     }
 
     @Override
@@ -745,8 +797,14 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "驳回原因不能为空");
         }
         Date now = new Date();
+        Long authorUserId;
+        String title;
+        String targetRef;
         if (OWNER_SHARE.equals(normalizedType)) {
             VaultShareNote share = requireShare(ownerId);
+            authorUserId = share.getUserId();
+            title = share.getTitle();
+            targetRef = share.getSourcePath();
             share.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
             share.setReviewRemark(cleanReason);
             share.setReviewedBy(reviewerId);
@@ -755,6 +813,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             shareNoteMapper.updateById(share);
         } else {
             VaultPublishSite site = requireSite(ownerId);
+            authorUserId = site.getUserId();
+            title = site.getTitle();
+            targetRef = site.getSlug();
             site.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
             site.setReviewRemark(cleanReason);
             site.setReviewedBy(reviewerId);
@@ -763,6 +824,11 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             publishSiteMapper.updateById(site);
         }
         recordReviewLog(normalizedType, ownerId, "reject", reviewerId, cleanReason, now);
+        if (reviewNotifier != null && authorUserId != null) {
+            reviewNotifier.notifyReviewResult(new VaultPublishReviewNotifier.ReviewResultNotifyPayload(
+                normalizedType, ownerId, authorUserId, title, targetRef, "reject", cleanReason, now
+            ));
+        }
     }
 
     private void recordReviewLog(String ownerType, Long ownerId, String action, Long operatorId, String remark, Date now) {
@@ -837,10 +903,14 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
 
         String takedownReason = remark != null ? remark : "因用户举报被管理员下架";
         Long authorUserId = null;
+        String targetTitle = null;
+        String targetRef = null;
         if (OWNER_SHARE.equals(report.getOwnerType())) {
             VaultShareNote share = shareNoteMapper.selectById(report.getOwnerId());
             if (share != null) {
                 authorUserId = share.getUserId();
+                targetTitle = share.getTitle();
+                targetRef = share.getSourcePath();
                 share.setStatus(STATUS_REVOKED);
                 share.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
                 share.setReviewRemark(takedownReason);
@@ -856,6 +926,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             VaultPublishSite site = publishSiteMapper.selectById(report.getOwnerId());
             if (site != null) {
                 authorUserId = site.getUserId();
+                targetTitle = site.getTitle();
+                targetRef = site.getSlug();
                 site.setVisibility("private");
                 site.setReviewStatus(VaultPublishServiceImpl.REVIEW_REJECTED);
                 site.setReviewRemark(takedownReason);
@@ -884,6 +956,12 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             .set(xin.v5ai.vault.domain.VaultPublishReport::getHandledBy, handlerId)
             .set(xin.v5ai.vault.domain.VaultPublishReport::getHandledAt, now));
 
+        if (reviewNotifier != null && authorUserId != null) {
+            reviewNotifier.notifyReviewResult(new VaultPublishReviewNotifier.ReviewResultNotifyPayload(
+                report.getOwnerType(), report.getOwnerId(), authorUserId, targetTitle, targetRef, "takedown", takedownReason, now
+            ));
+        }
+
         if ("takedown_and_ban".equals(normalizedAction) && authorUserId != null) {
             xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo banBo = new xin.v5ai.vault.domain.bo.admin.VaultAdminUserBanBo();
             banBo.setBanned(true);
@@ -905,6 +983,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         boolean banned = Boolean.TRUE.equals(bo.getBanned());
         String reason = banned ? blankToNull(bo.getReason()) : null;
         Date banUntil = banned ? bo.getBanUntil() : null;
+        boolean takedownExisting = banned && Boolean.TRUE.equals(bo.getTakedownExisting());
         Date now = new Date();
 
         xin.v5ai.vault.domain.VaultUserQuota quota = userQuotaMapper.selectById(userId);
@@ -928,7 +1007,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             userQuotaMapper.updateById(quota);
         }
 
-        if (banned && Boolean.TRUE.equals(bo.getTakedownExisting())) {
+        if (takedownExisting) {
             List<VaultShareNote> activeShares = shareNoteMapper.selectList(new LambdaQueryWrapper<VaultShareNote>()
                 .eq(VaultShareNote::getUserId, userId)
                 .eq(VaultShareNote::getStatus, "1"));
@@ -948,6 +1027,12 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
                 .ne(VaultPublishSite::getVisibility, "private")
                 .set(VaultPublishSite::getVisibility, "private")
                 .set(VaultPublishSite::getUpdateTime, now));
+        }
+
+        if (reviewNotifier != null) {
+            reviewNotifier.notifyUserPublishBan(new VaultPublishReviewNotifier.UserBanNotifyPayload(
+                userId, banned, reason, banUntil, takedownExisting, now
+            ));
         }
     }
 

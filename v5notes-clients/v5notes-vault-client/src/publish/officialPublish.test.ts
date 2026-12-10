@@ -4,7 +4,6 @@ import {
   defaultOfficialPublishDraft,
   loadOfficialPublishDraft,
   OFFICIAL_PUBLISH_CHANNEL,
-  OFFICIAL_PUBLISH_LEAD,
   OFFICIAL_PUBLISH_DRAFTS_KEY,
   OFFICIAL_PUBLISH_STORAGE_KEY,
   saveOfficialPublishDraft,
@@ -23,16 +22,14 @@ class MemoryStorage {
   }
 }
 
-describe('official publish stub', () => {
+describe('official publish draft', () => {
   it('is first-party product channel only', () => {
     expect(OFFICIAL_PUBLISH_CHANNEL).toBe('product')
-    expect(OFFICIAL_PUBLISH_LEAD).toMatch(/官方/)
-    expect(OFFICIAL_PUBLISH_LEAD).toMatch(/第三方/)
     expect(() => assertOfficialPublishChannel('plugin')).toThrow(/官方/)
     expect(() => assertOfficialPublishChannel('product')).not.toThrow()
   })
 
-  it('persists draft without claiming live publish', () => {
+  it('persists trimmed draft per vault', () => {
     const store = new MemoryStorage() as unknown as Storage
     const saved = saveOfficialPublishDraft(
       '/vault/a',
@@ -44,14 +41,12 @@ describe('official publish stub', () => {
       store,
     )
     expect(saved.channel).toBe('product')
-    expect(saved.status).toBe('preview')
     expect(saved.siteTitle).toBe('我的公开笔记站')
     expect(store.getItem(OFFICIAL_PUBLISH_DRAFTS_KEY)).toBeTruthy()
 
     const loaded = loadOfficialPublishDraft('/vault/a', store)
     expect(loaded.siteTitle).toBe('我的公开笔记站')
     expect(loaded.visibility).toBe('unlisted')
-    expect(loaded.status).toBe('preview')
   })
 })
 describe('official publish drafts are per vault', () => {

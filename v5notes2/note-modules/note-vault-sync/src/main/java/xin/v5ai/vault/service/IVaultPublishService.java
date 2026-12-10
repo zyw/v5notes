@@ -4,6 +4,8 @@ import xin.v5ai.vault.domain.VaultPublishAsset;
 import xin.v5ai.vault.domain.bo.*;
 import xin.v5ai.vault.domain.vo.*;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.List;
 
 public interface IVaultPublishService {
@@ -73,6 +75,29 @@ public interface IVaultPublishService {
     List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId);
 
     VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId);
+
+    default VaultPublishAsset getPublicAssetMeta(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId) {
+        return getPublicAsset(ownerType, ownerId, contentHash, unlockToken, accessKey, viewerUserId);
+    }
+
+    default void streamPublicAsset(VaultPublishAsset asset, long offset, long length, OutputStream out) throws IOException {
+        if (asset == null || length <= 0) {
+            return;
+        }
+        byte[] data = asset.getContent();
+        if (data == null || offset >= data.length) {
+            return;
+        }
+        int start = (int) Math.max(0L, offset);
+        int remaining = (int) Math.min(length, data.length - start);
+        int chunkSize = 16 * 1024;
+        while (remaining > 0) {
+            int toWrite = Math.min(chunkSize, remaining);
+            out.write(data, start, toWrite);
+            start += toWrite;
+            remaining -= toWrite;
+        }
+    }
 
     void submitPublicReport(VaultPublicReportBo bo, String clientIp);
 }
