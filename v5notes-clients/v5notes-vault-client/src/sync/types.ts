@@ -62,6 +62,13 @@ export interface VaultFileMeta {
   cursor?: string
 }
 
+export interface DownloadDescriptor {
+  mode: 'direct' | 'proxy' | string
+  url: string
+  expiresIn?: number
+  supportsRange?: boolean
+}
+
 export interface VaultFileContent {
   fileId: string
   path: string
@@ -72,12 +79,7 @@ export interface VaultFileContent {
   /** UTF-8 body for note/config; null for assets (design §4.2.1). */
   body?: string | null
   /** Set for assets: where to fetch the bytes (design §3.3). */
-  download?: {
-    mode: 'direct' | 'proxy' | string
-    url: string
-    expiresIn?: number
-    supportsRange?: boolean
-  } | null
+  download?: DownloadDescriptor | null
 }
 
 export interface VaultQuota {

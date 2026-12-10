@@ -70,6 +70,44 @@ public class VaultAssetController extends BaseController {
     }
 
     /**
+     * 申请附件对象存储预签名直传（支持 instant 秒传 / direct 直传 / proxy 代理回退）。
+     */
+    @PostMapping("/presign-upload")
+    public R<xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo> presignUpload(
+        @PathVariable String vaultId,
+        @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody xin.v5ai.vault.domain.bo.VaultAssetPresignUploadBo bo)
+        throws Exception {
+        Long userId = LoginHelper.getUserId();
+        Long id = parseVaultId(vaultId);
+        return R.ok(assetService.presignUpload(userId, id, bo));
+    }
+
+    /**
+     * 确认客户端对象存储直传完成并登记元数据。
+     */
+    @PostMapping("/commit")
+    public R<IVaultAssetService.StoredResult> commitDirectUpload(
+        @PathVariable String vaultId,
+        @jakarta.validation.Valid @org.springframework.web.bind.annotation.RequestBody xin.v5ai.vault.domain.bo.VaultAssetCommitBo bo)
+        throws Exception {
+        Long userId = LoginHelper.getUserId();
+        Long id = parseVaultId(vaultId);
+        return R.ok(assetService.commitDirectUpload(userId, id, bo));
+    }
+
+    /**
+     * 获取单个附件的短期预签名下载描述（非 S3 或直连不可用时自动回退 proxy）。
+     */
+    @GetMapping("/{assetId}/presign-download")
+    public R<xin.v5ai.vault.service.model.VaultAssetDownload> presignDownload(
+        @PathVariable String vaultId,
+        @PathVariable String assetId) {
+        Long userId = LoginHelper.getUserId();
+        Long id = parseVaultId(vaultId);
+        return R.ok(assetService.presignDownload(userId, id, assetId));
+    }
+
+    /**
      * Streams an attachment body, honouring {@code Range} for resumable downloads.
      *
      * <p>Proxy backends (FTP / local / DB) have no direct URL, so this endpoint is their only

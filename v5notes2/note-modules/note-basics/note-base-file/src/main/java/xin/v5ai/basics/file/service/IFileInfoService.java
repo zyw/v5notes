@@ -67,6 +67,13 @@ public interface IFileInfoService {
     FileInfo uploadToConfig(Long configId, String name, String path, byte[] content) throws Exception;
 
     /**
+     * 为客户端已直传到对象存储的文件登记元数据（不重复上传字节）。
+     */
+    default FileInfo registerDirectUpload(Long configId, String name, String path, String mimeType, long sizeBytes) {
+        throw new UnsupportedOperationException("registerDirectUpload not implemented");
+    }
+
+    /**
      * 校验并批量删除文件路径信息
      */
     Boolean deleteWithValidByIds(Collection<Long> ids, Boolean isValid);

@@ -17,6 +17,9 @@ public class VaultPublishAssetUploadBo {
     @Size(max = 128, message = "mimeType 最长 128 字符")
     private String mimeType;
 
-    @NotBlank(message = "contentBase64 不能为空")
+    /**
+     * 附件 Base64 内容；当客户端已通过 /vault/v1/publish/assets/presign + commit 完成 OSS 直传时可省略，
+     * 服务端按 (ownerType, ownerId, relPath, contentHash) 保留已落库的 OSS 资产。
+     */
     private String contentBase64;
 }

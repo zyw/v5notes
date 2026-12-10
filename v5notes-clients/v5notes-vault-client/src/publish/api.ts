@@ -1,11 +1,30 @@
 import { parseJsonPreservingIds } from '../account/httpJson'
 import { VaultErrorCode } from '../models/errors'
+import { decodeBase64ToBytes, putPresignedBytes } from '../sync/directTransfer'
+import type { VaultAssetPresignUploadResponse } from '../sync/api'
 
 export interface PublishAssetUploadPayload {
   relPath: string
   contentHash?: string
   mimeType: string
-  contentBase64: string
+  contentBase64?: string
+}
+
+export interface PublishAssetPresignRequest {
+  ownerType: 'share' | 'site'
+  ownerId: string
+  relPath: string
+  contentHash: string
+  sizeBytes: number
+  mimeType: string
+}
+
+export interface VaultPublicAssetItem {
+  relPath: string
+  contentHash: string
+  mimeType: string
+  sizeBytes: number
+  url: string
 }
 
 export interface PublishFeatures {
@@ -323,5 +342,95 @@ export function createPublishApi(
     getShareStats(shareId: string, days = 14): Promise<VaultPublishStats> {
       return request<VaultPublishStats>('GET', `/vault/v1/shares/${encodeURIComponent(shareId)}/stats?days=${days}`)
     },
+    presignPublishAsset(payload: PublishAssetPresignRequest): Promise<VaultAssetPresignUploadResponse> {
+      return request<VaultAssetPresignUploadResponse>('POST', '/vault/v1/publish/assets/presign', payload)
+    },
+    commitPublishAsset(payload: { uploadId: string; etag?: string | null }): Promise<VaultPublicAssetItem> {
+      return request<VaultPublicAssetItem>('POST', '/vault/v1/publish/assets/commit', {
+        uploadId: payload.uploadId,
+        etag: payload.etag || undefined,
+      })
+    },
   }
+}
+
+export type PublishApi = ReturnType<typeof createPublishApi>
+
+/**
+ * Attempts to upload publish assets directly to OSS via presigned PUT + commit.
+ * Assets that succeed (instant or direct) drop {@code contentBase64} so the subsequent
+ * publish batch request stays lightweight; any proxy/legacy/error case preserves the
+ * original inline base64 payload transparently.
+ */
+export async function preparePublishAssetsWithPresign(
+  api: Pick<PublishApi, 'presignPublishAsset' | 'commitPublishAsset'>,
+  ownerType: 'share' | 'site',
+  ownerId: string,
+  assets: PublishAssetUploadPayload[] | undefined,
+  transport?: typeof fetch,
+): Promise<PublishAssetUploadPayload[] | undefined> {
+  if (!assets || assets.length === 0) return assets
+  const result: PublishAssetUploadPayload[] = []
+  for (const item of assets) {
+    if (!item.contentBase64 || !item.contentHash) {
+      result.push(item)
+      continue
+    }
+    let bytes: Uint8Array
+    try {
+      bytes = decodeBase64ToBytes(item.contentBase64)
+    } catch {
+      result.push(item)
+      continue
+    }
+    try {
+      const presignReq: PublishAssetPresignRequest = {
+        ownerType,
+        ownerId,
+        relPath: item.relPath,
+        contentHash: item.contentHash,
+        sizeBytes: bytes.byteLength,
+        mimeType: item.mimeType || 'application/octet-stream',
+      }
+      let presign = await api.presignPublishAsset(presignReq)
+      if (presign.mode === 'instant') {
+        result.push({ relPath: item.relPath, contentHash: item.contentHash, mimeType: item.mimeType })
+        continue
+      }
+      if (presign.mode !== 'direct' || !presign.url || !presign.uploadId) {
+        result.push(item)
+        continue
+      }
+      let committed = false
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const putRes = await putPresignedBytes(presign.url!, presign.headers, bytes, transport)
+        if (putRes.status >= 200 && putRes.status < 300) {
+          await api.commitPublishAsset({ uploadId: presign.uploadId!, etag: putRes.etag })
+          result.push({ relPath: item.relPath, contentHash: item.contentHash, mimeType: item.mimeType })
+          committed = true
+          break
+        }
+        if (putRes.status === 403 && attempt === 0) {
+          presign = await api.presignPublishAsset(presignReq)
+          if (presign.mode === 'instant') {
+            result.push({ relPath: item.relPath, contentHash: item.contentHash, mimeType: item.mimeType })
+            committed = true
+            break
+          }
+          if (presign.mode !== 'direct' || !presign.url || !presign.uploadId) {
+            break
+          }
+          continue
+        }
+        break
+      }
+      if (!committed) {
+        result.push(item)
+      }
+    } catch {
+      // Legacy server (404) or direct-upload failure: keep inline base64 fallback.
+      result.push(item)
+    }
+  }
+  return result
 }

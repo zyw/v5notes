@@ -1,6 +1,8 @@
 import { parseJsonPreservingIds } from '../account/httpJson'
 import { VaultErrorCode } from '../models/errors'
+import { putPresignedBytes } from './directTransfer'
 import type {
+  DownloadDescriptor,
   VaultBindResult,
   VaultReplicaInfo,
   VaultFileContent,
@@ -10,6 +12,28 @@ import type {
   VaultQuota,
   VaultSpaceSummary,
 } from './types'
+
+export interface VaultAssetPresignUploadResponse {
+  mode: 'instant' | 'direct' | 'proxy'
+  assetId?: string
+  sha256?: string
+  sizeBytes?: number
+  cdnUrl?: string | null
+  uploadId?: string
+  method?: string
+  url?: string
+  headers?: Record<string, string>
+  expiresIn?: number
+  storageKey?: string
+  fallbackUrl?: string | null
+}
+
+export interface VaultUploadedAssetResult {
+  assetId: string
+  sha256: string
+  sizeBytes: number
+  deduped: boolean
+}
 
 export class VaultSyncApiError extends Error {
   readonly httpStatus: number
@@ -313,10 +337,154 @@ export function createVaultSyncApi(
       const blob = new Blob([new Uint8Array(body.bytes)], { type: 'application/octet-stream' })
       form.append('file', blob, body.fileName || 'attachment')
       form.append('sha256', body.sha256)
-      return callMultipart<{ assetId: string; sha256: string; sizeBytes: number; deduped: boolean }>(
+      return callMultipart<VaultUploadedAssetResult>(
         `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets`,
         form,
       )
+    },
+    presignUpload: (
+      vaultId: string,
+      body: { sha256: string; sizeBytes: number; mimeType?: string; fileName?: string },
+    ) =>
+      call<VaultAssetPresignUploadResponse>(
+        `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets/presign-upload`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sha256: body.sha256,
+            sizeBytes: body.sizeBytes,
+            mimeType: body.mimeType || 'application/octet-stream',
+            fileName: body.fileName,
+          }),
+        },
+      ),
+    commitAsset: (
+      vaultId: string,
+      body: { uploadId: string; etag?: string | null; fileName?: string },
+    ) =>
+      call<VaultUploadedAssetResult>(
+        `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets/commit`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            uploadId: body.uploadId,
+            etag: body.etag || undefined,
+            fileName: body.fileName,
+          }),
+        },
+      ),
+    presignDownload: (vaultId: string, assetId: string) =>
+      call<DownloadDescriptor>(
+        `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets/${encodeURIComponent(assetId)}/presign-download`,
+      ),
+    /**
+     * Smart attachment upload: tries presigned direct upload (instant / direct + commit / proxy)
+     * with automatic 403 re-presign retry and transparent fallback to multipart proxy upload.
+     */
+    async uploadAssetSmart(
+      vaultId: string,
+      body: { bytes: Uint8Array; sha256: string; mimeType?: string; fileName?: string },
+    ): Promise<VaultUploadedAssetResult> {
+      const proxyFallback = () => {
+        const form = new FormData()
+        const blob = new Blob([new Uint8Array(body.bytes)], { type: 'application/octet-stream' })
+        form.append('file', blob, body.fileName || 'attachment')
+        form.append('sha256', body.sha256)
+        return callMultipart<VaultUploadedAssetResult>(
+          `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets`,
+          form,
+        )
+      }
+
+      const requestPresign = () =>
+        call<VaultAssetPresignUploadResponse>(
+          `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets/presign-upload`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              sha256: body.sha256,
+              sizeBytes: body.bytes.byteLength,
+              mimeType: body.mimeType || 'application/octet-stream',
+              fileName: body.fileName,
+            }),
+          },
+        )
+
+      let presign: VaultAssetPresignUploadResponse
+      try {
+        presign = await requestPresign()
+      } catch (err) {
+        // Older servers without /presign-upload return 404/405/501 — fall back transparently.
+        if (err instanceof VaultSyncApiError && (err.httpStatus === 404 || err.httpStatus === 405 || err.httpStatus === 501)) {
+          return proxyFallback()
+        }
+        throw err
+      }
+
+      if (presign.mode === 'instant' && presign.assetId) {
+        return {
+          assetId: presign.assetId,
+          sha256: presign.sha256 || body.sha256,
+          sizeBytes: toNumericBytes(presign.sizeBytes) || body.bytes.byteLength,
+          deduped: true,
+        }
+      }
+
+      if (presign.mode !== 'direct' || !presign.url || !presign.uploadId) {
+        return proxyFallback()
+      }
+
+      const directTransport = transport !== fetch ? transport : undefined
+      let activePresign = presign
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let putRes: { status: number; etag?: string | null }
+        try {
+          putRes = await putPresignedBytes(
+            activePresign.url!,
+            activePresign.headers,
+            body.bytes,
+            directTransport,
+          )
+        } catch {
+          return proxyFallback()
+        }
+
+        if (putRes.status >= 200 && putRes.status < 300) {
+          return call<VaultUploadedAssetResult>(
+            `/vault/v1/vaults/${encodeURIComponent(vaultId)}/assets/commit`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                uploadId: activePresign.uploadId,
+                etag: putRes.etag || undefined,
+                fileName: body.fileName,
+              }),
+            },
+          )
+        }
+
+        // 403 from OSS/S3 typically means the presigned URL expired; re-presign once.
+        if (putRes.status === 403 && attempt === 0) {
+          const refreshed = await requestPresign()
+          if (refreshed.mode === 'instant' && refreshed.assetId) {
+            return {
+              assetId: refreshed.assetId,
+              sha256: refreshed.sha256 || body.sha256,
+              sizeBytes: toNumericBytes(refreshed.sizeBytes) || body.bytes.byteLength,
+              deduped: true,
+            }
+          }
+          if (refreshed.mode !== 'direct' || !refreshed.url || !refreshed.uploadId) {
+            return proxyFallback()
+          }
+          activePresign = refreshed
+          continue
+        }
+
+        return proxyFallback()
+      }
+
+      return proxyFallback()
     },
     quota: () => call<VaultQuota>('/vault/v1/quota'),
   }

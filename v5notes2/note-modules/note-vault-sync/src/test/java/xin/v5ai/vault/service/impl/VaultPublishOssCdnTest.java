@@ -1,0 +1,223 @@
+package xin.v5ai.vault.service.impl;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+import xin.v5ai.vault.config.VaultStorageProperties;
+import xin.v5ai.vault.domain.VaultAssetUploadPending;
+import xin.v5ai.vault.domain.VaultPublishAsset;
+import xin.v5ai.vault.domain.VaultPublishSite;
+import xin.v5ai.vault.domain.bo.VaultPublishAssetCommitBo;
+import xin.v5ai.vault.domain.bo.VaultPublishAssetPresignBo;
+import xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo;
+import xin.v5ai.vault.domain.vo.VaultPublicAssetVo;
+import xin.v5ai.vault.mapper.*;
+import xin.v5ai.vault.service.IVaultPublishService;
+import xin.v5ai.vault.service.VaultAssetStorage;
+import xin.v5ai.vault.util.VaultDomainDnsVerifier;
+
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+class VaultPublishOssCdnTest {
+
+    private static final Long USER_ID = 101L;
+    private static final Long SITE_ID = 505L;
+    private static final Long CONFIG_ID = 7L;
+    private static final String HEX = "c".repeat(64);
+    private static final String HASH = "sha256:" + HEX;
+
+    private VaultShareNoteMapper shareNoteMapper;
+    private VaultPublishSiteMapper publishSiteMapper;
+    private VaultPublishPageMapper publishPageMapper;
+    private VaultPublishAssetMapper publishAssetMapper;
+    private VaultPublishReleaseMapper publishReleaseMapper;
+    private VaultPublishDailyStatMapper publishDailyStatMapper;
+    private VaultAdminMapper adminMapper;
+    private VaultAssetStorage assetStorage;
+    private VaultAssetUploadPendingMapper pendingMapper;
+    private VaultStorageProperties storageProperties;
+    private VaultPublishServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        shareNoteMapper = mock(VaultShareNoteMapper.class);
+        publishSiteMapper = mock(VaultPublishSiteMapper.class);
+        publishPageMapper = mock(VaultPublishPageMapper.class);
+        publishAssetMapper = mock(VaultPublishAssetMapper.class);
+        publishReleaseMapper = mock(VaultPublishReleaseMapper.class);
+        publishDailyStatMapper = mock(VaultPublishDailyStatMapper.class);
+        adminMapper = mock(VaultAdminMapper.class);
+        assetStorage = mock(VaultAssetStorage.class);
+        pendingMapper = mock(VaultAssetUploadPendingMapper.class);
+        storageProperties = new VaultStorageProperties();
+        storageProperties.setDirectUploadEnabled(true);
+        storageProperties.setPublishPublicBucket("v5-pub-public");
+        storageProperties.setPublishPrivateBucket("v5-pub-private");
+        storageProperties.setPublishCdnDomain("https://cdn.v5notes.example");
+
+        when(adminMapper.selectSysConfigsByPrefix(anyString())).thenReturn(List.of(
+            Map.of("configKey", VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE, "configValue", "true"),
+            Map.of("configKey", VaultPublishServiceImpl.KEY_SHARE_ENABLE, "configValue", "true")
+        ));
+
+        service = new VaultPublishServiceImpl(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            JsonMapper.builder().build(),
+            mock(VaultDomainDnsVerifier.class),
+            null,
+            "test-secret",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            assetStorage,
+            pendingMapper,
+            storageProperties
+        );
+    }
+
+    @Test
+    void presignAndCommitPublishAsset_publicSiteGeneratesCdnUrl() throws Exception {
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(SITE_ID);
+        site.setUserId(USER_ID);
+        site.setVisibility("public");
+        site.setPasswordHash(null);
+        when(publishSiteMapper.selectById(SITE_ID)).thenReturn(site);
+
+        String expectedKey = "publish/site/" + SITE_ID + "/cc/" + HEX + ".png";
+        when(assetStorage.supportsDirectUpload()).thenReturn(true);
+        when(assetStorage.targetConfigId()).thenReturn(CONFIG_ID);
+        when(assetStorage.presignPutInBucket(eq(CONFIG_ID), eq("v5-pub-public"), eq(expectedKey), eq(1024L), eq("image/png"), anyInt()))
+            .thenReturn(Optional.of(new VaultAssetStorage.PresignPutDescriptor(
+                "https://oss.example/pub-put",
+                Map.of("Content-Type", "image/png"),
+                900L,
+                CONFIG_ID,
+                expectedKey
+            )));
+
+        VaultPublishAssetPresignBo presignBo = new VaultPublishAssetPresignBo();
+        presignBo.setOwnerType("site");
+        presignBo.setOwnerId(String.valueOf(SITE_ID));
+        presignBo.setRelPath("assets/cover.png");
+        presignBo.setContentHash(HASH);
+        presignBo.setSizeBytes(1024L);
+        presignBo.setMimeType("image/png");
+
+        VaultAssetPresignUploadVo presignVo = service.presignPublishAsset(USER_ID, presignBo);
+        assertEquals(VaultAssetPresignUploadVo.MODE_DIRECT, presignVo.getMode());
+        assertEquals("https://oss.example/pub-put", presignVo.getUrl());
+        verify(pendingMapper).insert(any(VaultAssetUploadPending.class));
+
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId(presignVo.getUploadId());
+        pending.setUserId(USER_ID);
+        pending.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pending.setOwnerType("site");
+        pending.setOwnerId(SITE_ID);
+        pending.setRelPath("assets/cover.png");
+        pending.setSha256(HASH);
+        pending.setSizeBytes(1024L);
+        pending.setMimeType("image/png");
+        pending.setConfigId(CONFIG_ID);
+        pending.setStorageKey(expectedKey);
+        pending.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        pending.setExpiresAt(new Date(System.currentTimeMillis() + 600_000L));
+        when(pendingMapper.selectById(presignVo.getUploadId())).thenReturn(pending);
+        when(assetStorage.statObject(CONFIG_ID, "v5-pub-public", expectedKey))
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 1024L, "etag-1"));
+
+        VaultPublishAssetCommitBo commitBo = new VaultPublishAssetCommitBo();
+        commitBo.setUploadId(presignVo.getUploadId());
+
+        VaultPublicAssetVo vo = service.commitPublishAsset(USER_ID, commitBo);
+        assertEquals("https://cdn.v5notes.example/" + expectedKey, vo.getUrl());
+        assertEquals(VaultAssetUploadPending.STATUS_COMMITTED, pending.getStatus());
+        verify(publishAssetMapper).insert(any(VaultPublishAsset.class));
+    }
+
+    @Test
+    void resolvePublicAssetRedirect_distinguishesPublicCdnPrivatePresignAndDb() throws Exception {
+        VaultPublishAsset pubOss = new VaultPublishAsset();
+        pubOss.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        pubOss.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        pubOss.setStorageKey("publish/site/1/cc/hash.png");
+        pubOss.setCdnUrl("https://cdn.v5notes.example/publish/site/1/cc/hash.png");
+
+        Optional<IVaultPublishService.PublicAssetRedirect> pubRedirect = service.resolvePublicAssetRedirect(pubOss);
+        assertTrue(pubRedirect.isPresent());
+        assertTrue(pubRedirect.get().immutablePublic());
+        assertEquals("https://cdn.v5notes.example/publish/site/1/cc/hash.png", pubRedirect.get().location());
+
+        VaultPublishAsset privOss = new VaultPublishAsset();
+        privOss.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        privOss.setVisibilityBucket(VaultPublishAsset.BUCKET_PRIVATE);
+        privOss.setConfigId(CONFIG_ID);
+        privOss.setStorageKey("publish/site/1/dd/secret.png");
+        when(assetStorage.presignGetInBucket(eq(CONFIG_ID), eq("v5-pub-private"), eq("publish/site/1/dd/secret.png"), anyInt()))
+            .thenReturn(Optional.of("https://oss.example/signed-get?exp=300"));
+
+        Optional<IVaultPublishService.PublicAssetRedirect> privRedirect = service.resolvePublicAssetRedirect(privOss);
+        assertTrue(privRedirect.isPresent());
+        assertFalse(privRedirect.get().immutablePublic());
+        assertEquals("https://oss.example/signed-get?exp=300", privRedirect.get().location());
+
+        VaultPublishAsset dbAsset = new VaultPublishAsset();
+        dbAsset.setStorageBackend(VaultPublishAsset.BACKEND_DB);
+        assertTrue(service.resolvePublicAssetRedirect(dbAsset).isEmpty());
+    }
+
+    @Test
+    void migrateDbAssetsToOss_uploadsAndUpdatesMetadata() throws Exception {
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(SITE_ID);
+        site.setVisibility("public");
+        site.setPasswordHash(null);
+        when(publishSiteMapper.selectById(SITE_ID)).thenReturn(site);
+
+        VaultPublishAsset dbRow = new VaultPublishAsset();
+        dbRow.setId(901L);
+        dbRow.setOwnerType("site");
+        dbRow.setOwnerId(SITE_ID);
+        dbRow.setRelPath("img/a.png");
+        dbRow.setContentHash(HASH);
+        dbRow.setMimeType("image/png");
+        dbRow.setStorageBackend(VaultPublishAsset.BACKEND_DB);
+
+        when(assetStorage.supportsDirectUpload()).thenReturn(true);
+        when(assetStorage.targetConfigId()).thenReturn(CONFIG_ID);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(dbRow));
+        when(publishAssetMapper.selectContentById(901L)).thenReturn(new byte[]{1, 2, 3, 4});
+
+        IVaultPublishService.PublishAssetMigrationResult result = service.migrateDbAssetsToOss(10);
+
+        assertEquals(1, result.scanned());
+        assertEquals(1, result.migrated());
+        assertEquals(0, result.failed());
+        verify(assetStorage).putBytesInBucket(
+            eq(CONFIG_ID),
+            eq("v5-pub-public"),
+            eq("publish/site/" + SITE_ID + "/cc/" + HEX + ".png"),
+            any(byte[].class),
+            eq("image/png")
+        );
+        verify(publishAssetMapper).update(isNull(), any());
+    }
+}

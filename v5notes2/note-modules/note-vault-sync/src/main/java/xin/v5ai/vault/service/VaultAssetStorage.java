@@ -5,6 +5,7 @@ import xin.v5ai.vault.service.model.VaultStoredObject;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -16,6 +17,27 @@ import java.util.Optional;
  * previous one (design §7.4).</p>
  */
 public interface VaultAssetStorage {
+
+    /**
+     * Presigned direct PUT descriptor returned to clients.
+     */
+    record PresignPutDescriptor(
+        String url,
+        Map<String, String> headers,
+        long expiresInSeconds,
+        Long configId,
+        String objectKey
+    ) {
+    }
+
+    /**
+     * Result of checking whether a direct-uploaded object exists in storage.
+     */
+    record StoredObjectStat(boolean exists, long sizeBytes, String eTag) {
+        public static StoredObjectStat missing() {
+            return new StoredObjectStat(false, 0L, null);
+        }
+    }
 
     /**
      * Stores one object, streaming the body straight into the backend.
@@ -70,4 +92,71 @@ public interface VaultAssetStorage {
 
     /** File config every new attachment is written to. */
     Long targetConfigId();
+
+    /** Whether the current VAULT_ASSET backend supports S3-compatible presigned PUT direct uploads. */
+    default boolean supportsDirectUpload() {
+        return false;
+    }
+
+    /** Builds the deterministic content-addressed object key for a sync attachment. */
+    default String buildSyncObjectKey(Long userId, Long vaultId, String sha256Hex) {
+        String user = userId == null ? "anonymous" : String.valueOf(userId);
+        String vault = vaultId == null ? "0" : String.valueOf(vaultId);
+        String two = sha256Hex != null && sha256Hex.length() >= 2 ? sha256Hex.substring(0, 2) : "00";
+        return user + "/vault/" + vault + "/" + two + "/" + sha256Hex;
+    }
+
+    /**
+     * Generates a presigned PUT URL for direct upload to the given config/bucket.
+     * Returns {@link Optional#empty()} when the backend does not support presigned PUT.
+     */
+    default Optional<PresignPutDescriptor> presignPutInBucket(Long configId, String bucket, String objectKey,
+                                                              long sizeBytes, String mimeType, int ttlSeconds) throws Exception {
+        return Optional.empty();
+    }
+
+    /**
+     * Generates a presigned GET URL for an object in an explicit bucket (falling back to default bucket when blank).
+     */
+    default Optional<String> presignGetInBucket(Long configId, String bucket, String objectKey, int ttlSeconds) throws Exception {
+        return presign(configId, objectKey, ttlSeconds);
+    }
+
+    /**
+     * Checks whether a direct-uploaded object exists in storage and returns its byte size / ETag.
+     */
+    default StoredObjectStat statObject(Long configId, String bucket, String objectKey) throws Exception {
+        return StoredObjectStat.missing();
+    }
+
+    /**
+     * Registers metadata for a sync attachment already uploaded directly to object storage,
+     * returning a {@link VaultStoredObject} with a persistent {@code assetId}.
+     */
+    default VaultStoredObject registerDirectObject(Long userId, Long vaultId, Long configId,
+                                                   String objectKey, String sha256Prefixed,
+                                                   long sizeBytes, String mimeType, String originalFileName) throws Exception {
+        throw new UnsupportedOperationException("Direct upload registration is not supported by this storage backend");
+    }
+
+    /**
+     * Uploads bytes server-side into an explicit bucket (used by DB→OSS migration and publish fallback).
+     */
+    default void putBytesInBucket(Long configId, String bucket, String objectKey, byte[] content, String mimeType) throws Exception {
+        throw new UnsupportedOperationException("Bucket byte upload is not supported by this storage backend");
+    }
+
+    /**
+     * Streams an object from an explicit bucket into {@code out}.
+     */
+    default void streamFromBucket(Long configId, String bucket, String objectKey, long offset, long length, OutputStream out) throws Exception {
+        streamTo(configId, objectKey, offset, length, out);
+    }
+
+    /**
+     * Deletes an object from an explicit bucket.
+     */
+    default void deleteFromBucket(Long configId, String bucket, String objectKey) throws Exception {
+        delete(configId, objectKey);
+    }
 }

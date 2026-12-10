@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod direct_transfer;
 pub mod mcp;
 pub mod search_index;
 pub mod secrets;
@@ -867,7 +868,9 @@ pub fn run() {
             search_index::vault_search_attachment_refs,
             search_index::vault_search_rebuild,
             search_index::vault_search_stats,
-            search_index::vault_search_close
+            search_index::vault_search_close,
+            direct_transfer::vault_http_put_bytes,
+            direct_transfer::vault_http_get_bytes
         ])
         .setup(|app| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

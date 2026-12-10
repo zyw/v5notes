@@ -3,6 +3,7 @@ import type { useAccount } from '../account/useAccount'
 import { VaultErrorCode } from '../models/errors'
 import {
   createPublishApi,
+  preparePublishAssetsWithPresign,
   PublishApiError,
   type PublishFeatures,
   type VaultPublishReleaseItem,
@@ -323,7 +324,11 @@ export function usePublish(account: AccountHandle) {
 
   async function publishSiteBatch(siteId: string, payload: VaultSitePublishBatchPayload): Promise<VaultSitePublishResult> {
     try {
-      const result = await api.publishSiteBatch(siteId, payload)
+      const preparedAssets = await preparePublishAssetsWithPresign(api, 'site', siteId, payload.assets)
+      const result = await api.publishSiteBatch(siteId, {
+        ...payload,
+        assets: preparedAssets,
+      })
       if (site.value && site.value.siteId === siteId) {
         site.value = {
           ...site.value,

@@ -100,4 +100,44 @@ public interface IVaultPublishService {
     }
 
     void submitPublicReport(VaultPublicReportBo bo, String clientIp);
+
+    /**
+     * 公开资源访问重定向描述（公有 CDN 不可变缓存 / 私有桶短期预签名）。
+     */
+    record PublicAssetRedirect(String location, boolean immutablePublic) {
+    }
+
+    /**
+     * 存量 DB BLOB 公开附件向 OSS 离线迁移的批次结果。
+     */
+    record PublishAssetMigrationResult(int scanned, int migrated, int failed) {
+    }
+
+    /**
+     * 申请公开资源（单篇分享 / 站点发布）的对象存储预签名直传。
+     */
+    default VaultAssetPresignUploadVo presignPublishAsset(Long userId, VaultPublishAssetPresignBo bo) throws Exception {
+        return VaultAssetPresignUploadVo.proxy(null);
+    }
+
+    /**
+     * 确认公开资源直传完成并落库元数据。
+     */
+    default VaultPublicAssetVo commitPublishAsset(Long userId, VaultPublishAssetCommitBo bo) throws Exception {
+        throw new UnsupportedOperationException("Publish asset direct commit is not supported");
+    }
+
+    /**
+     * 解析公开附件是否可直接 302 跳转至 CDN 或对象存储预签名 URL。
+     */
+    default java.util.Optional<PublicAssetRedirect> resolvePublicAssetRedirect(VaultPublishAsset asset) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * 离线批次迁移存量 DB BLOB 公开附件到对象存储。
+     */
+    default PublishAssetMigrationResult migrateDbAssetsToOss(int batchSize) {
+        return new PublishAssetMigrationResult(0, 0, 0);
+    }
 }

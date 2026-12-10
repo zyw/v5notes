@@ -65,6 +65,42 @@ public interface IVaultAssetService {
     VaultAssetCapability capability();
 
     /**
+     * 申请附件对象存储预签名直传（支持秒传 instant / 直传 direct / 代理回退 proxy）。
+     */
+    default xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo presignUpload(
+        Long userId, Long vaultId, xin.v5ai.vault.domain.bo.VaultAssetPresignUploadBo bo) throws Exception {
+        return xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo.proxy("/vault/v1/vaults/" + vaultId + "/assets");
+    }
+
+    /**
+     * 确认客户端直传完成：校验对象存在与大小后登记元数据并进入暂存态，供后续 PUT /files 绑定。
+     */
+    default StoredResult commitDirectUpload(
+        Long userId, Long vaultId, xin.v5ai.vault.domain.bo.VaultAssetCommitBo bo) throws Exception {
+        throw new UnsupportedOperationException("Direct upload commit is not supported");
+    }
+
+    /**
+     * 获取单个附件的短期预签名下载描述（非 S3 或失败时自动回退 proxy）。
+     */
+    default VaultAssetDownload presignDownload(Long userId, Long vaultId, String assetId) {
+        requireOwned(userId, vaultId, assetId);
+        VaultAssetRef ref = findByAssetIdForRead(vaultId, assetId);
+        if (ref == null) {
+            throw new VaultBusinessException(xin.v5ai.common.core.constant.HttpStatus.NOT_FOUND,
+                xin.v5ai.vault.VaultErrorCodes.ASSET_NOT_FOUND, "附件对象不存在");
+        }
+        return download(vaultId, ref);
+    }
+
+    /**
+     * 清理过期未确认的直传 pending 记录及其孤儿对象，返回清理条数。
+     */
+    default int cleanExpiredPendingUploads() {
+        return 0;
+    }
+
+    /**
      * @param assetId   basic-file id (stringified snowflake)
      * @param sha256    normalized content hash
      * @param deduped   true when the same bytes were already stored for this vault

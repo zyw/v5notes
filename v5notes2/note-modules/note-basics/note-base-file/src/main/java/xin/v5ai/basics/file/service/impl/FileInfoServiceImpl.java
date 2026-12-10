@@ -246,6 +246,25 @@ public class FileInfoServiceImpl implements IFileInfoService {
         return file;
     }
 
+    @Override
+    public FileInfo registerDirectUpload(Long configId, String name, String path, String mimeType, long sizeBytes) {
+        Assert.notNull(configId, "configId 不能为空");
+        Assert.notBlank(path, "path 不能为空");
+        String targetPath = prefixUserDir(path);
+        String finalName = StrUtil.isEmpty(name) ? targetPath : name;
+        String finalType = StrUtil.isBlank(mimeType) ? "application/octet-stream" : mimeType.trim();
+
+        FileInfo file = new FileInfo();
+        file.setConfigId(configId);
+        file.setName(finalName);
+        file.setPath(targetPath);
+        file.setUrl("");
+        file.setType(finalType);
+        file.setSize((int) Math.min(Integer.MAX_VALUE, Math.max(0L, sizeBytes)));
+        baseMapper.insert(file);
+        return file;
+    }
+
     /**
      * 生成默认的文件相对路径：{userId}/yyyy/MM/dd/{uuid}.ext
      */

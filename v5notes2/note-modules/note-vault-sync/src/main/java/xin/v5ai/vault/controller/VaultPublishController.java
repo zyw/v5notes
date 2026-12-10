@@ -142,6 +142,24 @@ public class VaultPublishController extends BaseController {
         return R.ok(publishService.getShareStats(LoginHelper.getUserId(), parseId(shareId, "shareId"), days));
     }
 
+    /**
+     * 申请公开资源（单篇分享 / 站点发布）的对象存储预签名直传。
+     */
+    @PostMapping("/publish/assets/presign")
+    public R<xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo> presignPublishAsset(
+        @Valid @RequestBody xin.v5ai.vault.domain.bo.VaultPublishAssetPresignBo bo) throws Exception {
+        return R.ok(publishService.presignPublishAsset(LoginHelper.getUserId(), bo));
+    }
+
+    /**
+     * 确认公开资源直传完成并落库元数据。
+     */
+    @PostMapping("/publish/assets/commit")
+    public R<xin.v5ai.vault.domain.vo.VaultPublicAssetVo> commitPublishAsset(
+        @Valid @RequestBody xin.v5ai.vault.domain.bo.VaultPublishAssetCommitBo bo) throws Exception {
+        return R.ok(publishService.commitPublishAsset(LoginHelper.getUserId(), bo));
+    }
+
     private static Long parseId(String raw, String field) {
         try {
             return Long.parseLong(raw);

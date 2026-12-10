@@ -232,6 +232,131 @@ public class BasicsFileVaultAssetStorage implements VaultAssetStorage {
         return requirePurposeClient().getId();
     }
 
+    @Override
+    public boolean supportsDirectUpload() {
+        try {
+            return requirePurposeClient() instanceof S3FileClient;
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    @Override
+    public String buildSyncObjectKey(Long userId, Long vaultId, String sha256Hex) {
+        return buildKey(userId, vaultId, sha256Hex);
+    }
+
+    @Override
+    public Optional<PresignPutDescriptor> presignPutInBucket(Long configId, String bucket, String objectKey,
+                                                             long sizeBytes, String mimeType, int ttlSeconds) {
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (!(client instanceof S3FileClient s3)) {
+            return Optional.empty();
+        }
+        String url = s3.getBucketPresignPutUrl(bucket, objectKey, ttlSeconds, java.util.Collections.emptyMap());
+        if (url == null || url.isBlank()) {
+            return Optional.empty();
+        }
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+        if (mimeType != null && !mimeType.isBlank()) {
+            headers.put("Content-Type", mimeType.trim());
+        }
+        return Optional.of(new PresignPutDescriptor(url, headers, ttlSeconds, target, objectKey));
+    }
+
+    @Override
+    public Optional<String> presignGetInBucket(Long configId, String bucket, String objectKey, int ttlSeconds) {
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (client instanceof S3FileClient s3) {
+            return Optional.ofNullable(s3.getBucketPresignGetUrl(bucket, objectKey, ttlSeconds));
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public StoredObjectStat statObject(Long configId, String bucket, String objectKey) {
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (!(client instanceof S3FileClient s3)) {
+            return StoredObjectStat.missing();
+        }
+        S3FileClient.ObjectStat stat = s3.statObject(bucket, objectKey);
+        return new StoredObjectStat(stat.exists(), stat.sizeBytes(), stat.eTag());
+    }
+
+    @Override
+    public VaultStoredObject registerDirectObject(Long userId, Long vaultId, Long configId,
+                                                  String objectKey, String sha256Prefixed,
+                                                  long sizeBytes, String mimeType, String originalFileName) {
+        Long target = configId == null ? targetConfigId() : configId;
+        String displayName = sanitizeOriginalFileName(originalFileName);
+        if (displayName == null) {
+            displayName = leafOf(objectKey);
+        }
+        String resolvedMime = (mimeType != null && !mimeType.isBlank()) ? mimeType.trim() : "application/octet-stream";
+        FileInfo info = fileInfoService.registerDirectUpload(target, displayName, objectKey, resolvedMime, sizeBytes);
+        return new VaultStoredObject(
+            String.valueOf(info.getId()),
+            info.getConfigId(),
+            info.getPath(),
+            sha256Prefixed,
+            sizeBytes,
+            resolvedMime
+        );
+    }
+
+    @Override
+    public void putBytesInBucket(Long configId, String bucket, String objectKey, byte[] content, String mimeType) {
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (!(client instanceof S3FileClient s3)) {
+            throw new VaultBusinessException(VaultHttpStatus.SERVICE_UNAVAILABLE,
+                VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, "当前存储后端不支持对象存储直写");
+        }
+        s3.uploadToBucket(bucket, objectKey, content);
+    }
+
+    @Override
+    public void streamFromBucket(Long configId, String bucket, String objectKey, long offset, long length, OutputStream out)
+        throws Exception {
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (client == null) {
+            throw new VaultBusinessException(VaultHttpStatus.SERVICE_UNAVAILABLE,
+                VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, "附件存储配置不可用");
+        }
+        if (client instanceof S3FileClient s3 && bucket != null && !bucket.isBlank()) {
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            s3.downloadFromBucket(bucket, objectKey, buf);
+            byte[] data = buf.toByteArray();
+            if (offset >= data.length) {
+                return;
+            }
+            int start = (int) Math.max(0L, offset);
+            int remaining = length < 0 ? data.length - start : (int) Math.min(length, data.length - start);
+            if (remaining > 0) {
+                out.write(data, start, remaining);
+            }
+            return;
+        }
+        client.getContentStream(objectKey, offset, length, out);
+    }
+
+    @Override
+    public void deleteFromBucket(Long configId, String bucket, String objectKey) throws Exception {
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (client instanceof S3FileClient s3 && bucket != null && !bucket.isBlank()) {
+            s3.deleteFromBucket(bucket, objectKey);
+            return;
+        }
+        if (client != null) {
+            client.delete(objectKey);
+        }
+    }
+
     /**
      * Resolves the VAULT_ASSET backend through {@link IFileConfigService#getByPurpose} so the
      * image library keeps its own {@code master} selection rule completely untouched (E8).

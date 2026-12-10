@@ -4,16 +4,23 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.VaultHttpStatus;
+import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.VaultAssetRef;
+import xin.v5ai.vault.domain.VaultAssetUploadPending;
 import xin.v5ai.vault.domain.VaultSpace;
+import xin.v5ai.vault.domain.bo.VaultAssetCommitBo;
+import xin.v5ai.vault.domain.bo.VaultAssetPresignUploadBo;
+import xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.VaultAssetRefMapper;
+import xin.v5ai.vault.mapper.VaultAssetUploadPendingMapper;
 import xin.v5ai.vault.mapper.VaultSpaceMapper;
 import xin.v5ai.vault.service.IVaultAssetService;
 import xin.v5ai.vault.service.IVaultQuotaService;
@@ -26,9 +33,12 @@ import xin.v5ai.vault.util.VaultQuotaRules;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -42,32 +52,47 @@ import java.util.concurrent.ConcurrentHashMap;
 public class VaultAssetServiceImpl implements IVaultAssetService {
 
     private static final int MAX_STAGED_REFS = 4096;
+    private static final int PENDING_GC_BATCH_SIZE = 200;
 
     private final VaultAssetRefMapper refMapper;
     private final VaultSpaceMapper spaceMapper;
     private final ObjectProvider<VaultAssetStorage> storageProvider;
     private final ObjectProvider<IVaultQuotaService> quotaServiceProvider;
+    private final ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider;
+    private final ObjectProvider<VaultStorageProperties> storagePropertiesProvider;
 
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
                                  VaultSpaceMapper spaceMapper,
                                  ObjectProvider<VaultAssetStorage> storageProvider) {
-        this(refMapper, spaceMapper, storageProvider, null);
+        this(refMapper, spaceMapper, storageProvider, null, null, null);
+    }
+
+    public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
+                                 VaultSpaceMapper spaceMapper,
+                                 ObjectProvider<VaultAssetStorage> storageProvider,
+                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider) {
+        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, null, null);
     }
 
     @Autowired
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
                                  VaultSpaceMapper spaceMapper,
                                  ObjectProvider<VaultAssetStorage> storageProvider,
-                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider) {
+                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider,
+                                 ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
+                                 ObjectProvider<VaultStorageProperties> storagePropertiesProvider) {
         this.refMapper = refMapper;
         this.spaceMapper = spaceMapper;
         this.storageProvider = storageProvider;
         this.quotaServiceProvider = quotaServiceProvider;
+        this.pendingMapperProvider = pendingMapperProvider;
+        this.storagePropertiesProvider = storagePropertiesProvider;
     }
 
     /**
-     * Bridges {@code POST /assets} and {@code PUT /files} on the same node before {@code file_id}
-     * exists; cross-node or post-restart commits fall back to {@link VaultAssetStorage#lookup}.
+     * Bridges {@code POST /assets} (or direct-upload {@code POST /assets/commit}) and {@code PUT /files}
+     * on the same node before {@code file_id} exists; cross-node or post-restart commits fall back
+     * to {@link VaultAssetStorage#lookup}.
      */
     private final Map<String, VaultAssetRef> stagedRefs = new ConcurrentHashMap<>();
 
@@ -116,21 +141,183 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
             ? stored.mimeType()
             : mimeType;
 
-        VaultAssetRef ref = new VaultAssetRef();
-        ref.setVaultId(vaultId);
-        ref.setAssetId(Long.parseLong(stored.assetId()));
-        ref.setSha256(actual);
-        ref.setSizeBytes(stored.sizeBytes());
-        ref.setMimeType(resolvedMime);
-        ref.setStorageKey(stored.objectKey());
-        ref.setConfigId(configId);
-        // Config id is what reads follow (§7.4); backend is informational for diagnostics.
-        ref.setBackend(backendFor(storage));
-        if (stagedRefs.size() >= MAX_STAGED_REFS) {
-            stagedRefs.clear();
-        }
-        stagedRefs.put(stagingKey(vaultId, stored.assetId()), ref);
+        stageRef(vaultId, stored.assetId(), actual, stored.sizeBytes(), resolvedMime, stored.objectKey(), configId, backendFor(storage));
         return new StoredResult(stored.assetId(), actual, stored.sizeBytes(), false);
+    }
+
+    @Override
+    public VaultAssetPresignUploadVo presignUpload(Long userId, Long vaultId, VaultAssetPresignUploadBo bo) throws Exception {
+        requireOwnedVault(userId, vaultId);
+        long maxFileBytes = resolveMaxFileBytes(userId);
+        if (VaultQuotaRules.tooLarge(bo.getSizeBytes(), maxFileBytes)) {
+            throw new VaultBusinessException(VaultHttpStatus.PAYLOAD_TOO_LARGE, VaultErrorCodes.FILE_TOO_LARGE,
+                "单文件超过上限");
+        }
+        String declared = normalizeDeclared(bo.getSha256());
+        VaultAssetRef existing = findByHash(vaultId, declared);
+        if (existing != null) {
+            return VaultAssetPresignUploadVo.instant(
+                String.valueOf(existing.getAssetId()),
+                declared,
+                existing.getSizeBytes() == null ? bo.getSizeBytes() : existing.getSizeBytes()
+            );
+        }
+
+        String fallbackUrl = "/vault/v1/vaults/" + vaultId + "/assets";
+        VaultStorageProperties props = storageProperties();
+        VaultAssetUploadPendingMapper pendingMapper = pendingMapper();
+        VaultAssetStorage storage = storageProvider == null ? null : storageProvider.getIfAvailable();
+        if (props == null || !props.isDirectUploadEnabled() || pendingMapper == null || storage == null || !storage.supportsDirectUpload()) {
+            return VaultAssetPresignUploadVo.proxy(fallbackUrl);
+        }
+
+        String sha256Hex = stripSha256Prefix(declared);
+        Long configId = storage.targetConfigId();
+        String objectKey = storage.buildSyncObjectKey(userId, vaultId, sha256Hex);
+        int ttlSeconds = props.effectivePutExpireSeconds();
+        Optional<VaultAssetStorage.PresignPutDescriptor> presigned = storage.presignPutInBucket(
+            configId, props.getSyncBucket(), objectKey, bo.getSizeBytes(), bo.getMimeType(), ttlSeconds);
+        if (presigned.isEmpty()) {
+            return VaultAssetPresignUploadVo.proxy(fallbackUrl);
+        }
+
+        VaultAssetStorage.PresignPutDescriptor desc = presigned.get();
+        Date now = new Date();
+        Date expiresAt = new Date(now.getTime() + desc.expiresInSeconds() * 1000L);
+        String uploadId = UUID.randomUUID().toString();
+
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId(uploadId);
+        pending.setUserId(userId);
+        pending.setVaultId(vaultId);
+        pending.setScope(VaultAssetUploadPending.SCOPE_SYNC);
+        pending.setSha256(declared);
+        pending.setSizeBytes(bo.getSizeBytes());
+        pending.setMimeType(bo.getMimeType());
+        pending.setConfigId(desc.configId());
+        pending.setStorageKey(desc.objectKey());
+        pending.setVisibilityBucket("private");
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        pending.setExpiresAt(expiresAt);
+        pending.setCreateTime(now);
+        pendingMapper.insert(pending);
+
+        return VaultAssetPresignUploadVo.direct(
+            uploadId, desc.url(), desc.headers(), desc.expiresInSeconds(), desc.objectKey());
+    }
+
+    @Override
+    public StoredResult commitDirectUpload(Long userId, Long vaultId, VaultAssetCommitBo bo) throws Exception {
+        requireOwnedVault(userId, vaultId);
+        VaultAssetUploadPendingMapper pendingMapper = pendingMapper();
+        if (pendingMapper == null) {
+            throw new VaultBusinessException(VaultHttpStatus.SERVICE_UNAVAILABLE,
+                VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, "直传确认服务不可用");
+        }
+        String uploadId = bo.getUploadId() == null ? "" : bo.getUploadId().trim();
+        VaultAssetUploadPending pending = pendingMapper.selectById(uploadId);
+        if (pending == null
+            || !VaultAssetUploadPending.SCOPE_SYNC.equals(pending.getScope())
+            || !Objects.equals(pending.getUserId(), userId)
+            || !Objects.equals(pending.getVaultId(), vaultId)) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND,
+                "直传会话不存在或无权访问");
+        }
+
+        VaultAssetRef existing = findByHash(vaultId, pending.getSha256());
+        if (existing != null) {
+            if (VaultAssetUploadPending.STATUS_PENDING.equals(pending.getStatus())) {
+                pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
+                pendingMapper.updateById(pending);
+            }
+            return new StoredResult(
+                String.valueOf(existing.getAssetId()),
+                pending.getSha256(),
+                existing.getSizeBytes() == null ? pending.getSizeBytes() : existing.getSizeBytes(),
+                true
+            );
+        }
+
+        if (!VaultAssetUploadPending.STATUS_PENDING.equals(pending.getStatus())) {
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.ASSET_NOT_FOUND,
+                "直传会话已过期或已中止，请重新申请预签名");
+        }
+
+        VaultAssetStorage storage = requireStorage();
+        VaultStorageProperties props = storageProperties();
+        String syncBucket = props == null ? null : props.getSyncBucket();
+        VaultAssetStorage.StoredObjectStat stat = storage.statObject(
+            pending.getConfigId(), syncBucket, pending.getStorageKey());
+        if (!stat.exists()) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.ASSET_NOT_FOUND,
+                "对象存储中未检测到已上传文件，请重新上传");
+        }
+        if (pending.getSizeBytes() != null && pending.getSizeBytes() >= 0 && stat.sizeBytes() != pending.getSizeBytes()) {
+            safeDeleteBucket(storage, pending.getConfigId(), syncBucket, pending.getStorageKey());
+            pending.setStatus(VaultAssetUploadPending.STATUS_ABORTED);
+            pendingMapper.updateById(pending);
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.HASH_MISMATCH,
+                "实际上传文件大小与声明不一致");
+        }
+
+        VaultStoredObject stored = storage.registerDirectObject(
+            userId,
+            vaultId,
+            pending.getConfigId(),
+            pending.getStorageKey(),
+            pending.getSha256(),
+            stat.sizeBytes(),
+            pending.getMimeType(),
+            bo.getFileName()
+        );
+        stageRef(vaultId, stored.assetId(), pending.getSha256(), stored.sizeBytes(),
+            stored.mimeType(), stored.objectKey(), stored.configId(), backendFor(storage));
+
+        pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
+        pendingMapper.updateById(pending);
+
+        return new StoredResult(stored.assetId(), pending.getSha256(), stored.sizeBytes(), false);
+    }
+
+    @Override
+    @Scheduled(cron = "${vault.storage.pending-gc-cron:0 0 3 * * ?}")
+    public int cleanExpiredPendingUploads() {
+        VaultAssetUploadPendingMapper pendingMapper = pendingMapper();
+        if (pendingMapper == null) {
+            return 0;
+        }
+        VaultStorageProperties props = storageProperties();
+        long graceMs = (props == null ? 3600L : props.effectivePendingGcGraceSeconds()) * 1000L;
+        Date cutoff = new Date(System.currentTimeMillis() - graceMs);
+
+        List<VaultAssetUploadPending> expired = pendingMapper.selectList(
+            new LambdaQueryWrapper<VaultAssetUploadPending>()
+                .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING)
+                .lt(VaultAssetUploadPending::getExpiresAt, cutoff)
+                .last("LIMIT " + PENDING_GC_BATCH_SIZE)
+        );
+        if (expired == null || expired.isEmpty()) {
+            return 0;
+        }
+
+        VaultAssetStorage storage = storageProvider == null ? null : storageProvider.getIfAvailable();
+        int cleaned = 0;
+        for (VaultAssetUploadPending row : expired) {
+            boolean stillReferenced = VaultAssetUploadPending.SCOPE_SYNC.equals(row.getScope())
+                && row.getVaultId() != null
+                && findByHash(row.getVaultId(), row.getSha256()) != null;
+            if (!stillReferenced && storage != null && row.getStorageKey() != null && !row.getStorageKey().isBlank()) {
+                String bucket = resolveBucketForPending(row, props);
+                safeDeleteBucket(storage, row.getConfigId(), bucket, row.getStorageKey());
+            }
+            row.setStatus(VaultAssetUploadPending.STATUS_EXPIRED);
+            pendingMapper.updateById(row);
+            cleaned++;
+        }
+        if (cleaned > 0) {
+            log.info("[cleanExpiredPendingUploads][清理过期直传 pending 记录][count({})]", cleaned);
+        }
+        return cleaned;
     }
 
     @Override
@@ -211,12 +398,16 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
     @Override
     public VaultAssetDownload download(Long vaultId, VaultAssetRef ref) {
         VaultAssetStorage storage = requireStorage();
+        VaultStorageProperties props = storageProperties();
+        int ttl = props == null ? VaultAssetDownload.DEFAULT_TTL_SECONDS : props.effectiveGetExpireSeconds();
+        String syncBucket = props == null ? null : props.getSyncBucket();
         String proxyPath = "/vault/v1/vaults/" + vaultId + "/assets/" + ref.getAssetId() + "/content";
         try {
-            Optional<String> direct = storage.presign(ref.getConfigId(), ref.getStorageKey(),
-                VaultAssetDownload.DEFAULT_TTL_SECONDS);
+            Optional<String> direct = (syncBucket != null && !syncBucket.isBlank())
+                ? storage.presignGetInBucket(ref.getConfigId(), syncBucket, ref.getStorageKey(), ttl)
+                : storage.presign(ref.getConfigId(), ref.getStorageKey(), ttl);
             if (direct.isPresent()) {
-                return VaultAssetDownload.direct(direct.get(), VaultAssetDownload.DEFAULT_TTL_SECONDS);
+                return VaultAssetDownload.direct(direct.get(), ttl);
             }
         } catch (Exception ex) {
             // A presign failure must not block the read: proxy always works while the token is valid.
@@ -228,7 +419,13 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
 
     @Override
     public void streamTo(VaultAssetRef ref, long offset, long length, OutputStream out) throws Exception {
-        requireStorage().streamTo(ref.getConfigId(), ref.getStorageKey(), offset, length, out);
+        VaultStorageProperties props = storageProperties();
+        String syncBucket = props == null ? null : props.getSyncBucket();
+        if (syncBucket != null && !syncBucket.isBlank()) {
+            requireStorage().streamFromBucket(ref.getConfigId(), syncBucket, ref.getStorageKey(), offset, length, out);
+        } else {
+            requireStorage().streamTo(ref.getConfigId(), ref.getStorageKey(), offset, length, out);
+        }
     }
 
     @Override
@@ -248,9 +445,15 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
             log.warn("[releaseReference][存储未配置，跳过对象删除][assetId({})]", ref.getAssetId());
             return;
         }
+        VaultStorageProperties props = storageProperties();
+        String syncBucket = props == null ? null : props.getSyncBucket();
         Runnable deleteAction = () -> {
             try {
-                storage.delete(ref.getConfigId(), ref.getStorageKey());
+                if (syncBucket != null && !syncBucket.isBlank()) {
+                    storage.deleteFromBucket(ref.getConfigId(), syncBucket, ref.getStorageKey());
+                } else {
+                    storage.delete(ref.getConfigId(), ref.getStorageKey());
+                }
             } catch (Exception ex) {
                 // Metadata is already gone; an orphan sweep reclaims the object later (§6.3).
                 log.warn("[releaseReference][对象删除失败，留给孤儿回收][assetId({}) key({})] {}",
@@ -292,6 +495,43 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
         }
     }
 
+    private void stageRef(Long vaultId, String assetId, String sha256, long sizeBytes,
+                          String mimeType, String storageKey, Long configId, String backend) {
+        VaultAssetRef ref = new VaultAssetRef();
+        ref.setVaultId(vaultId);
+        ref.setAssetId(Long.parseLong(assetId));
+        ref.setSha256(sha256);
+        ref.setSizeBytes(sizeBytes);
+        ref.setMimeType(mimeType);
+        ref.setStorageKey(storageKey);
+        ref.setConfigId(configId);
+        ref.setBackend(backend);
+        if (stagedRefs.size() >= MAX_STAGED_REFS) {
+            stagedRefs.clear();
+        }
+        stagedRefs.put(stagingKey(vaultId, assetId), ref);
+    }
+
+    private VaultAssetUploadPendingMapper pendingMapper() {
+        return pendingMapperProvider == null ? null : pendingMapperProvider.getIfAvailable();
+    }
+
+    private VaultStorageProperties storageProperties() {
+        return storagePropertiesProvider == null ? null : storagePropertiesProvider.getIfAvailable();
+    }
+
+    private static String resolveBucketForPending(VaultAssetUploadPending row, VaultStorageProperties props) {
+        if (props == null) {
+            return null;
+        }
+        if (VaultAssetUploadPending.SCOPE_PUBLISH.equals(row.getScope())) {
+            return "public".equals(row.getVisibilityBucket())
+                ? props.getPublishPublicBucket()
+                : props.getPublishPrivateBucket();
+        }
+        return props.getSyncBucket();
+    }
+
     private void requireOwnedVault(Long userId, Long vaultId) {
         VaultSpace space = vaultId == null ? null : spaceMapper.selectById(vaultId);
         if (space == null || !Objects.equals(space.getUserId(), userId)) {
@@ -301,6 +541,13 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
 
     private static String stagingKey(Long vaultId, String assetId) {
         return vaultId + ":" + assetId;
+    }
+
+    private static String stripSha256Prefix(String normalized) {
+        if (normalized == null) {
+            return "";
+        }
+        return normalized.startsWith("sha256:") ? normalized.substring("sha256:".length()) : normalized;
     }
 
     private VaultAssetRef findByAssetId(Long vaultId, String assetId) {
@@ -355,6 +602,18 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
             storage.delete(configId, key);
         } catch (Exception ex) {
             log.warn("[safeDelete][清理失败][key({})] {}", key, ex.getMessage());
+        }
+    }
+
+    private static void safeDeleteBucket(VaultAssetStorage storage, Long configId, String bucket, String key) {
+        try {
+            if (bucket != null && !bucket.isBlank()) {
+                storage.deleteFromBucket(configId, bucket, key);
+            } else {
+                storage.delete(configId, key);
+            }
+        } catch (Exception ex) {
+            log.warn("[safeDeleteBucket][清理失败][bucket({}) key({})] {}", bucket, key, ex.getMessage());
         }
     }
 

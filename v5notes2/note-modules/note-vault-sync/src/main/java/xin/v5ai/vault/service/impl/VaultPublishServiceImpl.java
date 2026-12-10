@@ -16,6 +16,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.*;
 import xin.v5ai.vault.domain.bo.*;
 import xin.v5ai.vault.domain.vo.*;
@@ -25,6 +26,7 @@ import xin.v5ai.vault.moderation.ModerationRequest;
 import xin.v5ai.vault.moderation.ModerationResult;
 import xin.v5ai.vault.moderation.VaultContentModerationService;
 import xin.v5ai.vault.service.IVaultPublishService;
+import xin.v5ai.vault.service.VaultAssetStorage;
 import xin.v5ai.vault.util.VaultDomainDnsVerifier;
 import xin.v5ai.vault.util.VaultUnlockRateLimiter;
 
@@ -122,6 +124,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private final VaultPublishReportMapper reportMapper;
     private final VaultContentModerationService moderationService;
     private final DataSource dataSource;
+    private final VaultAssetStorage assetStorage;
+    private final VaultAssetUploadPendingMapper pendingMapper;
+    private final VaultStorageProperties storageProperties;
     private final ConcurrentHashMap<String, FallbackRateBucket> fallbackRateWindows = new ConcurrentHashMap<>();
 
     @Autowired
@@ -141,6 +146,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         ObjectProvider<VaultPublishReportMapper> reportMapperProvider,
         ObjectProvider<VaultContentModerationService> moderationServiceProvider,
         ObjectProvider<DataSource> dataSourceProvider,
+        ObjectProvider<VaultAssetStorage> assetStorageProvider,
+        ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
+        ObjectProvider<VaultStorageProperties> storagePropertiesProvider,
         @Value("${v5notes.vault.publish.unlock-secret:${sa-token.jwt-secret-key:}}") String configuredUnlockSecret
     ) {
         this(
@@ -162,7 +170,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null,
             reportMapperProvider != null ? reportMapperProvider.getIfAvailable() : null,
             moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null,
-            dataSourceProvider != null ? dataSourceProvider.getIfAvailable() : null
+            dataSourceProvider != null ? dataSourceProvider.getIfAvailable() : null,
+            assetStorageProvider != null ? assetStorageProvider.getIfAvailable() : null,
+            pendingMapperProvider != null ? pendingMapperProvider.getIfAvailable() : null,
+            storagePropertiesProvider != null ? storagePropertiesProvider.getIfAvailable() : null
         );
     }
 
@@ -360,6 +371,52 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultContentModerationService moderationService,
         DataSource dataSource
     ) {
+        this(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            jsonMapper,
+            dnsVerifier,
+            redissonClient,
+            configuredUnlockSecret,
+            reviewNotifier,
+            reviewLogMapper,
+            userQuotaMapper,
+            reportMapper,
+            moderationService,
+            dataSource,
+            null,
+            null,
+            null
+        );
+    }
+
+    public VaultPublishServiceImpl(
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        VaultAdminMapper adminMapper,
+        JsonMapper jsonMapper,
+        VaultDomainDnsVerifier dnsVerifier,
+        RedissonClient redissonClient,
+        String configuredUnlockSecret,
+        VaultPublishReviewNotifier reviewNotifier,
+        VaultPublishReviewLogMapper reviewLogMapper,
+        VaultUserQuotaMapper userQuotaMapper,
+        VaultPublishReportMapper reportMapper,
+        VaultContentModerationService moderationService,
+        DataSource dataSource,
+        VaultAssetStorage assetStorage,
+        VaultAssetUploadPendingMapper pendingMapper,
+        VaultStorageProperties storageProperties
+    ) {
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
         this.publishPageMapper = publishPageMapper;
@@ -378,6 +435,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         this.reportMapper = reportMapper;
         this.moderationService = moderationService;
         this.dataSource = dataSource;
+        this.assetStorage = assetStorage;
+        this.pendingMapper = pendingMapper;
+        this.storageProperties = storageProperties != null ? storageProperties : new VaultStorageProperties();
     }
 
     private static byte[] resolveUnlockSecret(String configuredSecret) {
@@ -574,9 +634,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         share.setStatus(STATUS_REVOKED);
         share.setUpdateTime(new Date());
         shareNoteMapper.updateById(share);
-        publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
-            .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
-            .eq(VaultPublishAsset::getOwnerId, share.getId()));
+        deleteOwnerAssetsAndBackingObjects(OWNER_SHARE, share.getId());
     }
 
     @Override
@@ -604,9 +662,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             share.setStatus(STATUS_REVOKED);
             share.setUpdateTime(now);
             shareNoteMapper.updateById(share);
-            publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
-                .eq(VaultPublishAsset::getOwnerType, OWNER_SHARE)
-                .eq(VaultPublishAsset::getOwnerId, share.getId()));
+            deleteOwnerAssetsAndBackingObjects(OWNER_SHARE, share.getId());
         }
         return owned.size();
     }
@@ -724,6 +780,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
         existing.setUpdateTime(now);
         publishSiteMapper.updateById(existing);
+        syncSiteAssetVisibilityAfterUpdate(existing);
         if (submittedForReview) {
             String summary = switchedFromPrivate ? "站点可见性切换为 " + visibility : "更新站点基础信息（标题/简介/路径）";
             summary = appendModerationSummary(summary, moderation);
@@ -876,9 +933,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         publishDailyStatMapper.delete(new LambdaQueryWrapper<VaultPublishDailyStat>()
             .eq(VaultPublishDailyStat::getOwnerType, OWNER_SITE)
             .eq(VaultPublishDailyStat::getOwnerId, site.getId()));
-        publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
-            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
-            .eq(VaultPublishAsset::getOwnerId, site.getId()));
+        deleteOwnerAssetsAndBackingObjects(OWNER_SITE, site.getId());
         publishSiteMapper.deleteById(site.getId());
     }
 
@@ -1533,6 +1588,19 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (asset == null || length <= 0) {
             return;
         }
+        if (VaultPublishAsset.BACKEND_OSS.equals(asset.getStorageBackend())
+            && asset.getStorageKey() != null && !asset.getStorageKey().isBlank()
+            && assetStorage != null) {
+            try {
+                String bucket = resolvePublishBucket(asset.getVisibilityBucket());
+                assetStorage.streamFromBucket(asset.getConfigId(), bucket, asset.getStorageKey(), offset, length, out);
+                return;
+            } catch (IOException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new IOException("流式读取 OSS 公开附件失败 assetId=" + asset.getId(), ex);
+            }
+        }
         byte[] inMemory = asset.getContent();
         if (inMemory != null) {
             writeByteArraySlice(inMemory, offset, length, out);
@@ -2001,14 +2069,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     private boolean replaceOwnerAssets(String ownerType, Long ownerId, List<VaultPublishAssetUploadBo> assets) {
         if (assets == null || assets.isEmpty()) {
-            int deleted = publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
-                .eq(VaultPublishAsset::getOwnerType, ownerType)
-                .eq(VaultPublishAsset::getOwnerId, ownerId));
-            return deleted > 0;
+            return deleteOwnerAssetsAndBackingObjects(ownerType, ownerId) > 0;
         }
 
         List<VaultPublishAsset> existingRows = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
-            .select(VaultPublishAsset::getId, VaultPublishAsset::getRelPath, VaultPublishAsset::getContentHash, VaultPublishAsset::getMimeType)
             .eq(VaultPublishAsset::getOwnerType, ownerType)
             .eq(VaultPublishAsset::getOwnerId, ownerId));
         Map<String, VaultPublishAsset> existingByPath = new HashMap<>();
@@ -2025,6 +2089,21 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         boolean changed = false;
         Date now = new Date();
         for (VaultPublishAssetUploadBo item : assets) {
+            String relPath = normalizeRelPath(item.getRelPath());
+            VaultPublishAsset existing = existingByPath.get(relPath);
+
+            // 客户端已通过预签名直传 + commit 落库 OSS 附件时，允许省略 contentBase64 直接保留引用
+            if (item.getContentBase64() == null || item.getContentBase64().isBlank()) {
+                if (existing != null
+                    && VaultPublishAsset.BACKEND_OSS.equals(existing.getStorageBackend())
+                    && (item.getContentHash() == null || item.getContentHash().isBlank()
+                        || normalizeSha256Prefixed(item.getContentHash()).equalsIgnoreCase(existing.getContentHash()))) {
+                    retainedPaths.add(relPath);
+                    continue;
+                }
+                throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "附件 Base64 内容不能为空");
+            }
+
             byte[] decoded;
             try {
                 decoded = Base64.getDecoder().decode(item.getContentBase64());
@@ -2039,12 +2118,10 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 && !actualHash.equalsIgnoreCase(item.getContentHash().trim())) {
                 throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "附件内容校验失败");
             }
-            String relPath = normalizeRelPath(item.getRelPath());
             String mimeType = trimToNull(item.getMimeType()) == null ? "application/octet-stream" : item.getMimeType().trim();
             validatePublishAssetSecurity(relPath, mimeType, decoded, allowedMimes);
             retainedPaths.add(relPath);
 
-            VaultPublishAsset existing = existingByPath.get(relPath);
             if (existing != null
                 && actualHash.equalsIgnoreCase(existing.getContentHash())
                 && Objects.equals(mimeType, existing.getMimeType())) {
@@ -2052,6 +2129,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
             if (existing != null && existing.getId() != null) {
                 publishAssetMapper.deleteById(existing.getId());
+                deleteBackingOssIfUnreferenced(existing);
             }
             VaultPublishAsset asset = new VaultPublishAsset();
             asset.setOwnerType(ownerType);
@@ -2060,6 +2138,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             asset.setContentHash(actualHash);
             asset.setMimeType(mimeType);
             asset.setSizeBytes((long) decoded.length);
+            asset.setStorageBackend(VaultPublishAsset.BACKEND_DB);
             asset.setContent(decoded);
             asset.setCreateTime(now);
             publishAssetMapper.insert(asset);
@@ -2069,6 +2148,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         for (Map.Entry<String, VaultPublishAsset> entry : existingByPath.entrySet()) {
             if (!retainedPaths.contains(entry.getKey()) && entry.getValue().getId() != null) {
                 publishAssetMapper.deleteById(entry.getValue().getId());
+                deleteBackingOssIfUnreferenced(entry.getValue());
                 changed = true;
             }
         }
@@ -2206,15 +2286,428 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         List<VaultPublishAsset> rows = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
             .eq(VaultPublishAsset::getOwnerType, ownerType)
             .eq(VaultPublishAsset::getOwnerId, ownerId));
-        return rows.stream().map(a -> {
-            VaultPublicAssetVo vo = new VaultPublicAssetVo();
-            vo.setRelPath(a.getRelPath());
-            vo.setContentHash(a.getContentHash());
-            vo.setMimeType(a.getMimeType());
-            vo.setSizeBytes(a.getSizeBytes());
+        return rows.stream().map(a -> toPublicAssetVo(ownerType, ownerId, a)).toList();
+    }
+
+    private VaultPublicAssetVo toPublicAssetVo(String ownerType, Long ownerId, VaultPublishAsset a) {
+        VaultPublicAssetVo vo = new VaultPublicAssetVo();
+        vo.setRelPath(a.getRelPath());
+        vo.setContentHash(a.getContentHash());
+        vo.setMimeType(a.getMimeType());
+        vo.setSizeBytes(a.getSizeBytes());
+        if (VaultPublishAsset.BACKEND_OSS.equals(a.getStorageBackend())
+            && VaultPublishAsset.BUCKET_PUBLIC.equals(a.getVisibilityBucket())
+            && a.getCdnUrl() != null && !a.getCdnUrl().isBlank()) {
+            vo.setUrl(a.getCdnUrl());
+        } else {
             vo.setUrl("/public/v1/assets/" + ownerType + "/" + ownerId + "/" + a.getContentHash());
+        }
+        return vo;
+    }
+
+    // =========================================================================
+    // Track B: 公开资源对象存储预签名直传 + CDN 分发 + 存量 DB→OSS 迁移
+    // =========================================================================
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultAssetPresignUploadVo presignPublishAsset(Long userId, VaultPublishAssetPresignBo bo) throws Exception {
+        String ownerType = bo.getOwnerType() == null ? "" : bo.getOwnerType().trim().toLowerCase(Locale.ROOT);
+        Long ownerId = parseRequiredOwnerId(bo.getOwnerId());
+        boolean publicEligible;
+        if (OWNER_SHARE.equals(ownerType)) {
+            requireShareEnabled();
+            assertUserCanPublish(userId);
+            VaultShareNote share = requireOwnedShare(userId, ownerId);
+            publicEligible = share.getPasswordHash() == null && share.getExpiresAt() == null;
+        } else if (OWNER_SITE.equals(ownerType)) {
+            requireSitePublishEnabled();
+            assertUserCanPublish(userId);
+            VaultPublishSite site = requireOwnedSite(userId, ownerId);
+            publicEligible = "public".equals(site.getVisibility()) && site.getPasswordHash() == null;
+        } else {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "不支持的 ownerType");
+        }
+
+        if (bo.getSizeBytes() < 0 || bo.getSizeBytes() > MAX_ASSET_BYTES) {
+            throw new VaultBusinessException(413, VaultErrorCodes.FILE_TOO_LARGE, "单个发布附件不能超过 10MB");
+        }
+        String relPath = normalizeRelPath(bo.getRelPath());
+        String normalizedHash = normalizeSha256Prefixed(bo.getContentHash());
+        String mimeType = trimToNull(bo.getMimeType()) == null ? "application/octet-stream" : bo.getMimeType().trim();
+        validatePublishAssetSecurity(relPath, mimeType, null, resolveAllowedAssetMimes());
+
+        // 同归属 + 同路径 + 同内容且已在 OSS，直接秒传
+        VaultPublishAsset existing = publishAssetMapper.selectOne(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, ownerType)
+            .eq(VaultPublishAsset::getOwnerId, ownerId)
+            .eq(VaultPublishAsset::getRelPath, relPath)
+            .eq(VaultPublishAsset::getContentHash, normalizedHash)
+            .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
+            .last("LIMIT 1"));
+        if (existing != null) {
+            VaultAssetPresignUploadVo vo = VaultAssetPresignUploadVo.instant(
+                String.valueOf(existing.getId()),
+                existing.getContentHash(),
+                existing.getSizeBytes() == null ? bo.getSizeBytes() : existing.getSizeBytes()
+            );
+            vo.setCdnUrl(existing.getCdnUrl());
             return vo;
-        }).toList();
+        }
+
+        if (assetStorage == null || pendingMapper == null
+            || !storageProperties.isDirectUploadEnabled()
+            || !assetStorage.supportsDirectUpload()) {
+            return VaultAssetPresignUploadVo.proxy(null);
+        }
+
+        String visibilityBucket = publicEligible ? VaultPublishAsset.BUCKET_PUBLIC : VaultPublishAsset.BUCKET_PRIVATE;
+        String targetBucket = resolvePublishBucket(visibilityBucket);
+        String storageKey = buildPublishObjectKey(ownerType, ownerId, normalizedHash, relPath);
+        Long configId = assetStorage.targetConfigId();
+        int ttl = storageProperties.effectivePutExpireSeconds();
+
+        Optional<VaultAssetStorage.PresignPutDescriptor> presignOpt = assetStorage.presignPutInBucket(
+            configId, targetBucket, storageKey, bo.getSizeBytes(), mimeType, ttl);
+        if (presignOpt.isEmpty()) {
+            return VaultAssetPresignUploadVo.proxy(null);
+        }
+        VaultAssetStorage.PresignPutDescriptor desc = presignOpt.get();
+        String uploadId = UUID.randomUUID().toString().replace("-", "");
+        Date now = new Date();
+        Date expiresAt = new Date(now.getTime() + desc.expiresInSeconds() * 1000L);
+
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId(uploadId);
+        pending.setUserId(userId);
+        pending.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pending.setOwnerType(ownerType);
+        pending.setOwnerId(ownerId);
+        pending.setRelPath(relPath);
+        pending.setSha256(normalizedHash);
+        pending.setSizeBytes(bo.getSizeBytes());
+        pending.setMimeType(mimeType);
+        pending.setConfigId(desc.configId() != null ? desc.configId() : configId);
+        pending.setStorageKey(desc.objectKey() != null ? desc.objectKey() : storageKey);
+        pending.setVisibilityBucket(visibilityBucket);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        pending.setExpiresAt(expiresAt);
+        pending.setCreateTime(now);
+        pendingMapper.insert(pending);
+
+        return VaultAssetPresignUploadVo.direct(
+            uploadId, desc.url(), desc.headers(), desc.expiresInSeconds(), pending.getStorageKey());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public VaultPublicAssetVo commitPublishAsset(Long userId, VaultPublishAssetCommitBo bo) throws Exception {
+        if (assetStorage == null || pendingMapper == null) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.NOT_FOUND, "当前未启用对象存储直传");
+        }
+        VaultAssetUploadPending pending = pendingMapper.selectById(bo.getUploadId().trim());
+        if (pending == null
+            || !Objects.equals(pending.getUserId(), userId)
+            || !VaultAssetUploadPending.SCOPE_PUBLISH.equals(pending.getScope())) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "上传会话不存在或无权访问");
+        }
+
+        if (VaultAssetUploadPending.STATUS_COMMITTED.equals(pending.getStatus())) {
+            VaultPublishAsset committed = publishAssetMapper.selectOne(new LambdaQueryWrapper<VaultPublishAsset>()
+                .eq(VaultPublishAsset::getOwnerType, pending.getOwnerType())
+                .eq(VaultPublishAsset::getOwnerId, pending.getOwnerId())
+                .eq(VaultPublishAsset::getRelPath, pending.getRelPath())
+                .last("LIMIT 1"));
+            if (committed != null) {
+                return toPublicAssetVo(pending.getOwnerType(), pending.getOwnerId(), committed);
+            }
+        }
+        if (!VaultAssetUploadPending.STATUS_PENDING.equals(pending.getStatus())) {
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.CONFLICT, "上传会话已失效");
+        }
+        if (pending.getExpiresAt() != null && pending.getExpiresAt().before(new Date())) {
+            pending.setStatus(VaultAssetUploadPending.STATUS_EXPIRED);
+            pendingMapper.updateById(pending);
+            throw new VaultBusinessException(410, VaultErrorCodes.NOT_FOUND, "预签名上传已过期，请重新申请");
+        }
+
+        String targetBucket = resolvePublishBucket(pending.getVisibilityBucket());
+        VaultAssetStorage.StoredObjectStat stat = assetStorage.statObject(
+            pending.getConfigId(), targetBucket, pending.getStorageKey());
+        if (stat == null || !stat.exists()) {
+            throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "对象尚未上传到存储端");
+        }
+        if (stat.sizeBytes() >= 0 && pending.getSizeBytes() != null && stat.sizeBytes() != pending.getSizeBytes()) {
+            pending.setStatus(VaultAssetUploadPending.STATUS_ABORTED);
+            pendingMapper.updateById(pending);
+            try {
+                assetStorage.deleteFromBucket(pending.getConfigId(), targetBucket, pending.getStorageKey());
+            } catch (Exception ex) {
+                log.warn("清理大小不匹配的公开直传对象失败 key={}: {}", pending.getStorageKey(), ex.getMessage());
+            }
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "上传对象大小与声明不符");
+        }
+
+        VaultPublishAsset existing = publishAssetMapper.selectOne(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, pending.getOwnerType())
+            .eq(VaultPublishAsset::getOwnerId, pending.getOwnerId())
+            .eq(VaultPublishAsset::getRelPath, pending.getRelPath())
+            .last("LIMIT 1"));
+        if (existing != null && existing.getId() != null) {
+            publishAssetMapper.deleteById(existing.getId());
+            if (!Objects.equals(existing.getStorageKey(), pending.getStorageKey())) {
+                deleteBackingOssIfUnreferenced(existing);
+            }
+        }
+
+        String cdnUrl = VaultPublishAsset.BUCKET_PUBLIC.equals(pending.getVisibilityBucket())
+            ? storageProperties.buildPublicCdnUrl(pending.getStorageKey())
+            : null;
+
+        VaultPublishAsset asset = new VaultPublishAsset();
+        asset.setOwnerType(pending.getOwnerType());
+        asset.setOwnerId(pending.getOwnerId());
+        asset.setRelPath(pending.getRelPath());
+        asset.setContentHash(pending.getSha256());
+        asset.setMimeType(pending.getMimeType());
+        asset.setSizeBytes(pending.getSizeBytes());
+        asset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        asset.setConfigId(pending.getConfigId());
+        asset.setStorageKey(pending.getStorageKey());
+        asset.setVisibilityBucket(pending.getVisibilityBucket());
+        asset.setCdnUrl(cdnUrl);
+        asset.setContent(null);
+        asset.setCreateTime(new Date());
+        publishAssetMapper.insert(asset);
+
+        pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
+        pendingMapper.updateById(pending);
+
+        return toPublicAssetVo(pending.getOwnerType(), pending.getOwnerId(), asset);
+    }
+
+    @Override
+    public Optional<PublicAssetRedirect> resolvePublicAssetRedirect(VaultPublishAsset asset) {
+        if (asset == null
+            || !VaultPublishAsset.BACKEND_OSS.equals(asset.getStorageBackend())
+            || asset.getStorageKey() == null || asset.getStorageKey().isBlank()) {
+            return Optional.empty();
+        }
+        if (VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket())
+            && asset.getCdnUrl() != null && !asset.getCdnUrl().isBlank()) {
+            return Optional.of(new PublicAssetRedirect(asset.getCdnUrl(), true));
+        }
+        if (assetStorage == null) {
+            return Optional.empty();
+        }
+        try {
+            String bucket = resolvePublishBucket(asset.getVisibilityBucket());
+            int ttl = storageProperties.effectiveGetExpireSeconds();
+            Optional<String> signed = assetStorage.presignGetInBucket(
+                asset.getConfigId(), bucket, asset.getStorageKey(), ttl);
+            return signed.map(url -> new PublicAssetRedirect(url, false));
+        } catch (Exception ex) {
+            log.warn("生成公开附件预签名跳转 URL 失败 assetId={}, key={}: {}",
+                asset.getId(), asset.getStorageKey(), ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public PublishAssetMigrationResult migrateDbAssetsToOss(int batchSize) {
+        if (assetStorage == null || !assetStorage.supportsDirectUpload()) {
+            return new PublishAssetMigrationResult(0, 0, 0);
+        }
+        int limit = Math.max(1, Math.min(200, batchSize <= 0 ? 50 : batchSize));
+        List<VaultPublishAsset> rows = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .and(w -> w.eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_DB)
+                .or().isNull(VaultPublishAsset::getStorageBackend))
+            .last("LIMIT " + limit));
+        if (rows == null || rows.isEmpty()) {
+            return new PublishAssetMigrationResult(0, 0, 0);
+        }
+        int scanned = rows.size();
+        int migrated = 0;
+        int failed = 0;
+        Long configId = assetStorage.targetConfigId();
+        for (VaultPublishAsset row : rows) {
+            try {
+                byte[] content = publishAssetMapper.selectContentById(row.getId());
+                if (content == null) {
+                    failed++;
+                    continue;
+                }
+                boolean publicEligible = isOwnerPublicEligible(row.getOwnerType(), row.getOwnerId());
+                String visibilityBucket = publicEligible ? VaultPublishAsset.BUCKET_PUBLIC : VaultPublishAsset.BUCKET_PRIVATE;
+                String targetBucket = resolvePublishBucket(visibilityBucket);
+                String storageKey = buildPublishObjectKey(row.getOwnerType(), row.getOwnerId(), row.getContentHash(), row.getRelPath());
+                String mimeType = trimToNull(row.getMimeType()) == null ? "application/octet-stream" : row.getMimeType().trim();
+                assetStorage.putBytesInBucket(configId, targetBucket, storageKey, content, mimeType);
+
+                String cdnUrl = VaultPublishAsset.BUCKET_PUBLIC.equals(visibilityBucket)
+                    ? storageProperties.buildPublicCdnUrl(storageKey)
+                    : null;
+                publishAssetMapper.update(null, new LambdaUpdateWrapper<VaultPublishAsset>()
+                    .eq(VaultPublishAsset::getId, row.getId())
+                    .set(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
+                    .set(VaultPublishAsset::getConfigId, configId)
+                    .set(VaultPublishAsset::getStorageKey, storageKey)
+                    .set(VaultPublishAsset::getVisibilityBucket, visibilityBucket)
+                    .set(VaultPublishAsset::getCdnUrl, cdnUrl)
+                    .set(VaultPublishAsset::getContent, null));
+                migrated++;
+            } catch (Exception ex) {
+                failed++;
+                log.warn("迁移公开附件到 OSS 失败 assetId={}: {}", row.getId(), ex.getMessage());
+            }
+        }
+        return new PublishAssetMigrationResult(scanned, migrated, failed);
+    }
+
+    private int deleteOwnerAssetsAndBackingObjects(String ownerType, Long ownerId) {
+        List<VaultPublishAsset> existing = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, ownerType)
+            .eq(VaultPublishAsset::getOwnerId, ownerId));
+        int deleted = publishAssetMapper.delete(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, ownerType)
+            .eq(VaultPublishAsset::getOwnerId, ownerId));
+        if (existing != null) {
+            for (VaultPublishAsset asset : existing) {
+                deleteBackingOssIfUnreferenced(asset);
+            }
+        }
+        return deleted;
+    }
+
+    private void deleteBackingOssIfUnreferenced(VaultPublishAsset asset) {
+        if (asset == null
+            || assetStorage == null
+            || !VaultPublishAsset.BACKEND_OSS.equals(asset.getStorageBackend())
+            || asset.getStorageKey() == null || asset.getStorageKey().isBlank()) {
+            return;
+        }
+        try {
+            Long remaining = publishAssetMapper.selectCount(new LambdaQueryWrapper<VaultPublishAsset>()
+                .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
+                .eq(VaultPublishAsset::getStorageKey, asset.getStorageKey()));
+            if (remaining != null && remaining > 0L) {
+                return;
+            }
+            String bucket = resolvePublishBucket(asset.getVisibilityBucket());
+            assetStorage.deleteFromBucket(asset.getConfigId(), bucket, asset.getStorageKey());
+        } catch (Exception ex) {
+            log.warn("删除公开附件 OSS 对象失败 key={}: {}", asset.getStorageKey(), ex.getMessage());
+        }
+    }
+
+    private void syncSiteAssetVisibilityAfterUpdate(VaultPublishSite site) {
+        if (site == null || site.getId() == null) {
+            return;
+        }
+        boolean publicEligible = "public".equals(site.getVisibility()) && site.getPasswordHash() == null;
+        List<VaultPublishAsset> ossAssets = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
+            .eq(VaultPublishAsset::getOwnerId, site.getId())
+            .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS));
+        if (ossAssets == null || ossAssets.isEmpty()) {
+            return;
+        }
+        boolean sameBucket = Objects.equals(
+            trimToNull(storageProperties.getPublishPublicBucket()),
+            trimToNull(storageProperties.getPublishPrivateBucket())
+        );
+        for (VaultPublishAsset asset : ossAssets) {
+            if (!publicEligible) {
+                if (VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket())
+                    || (asset.getCdnUrl() != null && !asset.getCdnUrl().isBlank())) {
+                    publishAssetMapper.update(null, new LambdaUpdateWrapper<VaultPublishAsset>()
+                        .eq(VaultPublishAsset::getId, asset.getId())
+                        .set(VaultPublishAsset::getVisibilityBucket, VaultPublishAsset.BUCKET_PRIVATE)
+                        .set(VaultPublishAsset::getCdnUrl, null));
+                }
+            } else if (sameBucket && storageProperties.hasPublishCdn()) {
+                String newCdnUrl = storageProperties.buildPublicCdnUrl(asset.getStorageKey());
+                if (!VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket())
+                    || !Objects.equals(asset.getCdnUrl(), newCdnUrl)) {
+                    publishAssetMapper.update(null, new LambdaUpdateWrapper<VaultPublishAsset>()
+                        .eq(VaultPublishAsset::getId, asset.getId())
+                        .set(VaultPublishAsset::getVisibilityBucket, VaultPublishAsset.BUCKET_PUBLIC)
+                        .set(VaultPublishAsset::getCdnUrl, newCdnUrl));
+                }
+            }
+        }
+    }
+
+    private boolean isOwnerPublicEligible(String ownerType, Long ownerId) {
+        if (OWNER_SHARE.equals(ownerType)) {
+            VaultShareNote share = shareNoteMapper.selectById(ownerId);
+            return share != null && share.getPasswordHash() == null && share.getExpiresAt() == null;
+        }
+        if (OWNER_SITE.equals(ownerType)) {
+            VaultPublishSite site = publishSiteMapper.selectById(ownerId);
+            return site != null && "public".equals(site.getVisibility()) && site.getPasswordHash() == null;
+        }
+        return false;
+    }
+
+    private String resolvePublishBucket(String visibilityBucket) {
+        if (VaultPublishAsset.BUCKET_PUBLIC.equals(visibilityBucket)) {
+            return trimToNull(storageProperties.getPublishPublicBucket());
+        }
+        return trimToNull(storageProperties.getPublishPrivateBucket());
+    }
+
+    private static String buildPublishObjectKey(String ownerType, Long ownerId, String contentHash, String relPath) {
+        String hex = stripSha256Prefix(contentHash);
+        String two = hex.length() >= 2 ? hex.substring(0, 2) : "00";
+        String ext = extractSafeExtension(relPath);
+        return "publish/" + ownerType + "/" + ownerId + "/" + two + "/" + hex + ext;
+    }
+
+    private static String extractSafeExtension(String relPath) {
+        if (relPath == null || relPath.isBlank()) {
+            return "";
+        }
+        int slash = relPath.lastIndexOf('/');
+        String fileName = slash >= 0 ? relPath.substring(slash + 1) : relPath;
+        int dot = fileName.lastIndexOf('.');
+        if (dot <= 0 || dot >= fileName.length() - 1) {
+            return "";
+        }
+        String ext = fileName.substring(dot + 1).toLowerCase(Locale.ROOT);
+        if (ext.length() > 12 || !ext.matches("^[a-z0-9]+$")) {
+            return "";
+        }
+        return "." + ext;
+    }
+
+    private static Long parseRequiredOwnerId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerId 不能为空");
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "ownerId 格式无效");
+        }
+    }
+
+    private static String normalizeSha256Prefixed(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "contentHash 不能为空");
+        }
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
+        String hex = trimmed.startsWith("sha256:") ? trimmed.substring(7) : trimmed;
+        if (hex.length() != 64 || !hex.matches("^[0-9a-f]{64}$")) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "contentHash 必须为 64 位 SHA-256 十六进制");
+        }
+        return "sha256:" + hex;
+    }
+
+    private static String stripSha256Prefix(String raw) {
+        if (raw == null) return "00";
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
+        return trimmed.startsWith("sha256:") ? trimmed.substring(7) : trimmed;
     }
 
     private VaultShareVo toShareVo(VaultShareNote share) {

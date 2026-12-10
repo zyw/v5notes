@@ -156,6 +156,19 @@ public class VaultPublicReadController {
             firstNonBlank(accessKeyHeader, accessKeyParam),
             currentUserIdOrNull()
         );
+        java.util.Optional<IVaultPublishService.PublicAssetRedirect> redirect =
+            publishService.resolvePublicAssetRedirect(asset);
+        if (redirect.isPresent()) {
+            IVaultPublishService.PublicAssetRedirect target = redirect.get();
+            CacheControl redirectCache = target.immutablePublic()
+                ? CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable()
+                : CacheControl.noStore().cachePrivate();
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FOUND)
+                .header(HttpHeaders.LOCATION, target.location())
+                .cacheControl(redirectCache)
+                .header("X-Content-Type-Options", "nosniff")
+                .build();
+        }
         boolean inlineSafe = isInlineSafeMime(asset.getMimeType());
         MediaType mediaType = MediaType.APPLICATION_OCTET_STREAM;
         if (inlineSafe) {

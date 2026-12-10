@@ -377,11 +377,14 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     // failed commit is cheap: the server deduplicates by content hash and returns the same id.
     let asset: { assetId: string; sizeBytes: number } | undefined
     if (file.kind === 'asset' && file.bytes) {
-      const uploaded = await api.uploadAsset(vaultId, {
+      const uploadPayload = {
         bytes: file.bytes,
         sha256: file.hash,
         fileName: leafName(file.displayPath),
-      })
+      }
+      const uploaded = typeof api.uploadAssetSmart === 'function'
+        ? await api.uploadAssetSmart(vaultId, uploadPayload)
+        : await api.uploadAsset(vaultId, uploadPayload)
       asset = { assetId: uploaded.assetId, sizeBytes: uploaded.sizeBytes }
     }
 

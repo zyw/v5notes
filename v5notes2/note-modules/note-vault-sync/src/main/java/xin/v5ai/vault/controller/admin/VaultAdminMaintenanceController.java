@@ -26,6 +26,8 @@ import xin.v5ai.vault.service.IVaultAdminService;
 public class VaultAdminMaintenanceController extends BaseController {
 
     private final IVaultAdminService adminService;
+    private final org.springframework.beans.factory.ObjectProvider<xin.v5ai.vault.service.IVaultAssetService> assetServiceProvider;
+    private final org.springframework.beans.factory.ObjectProvider<xin.v5ai.vault.service.IVaultPublishService> publishServiceProvider;
 
     @SaCheckPermission("vault:maintenance:run")
     @GetMapping("/stats")
@@ -47,5 +49,28 @@ public class VaultAdminMaintenanceController extends BaseController {
     @PostMapping("/cleanup-tombstones")
     public R<VaultCleanupResultVo> cleanupTombstones() {
         return R.ok(adminService.cleanupExpiredTombstones());
+    }
+
+    @SaCheckPermission("vault:maintenance:run")
+    @Log(title = "Vault直传待确认记录清理", businessType = BusinessType.CLEAN)
+    @RepeatSubmit()
+    @PostMapping("/cleanup-pending-uploads")
+    public R<java.util.Map<String, Integer>> cleanupPendingUploads() {
+        xin.v5ai.vault.service.IVaultAssetService assetService = assetServiceProvider.getIfAvailable();
+        int cleaned = assetService == null ? 0 : assetService.cleanExpiredPendingUploads();
+        return R.ok(java.util.Map.of("cleanedCount", cleaned));
+    }
+
+    @SaCheckPermission("vault:maintenance:run")
+    @Log(title = "Vault公开附件迁移至对象存储", businessType = BusinessType.UPDATE)
+    @RepeatSubmit()
+    @PostMapping("/migrate-publish-assets")
+    public R<xin.v5ai.vault.service.IVaultPublishService.PublishAssetMigrationResult> migratePublishAssets(
+        @org.springframework.web.bind.annotation.RequestParam(value = "batchSize", defaultValue = "100") int batchSize) {
+        xin.v5ai.vault.service.IVaultPublishService publishService = publishServiceProvider.getIfAvailable();
+        if (publishService == null) {
+            return R.ok(new xin.v5ai.vault.service.IVaultPublishService.PublishAssetMigrationResult(0, 0, 0));
+        }
+        return R.ok(publishService.migrateDbAssetsToOss(batchSize));
     }
 }

@@ -132,6 +132,126 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
         return client.presignGetUrl(objectKey, Duration.ofSeconds(second));
     }
 
+    /**
+     * 生成指定存储桶（为空则使用默认桶）的临时下载预签名 URL。
+     */
+    public String getBucketPresignGetUrl(String bucket, String objectKey, int second) {
+        if (StrUtil.isBlank(bucket)) {
+            return client.presignGetUrl(objectKey, Duration.ofSeconds(second));
+        }
+        return client.bucketPresignGetUrl(bucket.trim(), objectKey, Duration.ofSeconds(second));
+    }
+
+    /**
+     * 生成指定存储桶（为空则使用默认桶）的预签名 PUT 上传 URL。
+     */
+    public String getBucketPresignPutUrl(String bucket, String objectKey, int second, java.util.Map<String, String> metadata) {
+        java.util.Map<String, String> safeMeta = metadata == null ? java.util.Collections.emptyMap() : metadata;
+        if (StrUtil.isBlank(bucket)) {
+            return client.presignPutUrl(objectKey, Duration.ofSeconds(second), safeMeta);
+        }
+        return client.bucketPresignPutUrl(bucket.trim(), objectKey, Duration.ofSeconds(second), safeMeta);
+    }
+
+    /**
+     * 将字节直接写入指定存储桶（为空则使用默认桶）。
+     */
+    public void uploadToBucket(String bucket, String objectKey, byte[] content) {
+        try {
+            if (StrUtil.isBlank(bucket)) {
+                client.upload(objectKey, content);
+            } else {
+                client.bucketUpload(bucket.trim(), objectKey, content);
+            }
+        } catch (S3StorageException ex) {
+            throw translateException(ex);
+        }
+    }
+
+    /**
+     * 删除指定存储桶（为空则使用默认桶）中的对象。
+     */
+    public void deleteFromBucket(String bucket, String objectKey) {
+        try {
+            if (StrUtil.isBlank(bucket)) {
+                client.delete(objectKey);
+            } else {
+                client.bucketDelete(bucket.trim(), objectKey);
+            }
+        } catch (S3StorageException ex) {
+            throw translateException(ex);
+        }
+    }
+
+    /**
+     * 从指定存储桶（为空则使用默认桶）下载对象到输出流。
+     */
+    public void downloadFromBucket(String bucket, String objectKey, java.io.OutputStream out) {
+        try {
+            if (StrUtil.isBlank(bucket)) {
+                client.download(objectKey, out);
+            } else {
+                client.bucketDownload(bucket.trim(), objectKey, out);
+            }
+        } catch (S3StorageException ex) {
+            throw translateException(ex);
+        }
+    }
+
+    /**
+     * 探测对象是否存在并读取其总字节数与 ETag（基于 Range: bytes=0-0，避免拉取完整对象体）。
+     */
+    public record ObjectStat(boolean exists, long sizeBytes, String eTag) {
+    }
+
+    public ObjectStat statObject(String bucket, String objectKey) {
+        String targetBucket = StrUtil.isBlank(bucket) ? client.config().bucket() : bucket.trim();
+        try {
+            var responseBytes = client.doCustomDownload(
+                req -> req.bucket(targetBucket).key(objectKey).range("bytes=0-0"),
+                software.amazon.awssdk.core.async.AsyncResponseTransformer.toBytes(),
+                java.util.Collections.emptyList()
+            );
+            var resp = responseBytes.response();
+            long size = parseTotalSizeFromContentRange(resp.contentRange(), resp.contentLength());
+            return new ObjectStat(true, size, resp.eTag());
+        } catch (Exception ex) {
+            for (Throwable cur = ex; cur != null; cur = cur.getCause() == cur ? null : cur.getCause()) {
+                if (cur instanceof software.amazon.awssdk.services.s3.model.NoSuchKeyException) {
+                    return new ObjectStat(false, 0L, null);
+                }
+                if (cur instanceof S3Exception s3Ex) {
+                    int status = s3Ex.statusCode();
+                    String code = s3Ex.awsErrorDetails() != null ? s3Ex.awsErrorDetails().errorCode() : null;
+                    if (status == 404 || "NoSuchKey".equalsIgnoreCase(code)) {
+                        return new ObjectStat(false, 0L, null);
+                    }
+                    if (status == 416 || "InvalidRange".equalsIgnoreCase(code)) {
+                        return new ObjectStat(true, 0L, null);
+                    }
+                }
+            }
+            if (ex instanceof S3StorageException s3StorageEx) {
+                throw translateException(s3StorageEx);
+            }
+            throw ex;
+        }
+    }
+
+    private static long parseTotalSizeFromContentRange(String contentRange, Long fallbackLength) {
+        if (StrUtil.isNotBlank(contentRange)) {
+            int slash = contentRange.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < contentRange.length()) {
+                try {
+                    return Long.parseLong(contentRange.substring(slash + 1).trim());
+                } catch (NumberFormatException ignored) {
+                    // fall through
+                }
+            }
+        }
+        return fallbackLength == null ? 0L : fallbackLength;
+    }
+
     private static boolean isCloudEndpoint(String endpoint) {
         return StrUtil.containsAny(endpoint, S3FileClientConfig.ENDPOINT_ALIYUN,
             S3FileClientConfig.ENDPOINT_TENCENT, S3FileClientConfig.ENDPOINT_QINIU);
