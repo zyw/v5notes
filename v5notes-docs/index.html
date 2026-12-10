@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V5Notes 用户手册与开发文档</title>
+<meta name="description" content="V5Notes 官方文档中心：Vault 客户端、Cloud 客户端、管理后台使用手册，服务端与客户端部署手册，以及二次开发与 Vault 插件开发手册。">
+<meta name="theme-color" content="#fbf9f3">
+<script>
+(function(){
+  try{
+    var k='v5notes-site-theme';
+    var q=new URLSearchParams(location.search).get('theme');
+    var m=(q==='light'||q==='dark'||q==='auto')?q:(localStorage.getItem(k)||'auto');
+    var d=window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var t=m==='auto'?(d?'dark':'light'):m;
+    var h=document.documentElement;
+    h.setAttribute('data-theme-mode',m);
+    h.setAttribute('data-theme',t);
+    h.style.colorScheme=t;
+  }catch(e){}
+})();
+</script>
+<style>
+:root{
+  --paper:#fbf9f3;
+  --canvas:#f4f1e8;
+  --white:#fffefa;
+  --ink:#26332c;
+  --ink-2:#40514a;
+  --muted:#5d6d63;
+  --line:#e3e0d6;
+  --line-soft:#edeade;
+  --accent:#315b4a;
+  --accent-hover:#244636;
+  --mint:#2fa9a4;
+  --serif:'Songti SC','Noto Serif SC','Source Han Serif SC',serif;
+  --sans:'PingFang SC','Hiragino Sans GB','Noto Sans SC',sans-serif;
+  --mono:'SF Mono',ui-monospace,Menlo,monospace;
+}
+html[data-theme="dark"]{
+  --paper:#0b1411;
+  --canvas:#0f1c18;
+  --white:#101d18;
+  --ink:#eef2ec;
+  --ink-2:#c2d0c7;
+  --muted:#9fb0a6;
+  --line:rgba(233,238,232,.12);
+  --line-soft:rgba(233,238,232,.07);
+  --accent:#4fbf94;
+  --accent-hover:#74d3ad;
+  --mint:#4fbf94;
+  --serif:'PingFang SC','Hiragino Sans GB','Noto Sans SC',-apple-system,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--paper);color:var(--ink);
+  font-family:var(--sans);font-size:16px;line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* header */
+.topbar{
+  position:sticky;top:0;z-index:40;height:68px;
+  background:var(--paper);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;padding:0 28px;gap:16px;
+}
+html[data-theme="dark"] .topbar{
+  background:rgba(11,20,17,.88);backdrop-filter:blur(14px);
+}
+.top-left{display:flex;align-items:center;gap:14px}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);font-weight:600;font-size:16px}
+.brand:hover{text-decoration:none}
+.brand-badge{
+  font-family:var(--mono);font-size:12px;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--line);color:var(--muted);font-weight:400;
+}
+.top-right{display:flex;align-items:center;gap:14px}
+.top-link{font-size:14px;color:var(--ink-2);padding:6px 10px;border-radius:6px}
+.top-link:hover{color:var(--ink);background:var(--canvas);text-decoration:none}
+.theme-btn,.menu-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);
+  background:transparent;color:var(--ink-2);font:inherit;font-size:13.5px;cursor:pointer;
+}
+.theme-btn:hover,.menu-btn:hover{color:var(--ink);border-color:var(--muted)}
+.menu-btn{display:none}
+
+/* layout */
+.shell{
+  max-width:1360px;margin:0 auto;
+  display:grid;grid-template-columns:270px minmax(0,1fr) 220px;gap:0;
+  min-height:calc(100vh - 68px);
+}
+.sidebar{
+  position:sticky;top:68px;height:calc(100vh - 68px);overflow-y:auto;
+  border-right:1px solid var(--line);padding:24px 18px 40px;
+}
+.nav-group{margin-bottom:24px}
+.nav-group-title{
+  font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--muted);
+  padding:0 10px 8px;text-transform:uppercase;
+}
+.nav-item{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:8px 10px;border-radius:6px;color:var(--ink-2);font-size:14.5px;line-height:1.45;
+  margin-bottom:2px;transition:background .15s ease,color .15s ease;
+}
+.nav-item:hover{background:var(--canvas);color:var(--ink);text-decoration:none}
+.nav-item.is-active{background:rgba(49,91,74,.11);color:var(--accent);font-weight:500}
+html[data-theme="dark"] .nav-item.is-active{background:rgba(79,191,148,.14)}
+.pill{
+  font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:999px;
+  background:var(--canvas);color:var(--muted);
+}
+
+/* content */
+.doc-main{padding:44px 56px 96px;min-width:0}
+.doc-article{max-width:780px;margin:0 auto}
+.doc-article h1{
+  font-family:var(--serif);font-weight:500;font-size:clamp(28px,3vw,36px);
+  line-height:1.3;margin:0 0 20px;padding-bottom:16px;border-bottom:1px solid var(--line);
+}
+.doc-article h2{
+  font-family:var(--serif);font-weight:500;font-size:23px;line-height:1.4;
+  margin:40px 0 14px;padding-top:8px;scroll-margin-top:84px;
+}
+.doc-article h3{
+  font-size:18px;font-weight:600;line-height:1.45;
+  margin:28px 0 10px;scroll-margin-top:84px;
+}
+.doc-article h4{font-size:16px;font-weight:600;margin:20px 0 8px}
+.doc-article p{margin:0 0 16px;color:var(--ink-2)}
+.doc-article strong{color:var(--ink);font-weight:600}
+.doc-article ul,.doc-article ol{margin:0 0 18px;padding-left:24px;color:var(--ink-2)}
+.doc-article li{margin-bottom:6px}
+.doc-article hr{border:0;border-top:1px solid var(--line);margin:28px 0}
+.doc-article blockquote{
+  margin:18px 0;padding:12px 18px;border-left:3px solid var(--accent);
+  background:var(--canvas);border-radius:0 6px 6px 0;color:var(--ink-2);
+}
+.doc-article blockquote p:last-child{margin-bottom:0}
+.doc-article code{
+  font-family:var(--mono);font-size:.87em;
+  background:var(--canvas);padding:2px 6px;border-radius:4px;color:var(--ink);
+}
+.code-wrap{position:relative;margin:18px 0}
+.doc-article pre{
+  margin:0;padding:18px 20px;background:var(--canvas);border:1px solid var(--line);
+  border-radius:8px;overflow-x:auto;font-family:var(--mono);font-size:13.5px;line-height:1.75;
+}
+html[data-theme="dark"] .doc-article pre{background:#08120e}
+.doc-article pre code{background:transparent;padding:0;font-size:inherit}
+.copy-btn{
+  position:absolute;top:10px;right:10px;height:28px;padding:0 10px;
+  border-radius:6px;border:1px solid var(--line);background:var(--paper);
+  color:var(--muted);font-family:var(--sans);font-size:12px;cursor:pointer;
+}
+.copy-btn:hover{color:var(--ink);border-color:var(--muted)}
+.table-wrap{overflow-x:auto;margin:20px 0}
+.doc-article table{width:100%;border-collapse:collapse;font-size:14.5px}
+.doc-article th,.doc-article td{
+  text-align:left;padding:10px 14px;border:1px solid var(--line);vertical-align:top;
+}
+.doc-article th{background:var(--canvas);font-weight:600;color:var(--ink)}
+.doc-article td{color:var(--ink-2)}
+
+.doc-pager{
+  max-width:780px;margin:48px auto 0;padding-top:24px;border-top:1px solid var(--line);
+  display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+}
+.pager-link{
+  display:flex;flex-direction:column;padding:12px 16px;border:1px solid var(--line);
+  border-radius:8px;min-width:210px;color:var(--ink);
+}
+.pager-link:hover{border-color:var(--accent);text-decoration:none}
+.pager-dir{font-size:12px;color:var(--muted);margin-bottom:2px}
+.pager-title{font-size:14.5px;font-weight:500;color:var(--accent)}
+
+/* toc */
+.toc{
+  position:sticky;top:68px;height:calc(100vh - 68px);overflow-y:auto;
+  padding:28px 18px;border-left:1px solid var(--line-soft);
+}
+.toc-title{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:10px;letter-spacing:.04em}
+.toc-list{list-style:none;padding:0;margin:0}
+.toc-list li{margin-bottom:6px}
+.toc-list a{display:block;font-size:13px;line-height:1.5;color:var(--muted)}
+.toc-list a:hover{color:var(--ink);text-decoration:none}
+.toc-list .toc-h3{padding-left:12px}
+
+@media (max-width:1120px){
+  .shell{grid-template-columns:250px minmax(0,1fr)}
+  .toc{display:none}
+  .doc-main{padding:36px 32px 80px}
+}
+@media (max-width:820px){
+  .shell{grid-template-columns:1fr}
+  .menu-btn{display:inline-flex}
+  .sidebar{
+    display:none;position:fixed;top:68px;left:0;right:0;bottom:0;z-index:35;
+    background:var(--paper);border-right:0;height:auto;
+  }
+  .sidebar.is-open{display:block}
+  .doc-main{padding:28px 20px 64px}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="top-left">
+    <button class="menu-btn" id="menuBtn" type="button" aria-label="切换文档目录">目录</button>
+    <a class="brand" href="#README">
+      <span>V5Notes</span>
+      <span class="brand-badge">用户手册</span>
+    </a>
+  </div>
+  <div class="top-right">
+    <a class="top-link" href="../">返回官网</a>
+    <a class="top-link" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <button class="theme-btn" id="themeBtn" type="button">主题：<span id="themeLabel">自动</span></button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" id="sidebar" aria-label="文档导航"></aside>
+  <main class="doc-main">
+    <article class="doc-article" id="docContent">
+      <p>正在加载文档...</p>
+    </article>
+    <nav class="doc-pager" id="docPager" aria-label="上下篇导航"></nav>
+  </main>
+  <aside class="toc" aria-label="本页目录">
+    <div class="toc-title">本页目录</div>
+    <ul class="toc-list" id="tocList"></ul>
+  </aside>
+</div>
+
+<script>
+(function(){
+  var DOCS = [
+    { group: '概览', items: [
+      { id: 'README', title: '文档总览', file: 'README.md' }
+    ]},
+    { group: '一、用户使用手册', items: [
+      { id: 'guide/vault-client', title: 'Vault 客户端使用手册', badge: '主力', file: 'guide/vault-client.md' },
+      { id: 'guide/cloud-client', title: 'Cloud 客户端使用手册', badge: '次要', file: 'guide/cloud-client.md' },
+      { id: 'guide/admin', title: '管理后台使用手册', file: 'guide/admin.md' }
+    ]},
+    { group: '二、用户部署手册', items: [
+      { id: 'deploy/server', title: '服务端部署手册', file: 'deploy/server.md' },
+      { id: 'deploy/client', title: '客户端安装与接入指南', file: 'deploy/client.md' }
+    ]},
+    { group: '三、用户开发手册', items: [
+      { id: 'dev/secondary-dev', title: '二次开发手册', file: 'dev/secondary-dev.md' },
+      { id: 'dev/vault-plugin', title: 'Vault 插件与主题开发', badge: '核心', file: 'dev/vault-plugin.md' }
+    ]}
+  ];
+
+  var flat = [];
+  DOCS.forEach(function(g){ g.items.forEach(function(it){ flat.push(it); }); });
+
+  function esc(s){
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function inlineMd(text, currentId){
+    var out = esc(text);
+    // inline code
+    out = out.replace(/`([^`]+)`/g, function(_, c){ return '<code>' + c + '</code>'; });
+    // links
+    out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(_, label, href){
+      if (/^https?:\/\//.test(href)) {
+        return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+      }
+      var clean = href.replace(/\.md$/, '');
+      if (clean.indexOf('/') === -1 && currentId.indexOf('/') !== -1 && clean !== 'README') {
+        clean = currentId.split('/')[0] + '/' + clean;
+      }
+      return '<a href="#' + clean + '">' + label + '</a>';
+    });
+    // bold
+    out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    return out;
+  }
+
+  function renderMarkdown(md, currentId){
+    var lines = md.replace(/\r\n/g,'\n').split('\n');
+    var html = [];
+    var toc = [];
+    var i = 0;
+    var slugCount = {};
+
+    function nextSlug(text){
+      var base = text.toLowerCase().replace(/[^\w\u4e00-\u9fa5]+/g,'-').replace(/^-|-$/g,'') || 'sec';
+      slugCount[base] = (slugCount[base] || 0) + 1;
+      return slugCount[base] > 1 ? base + '-' + slugCount[base] : base;
+    }
+
+    while (i < lines.length) {
+      var line = lines[i];
+
+      // fenced code block
+      if (/^```/.test(line)) {
+        var lang = line.slice(3).trim();
+        var buf = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i])) {
+          buf.push(lines[i]);
+          i++;
+        }
+        i++;
+        html.push('<div class="code-wrap"><button class="copy-btn" type="button">复制</button><pre><code data-lang="' + esc(lang) + '">' + esc(buf.join('\n')) + '</code></pre></div>');
+        continue;
+      }
+
+      // hr
+      if (/^---+$/.test(line.trim())) {
+        html.push('<hr>');
+        i++;
+        continue;
+      }
+
+      // heading
+      var hm = line.match(/^(#{1,4})\s+(.+)$/);
+      if (hm) {
+        var level = hm[1].length;
+        var raw = hm[2].trim();
+        var id = nextSlug(raw);
+        if (level === 2 || level === 3) toc.push({ level: level, id: id, text: raw });
+        html.push('<h' + level + ' id="' + id + '">' + inlineMd(raw, currentId) + '</h' + level + '>');
+        i++;
+        continue;
+      }
+
+      // blockquote
+      if (/^>\s?/.test(line)) {
+        var bq = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) {
+          bq.push(lines[i].replace(/^>\s?/, ''));
+          i++;
+        }
+        html.push('<blockquote><p>' + bq.map(function(l){ return inlineMd(l, currentId); }).join('<br>') + '</p></blockquote>');
+        continue;
+      }
+
+      // table
+      if (line.indexOf('|') !== -1 && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1])) {
+        var rows = [];
+        while (i < lines.length && lines[i].indexOf('|') !== -1 && lines[i].trim() !== '') {
+          rows.push(lines[i]);
+          i++;
+        }
+        function splitRow(r){
+          return r.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(function(c){ return c.trim(); });
+        }
+        var headers = splitRow(rows[0]);
+        var t = '<div class="table-wrap"><table><thead><tr>' + headers.map(function(h){ return '<th>' + inlineMd(h, currentId) + '</th>'; }).join('') + '</tr></thead><tbody>';
+        for (var r = 2; r < rows.length; r++) {
+          var cols = splitRow(rows[r]);
+          t += '<tr>' + cols.map(function(c){ return '<td>' + inlineMd(c, currentId) + '</td>'; }).join('') + '</tr>';
+        }
+        t += '</tbody></table></div>';
+        html.push(t);
+        continue;
+      }
+
+      // unordered list
+      if (/^\s*[-*]\s+/.test(line)) {
+        var items = [];
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
+          i++;
+        }
+        html.push('<ul>' + items.map(function(it){ return '<li>' + inlineMd(it, currentId) + '</li>'; }).join('') + '</ul>');
+        continue;
+      }
+
+      // ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        var oitems = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          oitems.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
+          i++;
+        }
+        html.push('<ol>' + oitems.map(function(it){ return '<li>' + inlineMd(it, currentId) + '</li>'; }).join('') + '</ol>');
+        continue;
+      }
+
+      // blank line
+      if (line.trim() === '') {
+        i++;
+        continue;
+      }
+
+      // paragraph
+      var pbuf = [];
+      while (i < lines.length && lines[i].trim() !== '' && !/^(#{1,4}\s|```|---+$|>\s?|\s*[-*]\s+|\s*\d+\.\s+)/.test(lines[i])) {
+        pbuf.push(lines[i]);
+        i++;
+      }
+      html.push('<p>' + inlineMd(pbuf.join(' '), currentId) + '</p>');
+    }
+
+    return { html: html.join('\n'), toc: toc };
+  }
+
+  var sidebar = document.getElementById('sidebar');
+  var content = document.getElementById('docContent');
+  var pager = document.getElementById('docPager');
+  var tocList = document.getElementById('tocList');
+  var menuBtn = document.getElementById('menuBtn');
+
+  function buildSidebar(activeId){
+    sidebar.innerHTML = DOCS.map(function(g){
+      return '<div class="nav-group"><div class="nav-group-title">' + g.group + '</div>' +
+        g.items.map(function(it){
+          var cls = 'nav-item' + (it.id === activeId ? ' is-active' : '');
+          var badge = it.badge ? '<span class="pill">' + it.badge + '</span>' : '';
+          return '<a class="' + cls + '" href="#' + it.id + '"><span>' + it.title + '</span>' + badge + '</a>';
+        }).join('') + '</div>';
+    }).join('');
+  }
+
+  function loadDoc(){
+    var rawHash = (location.hash || '#README').slice(1);
+    var docId = rawHash.split('#')[0] || 'README';
+    var idx = flat.findIndex(function(d){ return d.id === docId; });
+    if (idx < 0) { idx = 0; docId = flat[0].id; }
+    var doc = flat[idx];
+    buildSidebar(doc.id);
+    sidebar.classList.remove('is-open');
+
+    fetch('./' + doc.file)
+      .then(function(res){
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function(md){
+        var parsed = renderMarkdown(md, doc.id);
+        content.innerHTML = parsed.html;
+        document.title = doc.title + ' · V5Notes 文档';
+
+        tocList.innerHTML = parsed.toc.length
+          ? parsed.toc.map(function(h){
+              return '<li class="' + (h.level === 3 ? 'toc-h3' : '') + '"><a href="javascript:void(0)" data-scroll="' + h.id + '">' + esc(h.text) + '</a></li>';
+            }).join('')
+          : '<li style="color:var(--muted);font-size:13px">无子目录</li>';
+
+        tocList.querySelectorAll('[data-scroll]').forEach(function(a){
+          a.addEventListener('click', function(){
+            var el = document.getElementById(a.getAttribute('data-scroll'));
+            if (el) el.scrollIntoView({ behavior: 'smooth' });
+          });
+        });
+
+        content.querySelectorAll('.copy-btn').forEach(function(btn){
+          btn.addEventListener('click', function(){
+            var code = btn.parentElement.querySelector('code');
+            if (!code) return;
+            navigator.clipboard.writeText(code.textContent || '').then(function(){
+              btn.textContent = '已复制';
+              setTimeout(function(){ btn.textContent = '复制'; }, 1500);
+            });
+          });
+        });
+
+        var prev = idx > 0 ? flat[idx - 1] : null;
+        var next = idx < flat.length - 1 ? flat[idx + 1] : null;
+        pager.innerHTML =
+          (prev ? '<a class="pager-link" href="#' + prev.id + '"><span class="pager-dir">← 上一篇</span><span class="pager-title">' + prev.title + '</span></a>' : '<span></span>') +
+          (next ? '<a class="pager-link" href="#' + next.id + '"><span class="pager-dir">下一篇 →</span><span class="pager-title">' + next.title + '</span></a>' : '');
+
+        window.scrollTo({ top: 0 });
+      })
+      .catch(function(err){
+        content.innerHTML = '<h1>文档加载失败</h1><p>请通过 HTTP 服务（例如官网 <code>pnpm dev</code> / <code>pnpm preview</code>）访问文档站点。错误信息：' + esc(String(err)) + '</p>';
+      });
+  }
+
+  window.addEventListener('hashchange', loadDoc);
+  menuBtn.addEventListener('click', function(){ sidebar.classList.toggle('is-open'); });
+
+  // 三态主题同步（与官网共用 v5notes-site-theme）
+  var KEY = 'v5notes-site-theme';
+  var tBtn = document.getElementById('themeBtn');
+  var tLabel = document.getElementById('themeLabel');
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  var modes = ['auto', 'light', 'dark'];
+  var names = { auto: '自动', light: '浅色', dark: '深色' };
+  var mode = localStorage.getItem(KEY) || 'auto';
+  if (modes.indexOf(mode) < 0) mode = 'auto';
+  function applyTheme(){
+    var t = mode === 'auto' ? (mq.matches ? 'dark' : 'light') : mode;
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-theme-mode', mode);
+    document.documentElement.style.colorScheme = t;
+    tLabel.textContent = names[mode];
+  }
+  tBtn.addEventListener('click', function(){
+    mode = modes[(modes.indexOf(mode) + 1) % 3];
+    try { localStorage.setItem(KEY, mode); } catch(e) {}
+    applyTheme();
+  });
+  if (mq.addEventListener) mq.addEventListener('change', function(){ if (mode === 'auto') applyTheme(); });
+  applyTheme();
+  loadDoc();
+})();
+</script>
+</body>
+</html>

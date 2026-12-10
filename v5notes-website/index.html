@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>V5Notes · 可私有部署的 Markdown 云笔记</title>
-<meta name="description" content="V5Notes 是一套可以私有部署的 Markdown 云笔记：桌面端写作、管理后台管人和权限，正文、目录、历史与文件都落在自己的 MySQL 或 PostgreSQL 里。">
+<title>V5Notes · 本地优先的 Markdown 知识库，自部署与云服务随心切换</title>
+<meta name="description" content="V5Notes 以本地优先的 Vault 桌面端为核心，兼顾轻量 Cloud 客户端与管理后台；支持官方云服务开箱同步与私有自部署，集成 v5md 编辑器、思维导图、AI 助手、MCP 与整站发布。">
 <meta name="theme-color" content="#fbf9f3">
 <script>
 (function(){
@@ -22,7 +22,7 @@
 })();
 </script>
 <link rel="icon" href="/assets/brand/brand-icon.png">
-  <link rel="stylesheet" href="/src/style.css">
+<link rel="stylesheet" href="/src/style.css">
 </head>
 <body>
 
@@ -34,12 +34,12 @@
     </a>
     <nav class="nav-collapse" id="nav-panel" aria-label="主导航">
       <div class="nav-links">
-        <a href="#writing">写作</a>
-        <a href="#editor">编辑器</a>
-        <a href="#rollback">回退</a>
-        <a href="#admin">管理</a>
+        <a href="#modes">双模式</a>
+        <a href="#vault">Vault 客户端</a>
+        <a href="#publish">分享发布</a>
+        <a href="#ecosystem">Cloud 与后台</a>
         <a href="#deploy">部署</a>
-        <a href="#stack">技术栈</a>
+        <a href="/docs/index.html">用户手册</a>
       </div>
       <div class="nav-actions">
         <button class="theme-btn" id="themeBtn" type="button" aria-label="主题：自动（点击切换）" title="主题：自动（自动 → 浅色 → 深色）">
@@ -49,7 +49,7 @@
           <span class="theme-label" id="themeLabel">自动</span>
         </button>
         <a class="gh" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a class="btn btn-ghost" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载桌面端</a>
+        <a class="btn btn-ghost" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载客户端</a>
       </div>
     </nav>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav-panel" aria-label="打开导航菜单">
@@ -61,274 +61,245 @@
 
 <main id="top">
 
-  <!-- 首屏 -->
+  <!-- 首屏：聚焦 Vault 客户端 + 自部署与云服务双模式 -->
   <section class="hero">
     <div class="wrap">
-      <h1 class="rise">把想法，<br>留在自己的服务器上。</h1>
+      <p class="eyebrow rise">V5Notes Vault v2.1 · 本地优先知识库</p>
+      <h1 class="rise">知识留在本地，<br>云端由你掌控。</h1>
       <div class="hero-band">
         <div class="hero-copy">
-          <p class="lede rise d1">V5Notes 是一套可以私有部署的 Markdown 云笔记。桌面端负责写作，管理后台负责人和权限，正文、目录、历史与文件都落在你自己的 MySQL 或 PostgreSQL 里。</p>
+          <p class="lede rise d1">V5Notes 以本地优先的 <strong>Vault 客户端</strong>为核心：笔记与附件以开放的 Markdown 文件落在你的磁盘上，同时支持在<strong>官方云服务</strong>与<strong>私有自部署</strong>之间一键切换；另提供轻量 Cloud 客户端与完整管理后台。</p>
           <div class="hero-actions rise d2">
-            <a class="btn btn-primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载桌面端</a>
-            <a class="link-plain" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">在 GitHub 看源码</a>
+            <a class="btn btn-primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 Vault 客户端</a>
+            <a class="link-plain" href="/docs/index.html">阅读用户手册</a>
+            <a class="link-plain" href="/docs/index.html#deploy/server">部署指南</a>
           </div>
-          <p class="hero-facts rise d3">Windows · macOS · Linux ｜ Apache 2.0 ｜ v2.0.3</p>
+          <p class="hero-facts rise d3">macOS · Windows · Linux ｜ 自部署 &amp; 云服务双模式 ｜ Apache 2.0 ｜ v2.1.0</p>
         </div>
         <figure class="plate rise d4">
           <div class="mat">
-            <img class="shot-light" src="/assets/screens/client-home.jpg" alt="V5Notes 桌面客户端：左侧是一棵目录树，右侧是等待打开的空白纸面" width="2200" height="1236">
-            <img class="shot-dark" src="/assets/screens/client-home-dark.jpg" alt="V5Notes 桌面客户端深色主题：左侧目录树，右侧空白纸面" width="2200" height="1236">
+            <img class="shot-light" src="/assets/screens/vault/main1.png" alt="V5Notes Vault 主工作区（浅色）：左侧多库轨道与目录树，中间 Markdown、Mermaid 与思维导图预览，右侧 AI 助手" width="1600" height="899">
+            <img class="shot-dark" src="/assets/screens/vault/main2.png" alt="V5Notes Vault 主工作区（深色）：左侧多库轨道与目录树，中间 Markdown、Mermaid 与思维导图预览，右侧 AI 助手" width="1600" height="899">
           </div>
-          <figcaption>图版 01 · 客户端的空白页</figcaption>
+          <figcaption>图版 01 · V5Notes Vault 工作区：Markdown、Mermaid、思维导图与 AI 助手同屏协作</figcaption>
         </figure>
       </div>
     </div>
   </section>
 
-  <!-- 为什么自托管 -->
-  <section class="section" id="why">
+  <!-- 核心卖点：自部署 & 云服务双模式 -->
+  <section class="section" id="modes">
     <div class="wrap">
       <div class="sec-head">
-        <h2>云笔记很好用，<br>直到你想把数据拿回来。</h2>
-        <p class="sec-lede">本地 Markdown 很自由，但目录、搜索、误删和多设备会把事情变乱。V5Notes 把这两件事合成一套你能自己装、自己备份、自己改的系统。</p>
+        <h2>同一套客户端，<br>自部署与云服务随心切换。</h2>
+        <p class="sec-lede">不想折腾服务器，登录官方云服务即可开箱同步与发布；看重数据主权与内网合规，把后端装在自己的机器上，在设置里填入自定义地址即刻接入。</p>
       </div>
 
-      <div class="compare">
-        <div class="compare-head">
-          <span>原来的麻烦</span>
-          <span>V5Notes 的做法</span>
-        </div>
-        <div class="compare-row">
-          <p class="was">笔记散在聊天记录、网盘和本地文件夹里</p>
-          <p class="now">一篇笔记就是一份 Markdown，按目录归好，按标题搜索。</p>
-        </div>
-        <div class="compare-row">
-          <p class="was">内容存在别人的服务器上</p>
-          <p class="now">API、数据库、Redis 和上传文件都由你部署，备份就是拷走三个目录。</p>
-        </div>
-        <div class="compare-row">
-          <p class="was">写作界面被管理功能塞满</p>
-          <p class="now">桌面端只留目录、正文和写作工具；用户、角色、审计放在管理后台。</p>
-        </div>
-        <div class="compare-row">
-          <p class="was">改乱了，或删错了一整棵目录</p>
-          <p class="now">正文保留历史版本；删除先进回收站，保留 30 天。</p>
-        </div>
+      <div class="mode-grid">
+        <article class="mode-card">
+          <div class="mode-head">
+            <span class="badge badge-accent">数据主权</span>
+            <h3>私有自部署</h3>
+            <p class="mode-sub">个人服务器 · 家庭 NAS · 团队内网</p>
+          </div>
+          <ul class="mode-list">
+            <li>API、MySQL 8.4 / PostgreSQL、Redis 与附件全量落在自有主机</li>
+            <li>Docker Compose 一键拉起，备份只需打包三个数据目录</li>
+            <li>完整管理后台：自定义用户配额、同步副本清理、发布审核与敏感词治理</li>
+            <li>可挂载自有域名部署公开阅读站（v5notes-publish）与私有扩展市场</li>
+          </ul>
+          <a class="link-plain mode-link" href="/docs/index.html#deploy/server">查看服务端部署手册 →</a>
+        </article>
+
+        <article class="mode-card">
+          <div class="mode-head">
+            <span class="badge badge-mint">开箱即用</span>
+            <h3>官方云服务</h3>
+            <p class="mode-sub">免运维 · 跨设备同步 · 一键分享</p>
+          </div>
+          <ul class="mode-list">
+            <li>下载 V5Notes Vault 即刻离线写作，登录官方服务器立享多设备增量同步</li>
+            <li>单篇笔记加密分享与整库发布开箱可用，无需配置域名与反向代理</li>
+            <li>所有笔记在本地仍为纯 Markdown 文件夹，随时可无缝迁回私有自部署</li>
+            <li>支持与轻量 Cloud 客户端共用账号体系，办公设备即登即写</li>
+          </ul>
+          <a class="link-plain mode-link" href="/docs/index.html#deploy/client">查看客户端接入指南 →</a>
+        </article>
       </div>
 
-      <p class="compare-close">适合想自己托管笔记的个人、需要给家人或小团队开通账号的人，以及希望在一套现成的用户、权限和笔记 API 上继续做产品的开发者。</p>
+      <figure class="plate plate-lg" style="margin-top:76px">
+        <div class="mat">
+          <img class="shot-light" src="/assets/screens/vault/global-setting1.png" alt="V5Notes Vault 全局设置（浅色）：官方服务器与自定义服务器一键切换、Vault 同步与 Cloud 配额、分享管理" width="1600" height="899" loading="lazy">
+          <img class="shot-dark" src="/assets/screens/vault/global-setting2.png" alt="V5Notes Vault 全局设置（深色）：官方服务器与自定义服务器一键切换、Vault 同步与 Cloud 配额、分享管理" width="1600" height="899" loading="lazy">
+        </div>
+        <figcaption>图版 02 · 全局设置：官方服务器 / 自定义服务器随时切换，同步配额与分享链接集中管理</figcaption>
+      </figure>
     </div>
   </section>
 
-  <!-- 写作 -->
-  <section class="section" id="writing">
+  <!-- 主力产品：V5Notes Vault 深度展示 -->
+  <section class="section" id="vault">
     <div class="wrap">
       <div class="sec-head">
-        <h2>打开电脑就能写，<br>换一台接着写。</h2>
-        <p class="sec-lede">桌面端只有一个目标：让你尽快进入正文。左侧一棵树，右侧一张纸，中间不放大按钮。</p>
+        <h2>本地优先的知识库，<br>写作、检索、AI 与扩展一体。</h2>
+        <p class="sec-lede">V5Notes Vault 基于 Tauri 2、Vue 3 与 Rust 构建。打开任意本地文件夹就是知识库，断网照常编辑与搜索，联网即享增量同步与云端能力。</p>
       </div>
 
-      <div class="write-grid">
-        <div class="defs">
-          <div class="def">
-            <h3>目录与笔记同屏</h3>
-            <p>搜索、新建、重命名、删除都在同一棵树里完成，不用在页面之间跳。</p>
-          </div>
-          <div class="def">
-            <h3>三种模式</h3>
-            <p>所见即所得、源码、预览，⌘1 / ⌘2 / ⌘3 直接切；共用同一个编辑器实例，Markdown 状态和撤销历史都还在。</p>
-          </div>
-          <div class="def">
-            <h3>专注写作</h3>
-            <p>收起侧栏，编辑器占满窗口；想回来时，侧栏还在原来的位置。</p>
-          </div>
-          <div class="def">
-            <h3>大纲与查找</h3>
-            <p>长文用右侧大纲定位，⌘F 在当前笔记里查找，不离开正文。</p>
-          </div>
-          <div class="def">
-            <h3>命令面板</h3>
-            <p>⌘K 打开全部命令：切换模式、调整字号、导出 HTML / PDF / Markdown / 长图。</p>
-          </div>
-          <div class="def">
-            <h3>草稿不丢</h3>
-            <p>断网或刷新，未保存的内容还在；切换笔记或关窗口之前会先问你。</p>
-          </div>
+      <!-- 交互式图版切换 -->
+      <div class="showcase" data-showcase>
+        <div class="showcase-tabs" role="tablist" aria-label="Vault 客户端核心界面">
+          <button class="showcase-tab is-active" type="button" role="tab" aria-selected="true" data-tab="libs">多库与云端拉取</button>
+          <button class="showcase-tab" type="button" role="tab" aria-selected="false" data-tab="search">跨库全局搜索</button>
+          <button class="showcase-tab" type="button" role="tab" aria-selected="false" data-tab="libset">节气库色与多端副本</button>
         </div>
+
+        <div class="showcase-panel is-active" data-panel="libs">
+          <figure class="plate plate-lg">
+            <div class="mat">
+              <img class="shot-light" src="/assets/screens/vault/all-libs1.png" alt="V5Notes Vault 全部库管理（浅色）：本地知识库与未拉取的云端库一目了然" width="1600" height="899" loading="lazy">
+              <img class="shot-dark" src="/assets/screens/vault/all-libs2.png" alt="V5Notes Vault 全部库管理（深色）：本地知识库与未拉取的云端库一目了然" width="1600" height="899" loading="lazy">
+            </div>
+            <figcaption>图版 03 · 全部库：本地知识库与未拉取云端库同屏呈现，新设备一键拉取到本地</figcaption>
+          </figure>
+        </div>
+
+        <div class="showcase-panel" data-panel="search" hidden>
+          <figure class="plate plate-lg">
+            <div class="mat">
+              <img class="shot-light" src="/assets/screens/vault/global-search1.png" alt="V5Notes Vault 跨库全局搜索（浅色）：支持筛选语法、分类切换与右侧实时预览" width="1600" height="899" loading="lazy">
+              <img class="shot-dark" src="/assets/screens/vault/global-search2.png" alt="V5Notes Vault 跨库全局搜索（深色）：支持筛选语法、分类切换与右侧实时预览" width="1600" height="899" loading="lazy">
+            </div>
+            <figcaption>图版 04 · 跨库全局搜索：支持 vault:、ext:、in:title、is:trash 与 &gt; 命令，右侧实时预览</figcaption>
+          </figure>
+        </div>
+
+        <div class="showcase-panel" data-panel="libset" hidden>
+          <figure class="plate plate-lg">
+            <div class="mat">
+              <img class="shot-light" src="/assets/screens/vault/lib-setting1.png" alt="V5Notes Vault 库设置（浅色）：节气库色、云端同步与设备副本列表、整库备份与迁移" width="1600" height="899" loading="lazy">
+              <img class="shot-dark" src="/assets/screens/vault/lib-setting2.png" alt="V5Notes Vault 库设置（深色）：节气库色、云端同步与设备副本列表、整库备份与迁移" width="1600" height="899" loading="lazy">
+            </div>
+            <figcaption>图版 05 · 库设置：立春/寒露等节气库色、按设备管理同步副本、整库 Zip 导出与 Cloud ↔ Vault 迁移</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="defs vault-defs">
+        <div class="def">
+          <h3>纯本地开放存储</h3>
+          <p>正文即标准 <code>.md</code> 文件，图片/音视频归档于 <code>attachments/</code>，元数据与本地回收站隔离在 <code>.v5notes/</code>，零格式锁定。</p>
+        </div>
+        <div class="def">
+          <h3>v5md 编辑器与可视化</h3>
+          <p>所见即所得、源码、预览共用同一实例，中文输入法友好；原生渲染 KaTeX 公式、Mermaid 流程图与 <code>.mind</code> 思维导图。</p>
+        </div>
+        <div class="def">
+          <h3>AI 助手与 MCP 扩展</h3>
+          <p>右侧栏内置 AI 助手，支持 <code>@</code> 引用库内笔记、选区改写/扩写、思考过程折叠、导入 <code>magpie</code> / <code>cc-switch</code> 配置与 stdio MCP。</p>
+        </div>
+        <div class="def">
+          <h3>增量同步与冲突副本</h3>
+          <p>基于 <code>SyncEngine</code> 执行增量推送与拉取，多端同时编辑自动保留冲突副本；可按设备查看并解绑同步副本，支持云端库重命名与删除。</p>
+        </div>
+        <div class="def">
+          <h3>跨库 Rust 全文索引</h3>
+          <p>毫秒级穿透多个本地知识库，支持按库、后缀、标题与回收站组合筛选，键盘即可完成预览或直接进入编辑。</p>
+        </div>
+        <div class="def">
+          <h3>插件与主题生态</h3>
+          <p>权限隔离的插件运行时，支持自定义文档编辑器（<code>editor:provide</code>）与 Markdown 块渲染（<code>editor:extend</code>），配套官方脚手架与社区主题校验。</p>
+        </div>
+      </div>
+
+      <div class="oss-band">
+        <p>核心编辑器 <strong>v5md</strong> 以 MIT 许可独立开源；官方思维导图插件 <code>v5-mindmap</code> 与插件脚手架随仓库一同提供。</p>
+        <p><a href="/docs/index.html#guide/vault-client">阅读 Vault 客户端使用手册</a> ｜ <a href="/docs/index.html#dev/vault-plugin">阅读插件与主题开发手册</a></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 单篇分享与整站发布 -->
+  <section class="section" id="publish">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>从本地笔记，<br>一键抵达公开阅读站。</h2>
+        <p class="sec-lede">配套零 UI 框架的高性能阅读站 <code>v5notes-publish</code>：把单篇笔记加密分享给协作者，或把整座知识库发布为自带目录树、大纲与全站搜索的文档站。</p>
+      </div>
+
+      <div class="dual-plates">
+        <figure class="plate">
+          <div class="mat">
+            <img class="shot-light" src="/assets/screens/vault/note-fx.png" alt="V5Notes 单篇笔记分享页面（浅色）：带更新时间、字数、右侧大纲与主题切换" width="1600" height="796" loading="lazy">
+            <img class="shot-dark" src="/assets/screens/vault/note-fx2.png" alt="V5Notes 单篇笔记分享页面（深色）：带更新时间、字数、右侧大纲与主题切换" width="1600" height="796" loading="lazy">
+          </div>
+          <figcaption>图版 06 · 单篇分享：支持有效期、访问密码、快照手动更新与阅读量统计</figcaption>
+        </figure>
 
         <figure class="plate">
           <div class="mat">
-            <img src="/assets/screens/client-source.jpg" alt="V5Notes 源码模式：左侧目录树，右侧是带行号的 Markdown 原文" width="2200" height="1236">
+            <img class="shot-light" src="/assets/screens/vault/publish-site1.png" alt="V5Notes 知识库整站发布页面（浅色）：左侧目录树、正文与右侧大纲、全站搜索" width="1600" height="796" loading="lazy">
+            <img class="shot-dark" src="/assets/screens/vault/publish-site.png" alt="V5Notes 知识库整站发布页面（深色）：左侧目录树、正文与右侧大纲、全站搜索" width="1600" height="796" loading="lazy">
           </div>
-          <figcaption>图版 02 · 源码模式</figcaption>
+          <figcaption>图版 07 · 整站发布：私有 / 公开 / 仅链接可见三态，内置 4 套阅读主题与全站搜索</figcaption>
         </figure>
       </div>
     </div>
   </section>
 
-  <!-- 核心编辑器 -->
-  <section class="section" id="editor">
+  <!-- 次要端与完整生态：Cloud 客户端 + 管理后台 -->
+  <section class="section" id="ecosystem">
     <div class="wrap">
       <div class="sec-head">
-        <h2>正文下面，<br>是一套自己写的编辑器。</h2>
-        <p class="sec-lede">V5Notes 的写作体验来自 v5md——一套开源的所见即所得 Markdown 编辑器。它不发明私有格式：Markdown 字符串是唯一数据源，输入、粘贴和工具条命令都只改这段字符串，再重新解析、重绘。</p>
-      </div>
-
-      <div class="defs editor-defs">
-        <div class="def">
-          <h3>数据就是 Markdown</h3>
-          <p>拿到的不是私有 JSON 或 HTML，而是可以直接入库、走 diff、交给任何 Markdown 渲染器的字符串。</p>
-        </div>
-        <div class="def">
-          <h3>标记按需显形</h3>
-          <p>平时看到的是排版结果；光标落在标题、粗体、代码块上，才露出 #、**、围栏，改完自动收回。</p>
-        </div>
-        <div class="def">
-          <h3>中文输入法友好</h3>
-          <p>组合输入期间不重绘 DOM，候选框不错位，拼音上屏不丢字。</p>
-        </div>
-        <div class="def">
-          <h3>粘贴即转换</h3>
-          <p>从网页、Word、飞书复制来的富文本，先转成 Markdown 再写入文档。</p>
-        </div>
-        <div class="def">
-          <h3>不锁死框架</h3>
-          <p>@v5md/vue 与 @v5md/react 只是薄壳，核心是 @v5md/view 的 Editor 类，也能挂到任意 DOM。</p>
-        </div>
-        <div class="def">
-          <h3>可插拔</h3>
-          <p>工具条、命令、对外 API 都能由插件提供；字号和导出是官方插件。</p>
-        </div>
-      </div>
-
-      <p class="support-line">标题、粗体、斜体、下划线、删除线、高亮、行内代码、链接、列表、任务列表、引用、带语法高亮的代码块、表格、分割线、图片（可拖拽缩放）、KaTeX 公式、Mermaid 图表、YAML frontmatter；以及撤销重做、查找替换（正则 / 全词）、整篇源码模式、大纲跳转、表格行列编辑、导出 Markdown / HTML / PDF / 图片。</p>
-
-      <div class="oss-band">
-        <p>v5md 以 MIT 许可开源，可以单独用在别的项目里。</p>
-        <p>GitHub <a href="https://github.com/zyw/v5md" target="_blank" rel="noopener noreferrer">github.com/zyw/v5md</a> ｜ npm <span class="mono">@v5md/vue · @v5md/react · @v5md/view</span> ｜ 当前 <span class="mono">v0.0.3</span></p>
-      </div>
-
-      <figure class="plate plate-lg" style="margin-top:88px">
-        <div class="mat">
-          <img src="/assets/screens/v5md-editor.png" alt="v5md 编辑器：左侧是带大纲的排版结果，右侧是同一份 Markdown 源码" width="1440" height="770">
-        </div>
-        <figcaption>v5md 编辑器：左边是排版结果，右边是同一份 Markdown 源码。</figcaption>
-      </figure>
-    </div>
-  </section>
-
-  <!-- 回退 -->
-  <section class="section" id="rollback">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2>删得安心，改得回去。</h2>
-        <p class="sec-lede">写作里最贵的不是打字，是「刚才那一版去哪了」。</p>
-      </div>
-
-      <figure class="plate plate-lg" style="margin-top:84px">
-        <div class="mat">
-          <img src="/assets/screens/client-history.jpg" alt="V5Notes 历史版本弹窗：左侧是带时间戳的版本列表，右侧是该版本正文的预览" width="2200" height="1199">
-        </div>
-        <figcaption>图版 03 · 历史版本</figcaption>
-      </figure>
-
-      <div class="trio">
-        <div class="item">
-          <h3>历史版本</h3>
-          <p>正文每次保存留一份快照，可以逐版预览，也可以把任意一版恢复成当前正文。</p>
-        </div>
-        <div class="item">
-          <h3>回收站</h3>
-          <p>笔记和目录先进入回收站，保留 30 天；删除目录时，子目录和笔记一起进去，恢复也是一起回来。</p>
-        </div>
-        <div class="item">
-          <h3>本地草稿</h3>
-          <p>刷新、断网、换一台设备，未保存的内容不会凭空消失。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 管理后台 -->
-  <section class="section" id="admin">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2>写作之外的事，<br>交给管理后台。</h2>
-        <p class="sec-lede">管理后台和桌面端共用同一套笔记服务。写的人只管写，管的人在另一个入口。</p>
-      </div>
-
-      <figure class="plate plate-lg" style="margin-top:84px">
-        <div class="mat">
-          <img src="/assets/screens/admin-home.jpg" alt="V5Notes 管理后台工作台：内容资产、内容增长、最近更新与系统脉搏" width="2200" height="1244">
-        </div>
-        <figcaption>图版 04 · 管理后台工作台</figcaption>
-      </figure>
-
-      <div class="admin-grid">
-        <div class="admin-cell">
-          <h3>用户与组织</h3>
-          <p>用户、部门、岗位、角色、菜单、字典、参数、通知，一套系统管理里配齐。</p>
-        </div>
-        <div class="admin-cell">
-          <h3>笔记与目录</h3>
-          <p>在后台查看、检索、导出、管理所有人的笔记与目录。</p>
-        </div>
-        <div class="admin-cell">
-          <h3>客户端接入</h3>
-          <p>控制哪些客户端可以接入，用哪对公钥完成登录加密。</p>
-        </div>
-        <div class="admin-cell">
-          <h3>审计</h3>
-          <p>在线用户、登录日志、操作日志：谁在什么时候做了什么。</p>
-        </div>
-        <div class="admin-cell">
-          <h3>系统监控</h3>
-          <p>缓存、接口和运行状态，出问题先看见。</p>
-        </div>
-        <div class="admin-cell">
-          <h3>文件</h3>
-          <p>上传内容跟数据库放在一起，备份时一起拷走。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 三端 -->
-  <section class="section" id="three">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2>一套笔记服务，同时服务<br>桌面端和管理后台。</h2>
-        <p class="sec-lede">客户端走 /client/notes，管理后台走 /notes、/system 和 /basics；雪花 ID 从接口到页面始终按字符串处理。</p>
+        <h2>不止 Vault，<br>轻量云端写作与后台治理同样齐备。</h2>
+        <p class="sec-lede">一套后端服务同时支撑本地优先的 <strong>Vault 客户端</strong>、纯云端即登即写的 <strong>Cloud 客户端</strong>，以及面向组织与运维的 <strong>管理后台</strong>。</p>
       </div>
 
       <div class="nodes">
         <div class="node">
           <span class="dot" aria-hidden="true"></span>
-          <h3>桌面客户端</h3>
-          <p>Vue 3.5 · Tauri 2</p>
+          <h3>V5Notes Vault <span class="node-tag">主力</span></h3>
+          <p>Tauri 2 · Vue 3 · Rust</p>
+          <p class="node-desc">本地优先多知识库、AI 助手与 MCP、思维导图、增量云同步、分享与整站发布、插件与主题生态。</p>
         </div>
         <div class="node">
           <span class="dot" aria-hidden="true"></span>
-          <h3>API</h3>
-          <p>Java 21 · Spring Boot 4.1</p>
+          <h3>V5Notes Cloud <span class="node-tag">轻量</span></h3>
+          <p>v5notes-client2 · Tauri 2 · Vue 3</p>
+          <p class="node-desc">纯云端实时存储，本机不落地业务文件，内置 30 天云端回收站与历史版本，适合公用或办公设备即登即写。</p>
         </div>
         <div class="node">
           <span class="dot" aria-hidden="true"></span>
-          <h3>管理后台</h3>
-          <p>Vue 3.5 · Element Plus</p>
+          <h3>V5Notes Admin <span class="node-tag">治理</span></h3>
+          <p>v5notes-admin2 · Element Plus</p>
+          <p class="node-desc">组织与 RBAC 权限、Vault 空间/副本/配额治理、发布与敏感词审核、扩展市场包管理与安全审计。</p>
         </div>
       </div>
 
-      <p class="meta-line">MySQL 8.4 或 PostgreSQL ｜ Redis 7.4 ｜ 本地文件存储 ｜ Flyway 建表</p>
+      <div class="dual-plates" style="margin-top:72px">
+        <figure class="plate">
+          <div class="mat">
+            <img class="shot-light" src="/assets/screens/client-home.jpg" alt="V5Notes Cloud 客户端（浅色）：左侧目录树与右侧写作画布" width="2200" height="1236" loading="lazy">
+            <img class="shot-dark" src="/assets/screens/client-home-dark.jpg" alt="V5Notes Cloud 客户端（深色）：左侧目录树与右侧写作画布" width="2200" height="1236" loading="lazy">
+          </div>
+          <figcaption>图版 08 · V5Notes Cloud 客户端（v5notes-client2）：轻量纯云端，免维护本地文件夹</figcaption>
+        </figure>
+
+        <figure class="plate">
+          <div class="mat">
+            <img src="/assets/screens/admin-home.jpg" alt="V5Notes 管理后台工作台：内容资产、增长趋势与系统脉搏" width="2200" height="1244" loading="lazy">
+          </div>
+          <figcaption>图版 09 · V5Notes 管理后台：用户权限、Vault 配额与发布合规审核一站管控</figcaption>
+        </figure>
+      </div>
     </div>
   </section>
 
-  <!-- 部署 -->
+  <!-- 私有部署 -->
   <section class="section" id="deploy">
     <div class="wrap">
       <div class="sec-head">
-        <h2>装在自己的机器上，<br>三种方式。</h2>
-        <p class="sec-lede">数据库表由 API 启动时的 Flyway 创建。选一种方式，把整套系统跑起来。</p>
+        <h2>装在自己的机器上，<br>几分钟跑起来。</h2>
+        <p class="sec-lede">数据库表由 API 启动时的 Flyway 自动创建与升级，支持 MySQL 8.4 与 PostgreSQL 双库方言。</p>
       </div>
 
       <div class="deploy-grid">
@@ -343,22 +314,22 @@ docker compose up -d --build</code></pre>
         <div class="aside-block">
           <div class="aside-item">
             <h3>Docker Compose</h3>
-            <p>上面四行，把 API、管理后台、MySQL 和 Redis 一起跑起来。</p>
+            <p>四行命令拉起 API、管理后台、MySQL 8.4 与 Redis 7.4。</p>
           </div>
           <div class="aside-item">
-            <h3>Jar + Nginx</h3>
-            <p>已有 MySQL / Redis 时</p>
+            <h3>Jar + Nginx &amp; 发布站</h3>
+            <p>已有数据库时直接运行 Fat Jar，并可独立托管 <code>v5notes-publish</code> 分享域名。</p>
           </div>
           <div class="aside-item">
             <h3>PostgreSQL</h3>
-            <p>同一个开关切方言和 Flyway 目录。</p>
+            <p>通过 <code>V5NOTES_DB_DIALECT</code> 开关一键切换方言与 Flyway 迁移目录。</p>
           </div>
         </div>
       </div>
 
       <div class="deploy-lower">
         <div class="lower-block">
-          <h3>备份</h3>
+          <h3>数据备份目录</h3>
           <dl class="paths">
             <div><dt>数据库</dt><dd>v5notes2/docker/mysql/data</dd></div>
             <div><dt>缓存</dt><dd>v5notes2/docker/redis/data</dd></div>
@@ -366,58 +337,46 @@ docker compose up -d --build</code></pre>
           </dl>
         </div>
         <div class="lower-block">
-          <h3>第一次打开</h3>
+          <h3>首次接入三步走</h3>
           <ol class="steps">
-            <li>用 admin / admin123 登录后台并改密码</li>
-            <li>新建「客户端用户」</li>
-            <li>在桌面端填服务器地址登录</li>
+            <li>用初始管理员登录管理后台并立即修改密码</li>
+            <li>新建用户类型设为「客户端用户（cli_user）」的账号</li>
+            <li>在 Vault 或 Cloud 客户端填入你的 API 地址登录并开启同步</li>
           </ol>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 技术栈与开源 -->
-  <section class="section" id="stack">
+  <!-- 用户手册与文档入口 -->
+  <section class="section" id="docs">
     <div class="wrap">
       <div class="sec-head">
-        <h2>一套能读、能改、<br>能自己维护的栈。</h2>
+        <h2>使用、部署与开发，<br>完整手册随手可查。</h2>
+        <p class="sec-lede">全部文档维护在仓库 <code>v5notes-docs/</code> 目录，以 V5Notes Vault 为主线，兼顾 Cloud 客户端、管理后台、自部署与插件开发。</p>
       </div>
 
-      <div class="tech-grid">
-        <dl class="tech-rows">
-          <div class="tech-row">
-            <dt>后端</dt>
-            <dd>Java 21 / Spring Boot 4.1.2 / <span class="nw">MyBatis-Plus</span> / <span class="nw">Sa-Token</span> / Flyway / Redisson</dd>
-          </div>
-          <div class="tech-row">
-            <dt>前端</dt>
-            <dd>Vue 3.5 / TypeScript / Vite / Element Plus / Pinia / UnoCSS</dd>
-          </div>
-          <div class="tech-row">
-            <dt>桌面</dt>
-            <dd>Tauri 2</dd>
-          </div>
-          <div class="tech-row">
-            <dt>编辑器</dt>
-            <dd>v5md（@v5md/vue，MIT）</dd>
-          </div>
-        </dl>
+      <div class="docs-grid">
+        <a class="doc-card" href="/docs/index.html#guide/vault-client">
+          <span class="doc-num">01</span>
+          <h3>用户使用手册</h3>
+          <p>覆盖 V5Notes Vault（本地库、AI/MCP、同步、分享发布）、Cloud 客户端（v5notes-client2）与管理后台完整操作。</p>
+          <span class="doc-cta">进入使用手册 →</span>
+        </a>
 
-        <div class="stack-list">
-          <div class="stack-item">
-            <h3>登录</h3>
-            <p>访问令牌只在内存，刷新令牌默认 30 天、一次性轮换；客户端不保存密码。</p>
-          </div>
-          <div class="stack-item">
-            <h3>三语</h3>
-            <p>简体中文、繁體中文、English，三端都能切；后端按 <span class="nw">Content-Language</span> 返回提示。</p>
-          </div>
-          <div class="stack-item">
-            <h3>开源</h3>
-            <p>Apache 2.0，三个目录可以分开改；接口、表结构和 i18n 都有明确入口。</p>
-          </div>
-        </div>
+        <a class="doc-card" href="/docs/index.html#deploy/server">
+          <span class="doc-num">02</span>
+          <h3>用户部署手册</h3>
+          <p>涵盖 Docker Compose、Jar + Nginx、PostgreSQL、公开阅读站部署、数据备份，以及双客户端安装与服务器切换。</p>
+          <span class="doc-cta">进入部署手册 →</span>
+        </a>
+
+        <a class="doc-card" href="/docs/index.html#dev/vault-plugin">
+          <span class="doc-num">03</span>
+          <h3>用户开发手册</h3>
+          <p>详述多模块二次开发规范、Flyway 双库迁移，以及 Vault 插件（<code>editor:provide</code> / <code>editor:extend</code>）与社区主题开发。</p>
+          <span class="doc-cta">进入开发手册 →</span>
+        </a>
       </div>
     </div>
   </section>
@@ -426,11 +385,11 @@ docker compose up -d --build</code></pre>
   <section class="cta">
     <div class="wrap">
       <div class="mark" aria-hidden="true"></div>
-      <h2>把下一段想法，写在自己的服务器上。</h2>
+      <h2>把知识握在自己手里，云端按需同行。</h2>
       <div class="cta-actions">
-        <a class="btn btn-primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载桌面端</a>
-        <a class="link-plain" href="https://github.com/zyw/v5notes/blob/main/README.md" target="_blank" rel="noopener noreferrer">阅读部署文档</a>
-        <a class="link-plain" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn btn-primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 Vault 客户端</a>
+        <a class="link-plain" href="/docs/index.html">阅读完整用户手册</a>
+        <a class="link-plain" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">GitHub 源码</a>
       </div>
     </div>
   </section>
@@ -443,29 +402,29 @@ docker compose up -d --build</code></pre>
       <img src="/assets/brand/brand-icon.png" alt="" width="30" height="30">
       <div>
         <div class="name">V5Notes</div>
-        <div class="tag">可私有部署的 Markdown 云笔记</div>
+        <div class="tag">本地优先的 Markdown 知识库 · 自部署与云服务</div>
       </div>
     </div>
     <nav class="footer-nav" aria-label="页脚导航">
-      <a href="#writing">写作</a><span class="sep" aria-hidden="true">·</span>
-      <a href="#editor">编辑器</a><span class="sep" aria-hidden="true">·</span>
-      <a href="#rollback">回退</a><span class="sep" aria-hidden="true">·</span>
-      <a href="#admin">管理</a><span class="sep" aria-hidden="true">·</span>
+      <a href="#modes">双模式</a><span class="sep" aria-hidden="true">·</span>
+      <a href="#vault">Vault</a><span class="sep" aria-hidden="true">·</span>
+      <a href="#publish">发布</a><span class="sep" aria-hidden="true">·</span>
+      <a href="#ecosystem">生态</a><span class="sep" aria-hidden="true">·</span>
       <a href="#deploy">部署</a><span class="sep" aria-hidden="true">·</span>
-      <a href="#stack">技术栈</a>
+      <a href="/docs/index.html">用户手册</a>
     </nav>
     <div class="footer-meta">
       <a href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">GitHub</a>
       <span class="sep" aria-hidden="true">｜</span>
       <span>Apache 2.0</span>
       <span class="sep" aria-hidden="true">｜</span>
-      <span>v2.0.3</span>
+      <span>Vault v2.1.0</span>
     </div>
   </div>
   <div class="wrap footer-bottom">
-    <p>© 2026 V5Notes · Java 21 · Vue 3.5 · Tauri 2</p>
+    <p>© 2026 V5Notes · Java 21 · Vue 3.5 · Tauri 2 · Rust</p>
   </div>
 </footer>
-  <script type="module" src="/src/main.js"></script>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>
