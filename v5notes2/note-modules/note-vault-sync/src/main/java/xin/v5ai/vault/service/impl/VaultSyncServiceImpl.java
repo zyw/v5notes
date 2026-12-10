@@ -18,6 +18,7 @@ import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.exception.VaultConflictException;
 import xin.v5ai.vault.mapper.VaultChangeMapper;
 import xin.v5ai.vault.mapper.VaultFileMapper;
+import xin.v5ai.vault.mapper.VaultFileVersionMapper;
 import xin.v5ai.vault.mapper.VaultReplicaMapper;
 import xin.v5ai.vault.mapper.VaultSpaceMapper;
 import xin.v5ai.vault.service.IVaultAssetService;
