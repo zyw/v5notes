@@ -6,6 +6,7 @@
 
 import { toIdentityKey } from '../path/identity'
 import { DOC_KINDS, type DocKindSpec } from './docKinds'
+import { queryVaultSearchIndex } from './searchIndex'
 import { scoreNoteHit } from './searchScore'
 import type { VaultTreeNode } from './types'
 import { vaultFs } from './vaultFs'
@@ -44,6 +45,25 @@ export const vaultSearch: VaultSearch = {
     if (!q) return []
 
     const kinds = options?.kinds ?? DOC_KINDS
+    const terms = q.split(/\s+/).filter(Boolean)
+    const indexed = await queryVaultSearchIndex({
+      rootPaths: [rootPath],
+      activeVaultRootPath: rootPath,
+      terms,
+      cleanQuery: q,
+      limit,
+      kinds,
+    })
+    if (indexed) {
+      return indexed.noteHits.slice(0, limit).map(hit => ({
+        path: hit.path,
+        identityKey: hit.identityKey || toIdentityKey(hit.path),
+        title: hit.title,
+        snippet: hit.snippet,
+        score: hit.score,
+      }))
+    }
+
     const tree = await vaultFs.listTree(rootPath, kinds)
     const notes = collectNotes(tree)
     const hits: SearchHit[] = []

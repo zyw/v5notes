@@ -9,6 +9,11 @@ import {
   type VaultAttachment,
 } from './attachments'
 import { DOC_KINDS, displayNameOfIn, docKindOfPathIn, type DocKindSpec } from './docKinds'
+import {
+  getVaultAttachmentRefs,
+  syncVaultSearchIndex,
+  type MultiVaultSearchResponse,
+} from './searchIndex'
 import { listTrash, type TrashEntry } from './trash'
 import type { VaultRegistryEntry, VaultTreeNode } from './types'
 import { vaultFs } from './vaultFs'
@@ -94,6 +99,8 @@ export interface VaultSearchSnapshot {
   pinned: boolean
   missing: boolean
   syncLabel?: string
+  indexed?: boolean
+  indexedNoteCount?: number
   notes: SnapshotNoteItem[]
   dirs: SnapshotDirItem[]
   attachments: SnapshotAttachmentItem[]
@@ -491,36 +498,73 @@ export async function buildVaultSnapshot(
   const noteNodes: VaultTreeNode[] = []
   collectTreeNodes(tree, kinds, dirs, noteNodes)
 
+  const syncStats = await syncVaultSearchIndex(entry.rootPath, kinds)
+  const indexed = syncStats !== null
+
   const refMap = new Map<string, Set<string>>()
-  const readResults = await mapWithConcurrency(noteNodes, 16, async node => {
-    let body = ''
-    try {
-      body = await vaultFs.readText(entry.rootPath, node.path)
-    } catch {
-      body = ''
-    }
-    const kindSpec = docKindOfPathIn(kinds, node.path)
-    const ext = kindSpec?.extension ?? extensionOfName(node.name)
-    const title = displayNameOfIn(kinds, node.path)
-    const headings = ext === '.md' ? extractMarkdownHeadings(body) : []
-    for (const rel of extractAttachmentReferences(body)) {
-      let bucket = refMap.get(rel)
-      if (!bucket) {
-        bucket = new Set<string>()
-        refMap.set(rel, bucket)
+  let readResults: SnapshotNoteItem[] = []
+
+  if (indexed) {
+    const [indexRefs, previewNotes] = await Promise.all([
+      getVaultAttachmentRefs(entry.rootPath),
+      mapWithConcurrency(noteNodes.slice(0, 5), 5, async node => {
+        let body = ''
+        try {
+          body = await vaultFs.readText(entry.rootPath, node.path)
+        } catch {
+          body = ''
+        }
+        const kindSpec = docKindOfPathIn(kinds, node.path)
+        const ext = kindSpec?.extension ?? extensionOfName(node.name)
+        const title = displayNameOfIn(kinds, node.path)
+        return {
+          path: node.path,
+          identityKey: node.identityKey || toIdentityKey(node.path),
+          title,
+          ext,
+          parentPath: parentPathOf(node.path),
+          body,
+          headings: [],
+        } satisfies SnapshotNoteItem
+      }),
+    ])
+    if (indexRefs) {
+      for (const [rel, paths] of Object.entries(indexRefs)) {
+        refMap.set(rel, new Set(paths))
       }
-      bucket.add(node.path)
     }
-    return {
-      path: node.path,
-      identityKey: node.identityKey || toIdentityKey(node.path),
-      title,
-      ext,
-      parentPath: parentPathOf(node.path),
-      body,
-      headings,
-    } satisfies SnapshotNoteItem
-  })
+    readResults = previewNotes
+  } else {
+    readResults = await mapWithConcurrency(noteNodes, 16, async node => {
+      let body = ''
+      try {
+        body = await vaultFs.readText(entry.rootPath, node.path)
+      } catch {
+        body = ''
+      }
+      const kindSpec = docKindOfPathIn(kinds, node.path)
+      const ext = kindSpec?.extension ?? extensionOfName(node.name)
+      const title = displayNameOfIn(kinds, node.path)
+      const headings = ext === '.md' ? extractMarkdownHeadings(body) : []
+      for (const rel of extractAttachmentReferences(body)) {
+        let bucket = refMap.get(rel)
+        if (!bucket) {
+          bucket = new Set<string>()
+          refMap.set(rel, bucket)
+        }
+        bucket.add(node.path)
+      }
+      return {
+        path: node.path,
+        identityKey: node.identityKey || toIdentityKey(node.path),
+        title,
+        ext,
+        parentPath: parentPathOf(node.path),
+        body,
+        headings,
+      } satisfies SnapshotNoteItem
+    })
+  }
 
   const [images, videos, audios] = await Promise.all([
     listVaultAttachments(entry.rootPath, 'image').catch(() => [] as VaultAttachment[]),
@@ -549,6 +593,8 @@ export async function buildVaultSnapshot(
     pinned: entry.pinned === true,
     missing: false,
     syncLabel: options.syncLabel,
+    indexed,
+    indexedNoteCount: indexed ? syncStats.totalDocs : undefined,
     notes: readResults,
     dirs,
     attachments,
@@ -688,6 +734,7 @@ export function searchGlobalSnapshots(
 
         const vaultColor = resolveVaultColor(vault.rootPath).color
         const disambig = disambiguated.get(vault.rootPath)
+        const noteCount = vault.indexed ? (vault.indexedNoteCount ?? vault.notes.length) : vault.notes.length
         hits.push({
           id: `vault:${vault.rootPath}`,
           type: 'vault',
@@ -695,7 +742,7 @@ export function searchGlobalSnapshots(
           path: disambig || vault.rootPath,
           snippet: vault.missing
             ? '路径不存在 · 点击前往处理'
-            : `${vault.notes.length} 篇笔记 · ${vault.attachments.length} 个附件`,
+            : `${noteCount} 篇笔记 · ${vault.attachments.length} 个附件`,
           score,
           matchCount: 0,
           color: vaultColor,
@@ -703,7 +750,7 @@ export function searchGlobalSnapshots(
           vaultName: vault.name,
           vaultLabel: disambig || vault.rootPath,
           vaultMissing: vault.missing,
-          vaultNoteCount: vault.notes.length,
+          vaultNoteCount: noteCount,
           vaultAttachmentCount: vault.attachments.length,
           vaultSyncLabel: vault.syncLabel,
           vaultRecentNotes: vault.notes.slice(0, 5).map(note => ({
@@ -722,7 +769,8 @@ export function searchGlobalSnapshots(
       const activeBoost = vault.rootPath === options.activeVaultRootPath ? 5 : 0
 
       if (!parsed.isTrash) {
-        for (const note of vault.notes) {
+        const scanNotes = vault.indexed ? [] : vault.notes
+        for (const note of scanNotes) {
           if (parsed.extFilter && note.ext.toLowerCase() !== parsed.extFilter) continue
           const titleHaystack = `${note.title} ${note.path}`
           const titleMatched = matchesAllTerms(titleHaystack, terms, caseSensitive)
@@ -922,5 +970,134 @@ export function searchGlobalSnapshots(
     effectiveTab,
     skippedMissingVaults,
     availableVaultCount: availableSnapshots.length,
+  }
+}
+
+/**
+ * Merge native SQLite FTS5 note & heading hits into a synchronous snapshot
+ * search outcome, preserving dir/attachment/vault/trash/action hits and
+ * recomputing tab counts, sorting, and limits.
+ */
+export function mergeIndexedGlobalHits(
+  baseOutcome: GlobalSearchOutcome,
+  snapshots: readonly VaultSearchSnapshot[],
+  indexedResponse: MultiVaultSearchResponse | null,
+  options: Pick<GlobalSearchOptions, 'tab' | 'includeTrash' | 'limit'>,
+): GlobalSearchOutcome {
+  if (
+    !baseOutcome.hasQuery ||
+    !indexedResponse ||
+    baseOutcome.parsed.commandPrefix ||
+    baseOutcome.parsed.isTrash
+  ) {
+    return baseOutcome
+  }
+
+  const snapshotByRoot = new Map<string, VaultSearchSnapshot>()
+  for (const snap of snapshots) snapshotByRoot.set(snap.rootPath, snap)
+
+  const disambiguated = disambiguateVaultPaths(
+    snapshots.map(item => ({ rootPath: item.rootPath, name: item.name })),
+  )
+
+  const indexedRoots = new Set<string>(
+    snapshots.filter(snap => snap.indexed && !snap.missing).map(snap => snap.rootPath),
+  )
+
+  const merged: GlobalSearchHit[] = baseOutcome.allHits
+    .filter(hit => {
+      if ((hit.type === 'note' || hit.type === 'heading') && hit.vaultRootPath && indexedRoots.has(hit.vaultRootPath)) {
+        return false
+      }
+      return true
+    })
+    .map(hit => {
+      if (hit.type === 'vault' && hit.vaultRootPath && hit.vaultRootPath in indexedResponse.docCounts) {
+        const total = indexedResponse.docCounts[hit.vaultRootPath]
+        return {
+          ...hit,
+          vaultNoteCount: total,
+          snippet: hit.vaultMissing
+            ? hit.snippet
+            : `${total} 篇笔记 · ${hit.vaultAttachmentCount ?? 0} 个附件`,
+        }
+      }
+      return hit
+    })
+
+  for (const hit of indexedResponse.noteHits) {
+    const snap = snapshotByRoot.get(hit.vaultRootPath)
+    if (!snap || snap.missing) continue
+    const vaultColor = resolveVaultColor(snap.rootPath).color
+    const disambig = disambiguated.get(snap.rootPath)
+    const vaultLabel = disambig ? `${snap.name} · ${disambig}` : snap.name
+    merged.push({
+      id: `note:${snap.rootPath}:${hit.identityKey}`,
+      type: 'note',
+      title: hit.title,
+      path: hit.path,
+      snippet: hit.snippet,
+      score: hit.score,
+      matchCount: hit.matchCount,
+      color: vaultColor,
+      ext: hit.ext,
+      vaultRootPath: snap.rootPath,
+      vaultName: snap.name,
+      vaultLabel,
+      notePath: hit.path,
+      noteIdentityKey: hit.identityKey,
+    })
+  }
+
+  for (const hit of indexedResponse.headingHits) {
+    const snap = snapshotByRoot.get(hit.vaultRootPath)
+    if (!snap || snap.missing) continue
+    const vaultColor = resolveVaultColor(snap.rootPath).color
+    const disambig = disambiguated.get(snap.rootPath)
+    const vaultLabel = disambig ? `${snap.name} · ${disambig}` : snap.name
+    merged.push({
+      id: `heading:${snap.rootPath}:${hit.identityKey}:${hit.line}:${hit.text}`,
+      type: 'heading',
+      title: hit.text,
+      path: hit.path,
+      snippet: `位于《${hit.noteTitle}》`,
+      score: hit.score,
+      matchCount: 1,
+      color: vaultColor,
+      ext: `H${hit.level}`,
+      vaultRootPath: snap.rootPath,
+      vaultName: snap.name,
+      vaultLabel,
+      notePath: hit.path,
+      noteIdentityKey: hit.identityKey,
+      headingLevel: hit.level,
+      headingText: hit.text,
+    })
+  }
+
+  merged.sort((left, right) => right.score - left.score || left.title.localeCompare(right.title, 'zh-CN'))
+  const limit = options.limit ?? 120
+  const capped = merged.slice(0, limit)
+
+  const counts: Partial<Record<GlobalSearchTab, number>> = { all: capped.length }
+  for (const hit of capped) {
+    counts[hit.type] = (counts[hit.type] ?? 0) + 1
+  }
+
+  const includeTrash = options.includeTrash || baseOutcome.parsed.isTrash
+  let effectiveTab: GlobalSearchTab = options.tab
+  if (baseOutcome.parsed.commandPrefix) effectiveTab = 'action'
+  else if (baseOutcome.parsed.isTrash) effectiveTab = 'trash'
+  else if (effectiveTab === 'trash' && !includeTrash) effectiveTab = 'all'
+
+  const visibleHits =
+    effectiveTab === 'all' ? capped : capped.filter(hit => hit.type === effectiveTab)
+
+  return {
+    ...baseOutcome,
+    allHits: capped,
+    visibleHits,
+    counts,
+    effectiveTab,
   }
 }

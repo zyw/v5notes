@@ -8,6 +8,7 @@ import {
   formatAttachmentSize,
   hydrateVaultTrash,
   loadRecentSearchQueries,
+  mergeIndexedGlobalHits,
   rememberSearchQuery,
   removeRecentSearchQuery,
   searchGlobalSnapshots,
@@ -19,8 +20,10 @@ import {
   type HighlightPart,
   type VaultSearchSnapshot,
 } from '../vault/globalSearch'
+import { queryVaultSearchIndex, type MultiVaultSearchResponse } from '../vault/searchIndex'
 import type { TrashEntry } from '../vault/trash'
 import type { VaultRegistryEntry } from '../vault/types'
+import { vaultFs } from '../vault/vaultFs'
 
 const props = defineProps<{
   open: boolean
@@ -92,18 +95,22 @@ const focusIndex = ref(0)
 const loading = ref(false)
 const trashLoading = ref(false)
 const snapshots = ref<VaultSearchSnapshot[]>([])
+const indexedResponse = ref<MultiVaultSearchResponse | null>(null)
+const lazyBodies = ref<Record<string, string>>({})
 const recentQueries = ref<string[]>(loadRecentSearchQueries())
 const inputRef = ref<HTMLInputElement | null>(null)
 const resultsRef = ref<HTMLElement | null>(null)
 const previewBodyRef = ref<HTMLElement | null>(null)
 
 let loadToken = 0
+let searchToken = 0
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const availableVaultEntries = computed(() =>
   props.entries.filter(entry => !props.missingPaths.has(entry.rootPath)),
 )
 
-const outcome = computed(() =>
+const baseOutcome = computed(() =>
   searchGlobalSnapshots(snapshots.value, {
     query: query.value,
     scope: scope.value,
@@ -113,6 +120,14 @@ const outcome = computed(() =>
     titleOnly: titleOnly.value,
     includeTrash: includeTrash.value,
     actions: props.actions,
+  }),
+)
+
+const outcome = computed(() =>
+  mergeIndexedGlobalHits(baseOutcome.value, snapshots.value, indexedResponse.value, {
+    tab: activeTab.value,
+    includeTrash: includeTrash.value,
+    limit: 120,
   }),
 )
 
@@ -196,10 +211,16 @@ function parseMarkdownBlocks(body: string, targetHeading?: string): PreviewBlock
   return blocks
 }
 
+function previewBodyFor(hit: GlobalSearchHit): string {
+  if (hit.noteBody !== undefined) return hit.noteBody
+  if (!hit.vaultRootPath || !hit.notePath) return ''
+  return lazyBodies.value[`${hit.vaultRootPath}::${hit.notePath}`] ?? ''
+}
+
 const previewMarkdownBlocks = computed(() => {
   const hit = focusedHit.value
   if (!hit || (hit.type !== 'note' && hit.type !== 'heading') || hit.ext !== '.md') return []
-  return parseMarkdownBlocks(hit.noteBody ?? '', hit.headingText)
+  return parseMarkdownBlocks(previewBodyFor(hit), hit.headingText)
 })
 
 function syncLabelFor(rootPath: string): string {
@@ -251,7 +272,14 @@ watch(
   async isOpen => {
     if (!isOpen) {
       loadToken += 1
+      searchToken += 1
+      if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer)
+        searchDebounceTimer = null
+      }
       snapshots.value = []
+      indexedResponse.value = null
+      lazyBodies.value = {}
       return
     }
     recentQueries.value = loadRecentSearchQueries()
@@ -271,6 +299,57 @@ watch(
   },
 )
 
+watch(
+  [() => props.open, query, scope, caseSensitive, titleOnly, snapshots],
+  () => {
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = null
+    }
+    const parsed = baseOutcome.value.parsed
+    if (!props.open || !query.value.trim() || parsed.commandPrefix || parsed.isTrash) {
+      searchToken += 1
+      indexedResponse.value = null
+      return
+    }
+    let scoped = snapshots.value.filter(snap => snap.indexed && !snap.missing)
+    if (scope.value === 'current' && props.activeVaultRootPath) {
+      scoped = scoped.filter(snap => snap.rootPath === props.activeVaultRootPath)
+    } else if (scope.value !== 'all' && scope.value !== 'current') {
+      scoped = scoped.filter(snap => snap.rootPath === scope.value)
+    }
+    if (parsed.vaultFilter) {
+      scoped = scoped.filter(
+        snap =>
+          snap.name.toLowerCase().includes(parsed.vaultFilter) ||
+          snap.rootPath.toLowerCase().includes(parsed.vaultFilter),
+      )
+    }
+    if (!scoped.length) {
+      searchToken += 1
+      indexedResponse.value = null
+      return
+    }
+    const token = ++searchToken
+    const rootPaths = scoped.map(snap => snap.rootPath)
+    searchDebounceTimer = setTimeout(async () => {
+      const res = await queryVaultSearchIndex({
+        rootPaths,
+        activeVaultRootPath: props.activeVaultRootPath,
+        terms: parsed.terms,
+        cleanQuery: parsed.cleanQuery,
+        extFilter: parsed.extFilter,
+        inTitle: titleOnly.value || parsed.inTitle,
+        caseSensitive: caseSensitive.value,
+        limit: 120,
+        kinds: props.kinds,
+      })
+      if (token !== searchToken) return
+      indexedResponse.value = res
+    }, 60)
+  },
+)
+
 watch([includeTrash, () => outcome.value.parsed.isTrash], ([flag, syntaxFlag]) => {
   if (props.open && (flag || syntaxFlag)) {
     void ensureTrashHydrated()
@@ -283,7 +362,18 @@ watch(flatHits, list => {
   }
 })
 
-watch(focusedHit, async () => {
+watch(focusedHit, async hit => {
+  if (hit && (hit.type === 'note' || hit.type === 'heading') && hit.noteBody === undefined && hit.vaultRootPath && hit.notePath) {
+    const key = `${hit.vaultRootPath}::${hit.notePath}`
+    if (!(key in lazyBodies.value)) {
+      try {
+        const text = await vaultFs.readText(hit.vaultRootPath, hit.notePath)
+        lazyBodies.value = { ...lazyBodies.value, [key]: text }
+      } catch {
+        lazyBodies.value = { ...lazyBodies.value, [key]: '' }
+      }
+    }
+  }
   await nextTick()
   const target = previewBodyRef.value?.querySelector<HTMLElement>('.is-target, mark')
   target?.scrollIntoView({ block: 'center' })
@@ -299,7 +389,13 @@ function onWindowKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener('keydown', onWindowKeydown, true))
-onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown, true))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onWindowKeydown, true)
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer)
+    searchDebounceTimer = null
+  }
+})
 
 function selectTab(tab: GlobalSearchTab) {
   if (tab !== 'action' && query.value.trim().startsWith('>')) {
@@ -876,7 +972,7 @@ function formatDateShort(ts: number | null | undefined): string {
                   </template>
                   <p v-if="!previewMarkdownBlocks.length" class="gs-empty-sub">空白笔记</p>
                 </div>
-                <pre v-else class="gs-pv-plain"><template v-for="(part, partIdx) in partsFor(focusedHit.noteBody || '')" :key="partIdx"><mark v-if="part.mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></pre>
+                <pre v-else class="gs-pv-plain"><template v-for="(part, partIdx) in partsFor(previewBodyFor(focusedHit))" :key="partIdx"><mark v-if="part.mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template></pre>
               </div>
             </template>
 

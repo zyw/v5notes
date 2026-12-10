@@ -29,6 +29,7 @@ import {
   WELCOME_NOTE_REL,
 } from './skeleton'
 import type { OpenedVault, RecentVaultEntry } from './types'
+import { syncVaultSearchIndex } from './searchIndex'
 import { vaultFs, vaultRootName } from './vaultFs'
 import { loadCreateWelcomeNotePref } from './welcomePref'
 
@@ -87,6 +88,7 @@ async function openExistingRoot(rootPath: string): Promise<OpenedVault> {
     { rootPath: opened.rootPath, name: opened.name, createdAt: opened.config.createdAt },
     'opened',
   )
+  void syncVaultSearchIndex(opened.rootPath)
   return opened
 }
 
@@ -333,6 +335,7 @@ export const vaultWorkspace: VaultWorkspace = {
     const opened: OpenedVault = { rootPath, name: config.name, config }
     rememberRecentVault({ rootPath, name: opened.name })
     registerVault({ rootPath, name: opened.name, createdAt: config.createdAt }, 'opened')
+    void syncVaultSearchIndex(rootPath)
     return opened
   },
 

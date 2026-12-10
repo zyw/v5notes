@@ -68,6 +68,7 @@ import {
 } from '../vault/attachments'
 import { emptyTrash, listTrash, moveToTrash, restoreFromTrash, type TrashEntry } from '../vault/trash'
 import type { OpenedVault, VaultRegistryEntry, VaultTreeNode } from '../vault/types'
+import { scheduleSearchIndexPaths } from '../vault/searchIndex'
 import { vaultFs } from '../vault/vaultFs'
 import { watchVaultRoot } from '../vault/watcher'
 import { DEFAULT_OUTLINE_OPEN_EVENT, loadDefaultOutlineOpenPref } from '../models/workspacePrefs'
@@ -2263,7 +2264,18 @@ async function setupWatcher() {
     unwatch = null
   }
   try {
-    unwatch = await watchVaultRoot(props.vault.rootPath, () => {
+    unwatch = await watchVaultRoot(props.vault.rootPath, (info) => {
+      const rootNorm = props.vault.rootPath.replace(/\\/g, '/').replace(/\/+$/, '')
+      const rels = info.paths
+        .map(abs => {
+          const unified = abs.replace(/\\/g, '/')
+          if (!unified.startsWith(rootNorm)) return ''
+          return unified.slice(rootNorm.length).replace(/^\/+/, '')
+        })
+        .filter(Boolean)
+      if (rels.length) {
+        scheduleSearchIndexPaths(props.vault.rootPath, rels, noteKinds.value)
+      }
       void onExternalChange()
     })
   } catch (error) {

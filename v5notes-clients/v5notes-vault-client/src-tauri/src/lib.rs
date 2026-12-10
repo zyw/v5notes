@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod mcp;
+pub mod search_index;
 pub mod secrets;
 
 use std::path::PathBuf;
@@ -817,6 +818,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(ai::AiRuntimeState::default())
         .manage(mcp::McpRuntimeState::default())
+        .manage(search_index::SearchIndexState::default())
         .invoke_handler(tauri::generate_handler![
             allow_vault_directory,
             read_extension_zip,
@@ -858,7 +860,14 @@ pub fn run() {
             mcp::mcp_list_audit,
             mcp::mcp_clear_audit,
             mcp::mcp_list_pending_approvals,
-            mcp::mcp_respond_approval
+            mcp::mcp_respond_approval,
+            search_index::vault_search_sync_index,
+            search_index::vault_search_sync_paths,
+            search_index::vault_search_query,
+            search_index::vault_search_attachment_refs,
+            search_index::vault_search_rebuild,
+            search_index::vault_search_stats,
+            search_index::vault_search_close
         ])
         .setup(|app| {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]

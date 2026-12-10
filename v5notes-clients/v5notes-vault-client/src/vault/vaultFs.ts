@@ -14,6 +14,7 @@ import { normalizeVaultPath, toIdentityKey, VaultPathError } from '../path/ident
 import { TRASH_DIR_REL, V5NOTES_DIR } from './skeleton'
 import { ATTACHMENT_DIR_REL } from './attachments'
 import { DOC_KINDS, docKindOfPathIn, type DocKindSpec } from './docKinds'
+import { scheduleSearchIndexPaths } from './searchIndex'
 import type { VaultTreeNode } from './types'
 
 const HIDDEN_ROOT_SKIP = new Set(['.git', '.DS_Store', 'Thumbs.db'])
@@ -210,6 +211,7 @@ export const vaultFs: VaultFs = {
         /* ignore */
       }
     }
+    scheduleSearchIndexPaths(rootPath, [displayPath])
   },
 
   async readBytes(rootPath, relativePath) {
@@ -263,12 +265,14 @@ export const vaultFs: VaultFs = {
       : null
     if (parentRel) await vaultFs.mkdir(rootPath, parentRel)
     await rename(from.absPath, to.absPath)
+    scheduleSearchIndexPaths(rootPath, [from.displayPath, to.displayPath])
   },
 
   async delete(rootPath, relativePath) {
     const { absPath, displayPath } = await abs(rootPath, relativePath)
     markLocalWrite(rootPath, displayPath)
     await remove(absPath, { recursive: true })
+    scheduleSearchIndexPaths(rootPath, [displayPath])
   },
 
   async exists(rootPath, relativePath) {
