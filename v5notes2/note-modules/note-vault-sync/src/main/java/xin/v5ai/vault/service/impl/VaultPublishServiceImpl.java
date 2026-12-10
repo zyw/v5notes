@@ -2423,7 +2423,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
         }
         if (!VaultAssetUploadPending.STATUS_PENDING.equals(pending.getStatus())) {
-            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.CONFLICT, "上传会话已失效");
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.ASSET_NOT_FOUND, "上传会话已失效");
         }
         if (pending.getExpiresAt() != null && pending.getExpiresAt().before(new Date())) {
             pending.setStatus(VaultAssetUploadPending.STATUS_EXPIRED);
