@@ -128,7 +128,7 @@ onMounted(async () => {
   try {
     version.value = await getVersion()
   } catch {
-    version.value = '2.0.3'
+    version.value = '3.0.0'
   }
   if (!isTauri()) return
   try {

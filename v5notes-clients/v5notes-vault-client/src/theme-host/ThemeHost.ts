@@ -14,7 +14,7 @@ import { validateThemeCss } from './cssValidate'
 const STYLE_ID = 'v5-community-theme-style'
 
 export { STYLE_ID }
-const APP_VERSION = '2.1.0'
+const APP_VERSION = '3.0.0'
 
 export interface VaultThemePackage {
   id: string

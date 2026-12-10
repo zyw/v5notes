@@ -225,7 +225,7 @@ const sitePublicFullUrl = computed(() => {
 
 
 /** 版本号来自壳；浏览器预览没有壳，退回打包时的版本。 */
-const versionLabel = computed(() => props.currentVersion || '2.1.0')
+const versionLabel = computed(() => props.currentVersion || '3.0.0')
 
 /**
  * 全局与库分开：库设置只针对当前打开的库，没有一个打开的库就不出现这一区。

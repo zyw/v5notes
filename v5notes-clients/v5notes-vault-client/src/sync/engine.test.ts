@@ -1265,6 +1265,34 @@ describe('version history helpers', () => {
     expect(await engine.getFileVersionContent('notes/demo.md', 2)).toBeNull()
     expect(api.calls).toEqual([])
   })
+
+  it('preserves cloudVaultId across emitted status snapshots and clears it on unbindLocal', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs()
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      manifests: [{ cursor: '88', hasMore: false, changes: [] }],
+    })
+    const engine = createSyncEngine(makeDeps(fs, api, {
+      initialBinding: { cloudVaultId: '9001', lastCursor: null },
+    }))
+
+    const emitted: Array<{ status: string; cloudVaultId: string | null; lastCursor: string | null }> = []
+    engine.subscribe((snap) => {
+      emitted.push({ status: snap.status, cloudVaultId: snap.cloudVaultId, lastCursor: snap.lastCursor })
+    })
+
+    await engine.pushPull()
+    expect(emitted.length).toBeGreaterThanOrEqual(2)
+    expect(emitted.every((s) => s.cloudVaultId === '9001')).toBe(true)
+    expect(emitted.at(-1)?.lastCursor).toBe('88')
+
+    emitted.length = 0
+    await engine.unbindLocal()
+    expect(emitted.at(-1)?.cloudVaultId).toBeNull()
+    expect(emitted.at(-1)?.lastCursor).toBeNull()
+  })
 })
 
 describe('batch push (putBatch)', () => {

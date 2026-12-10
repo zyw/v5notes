@@ -250,6 +250,9 @@ const settingsVaultHandles = computed<OpenedVault | null>(() =>
 watch(page, next => {
   if (next !== 'settings') {
     settingsVault.value = null
+    if (vault.value && sync.vault.value?.rootPath !== vault.value.rootPath) {
+      sync.vault.value = vault.value
+    }
     return
   }
   if (!settingsVault.value) settingsVault.value = vault.value
@@ -1230,7 +1233,7 @@ const systemStatus = computed(() => {
       : '浅色外观'
 
   return {
-    version: currentVersion.value ? `v${currentVersion.value}` : 'v2.1.0',
+    version: currentVersion.value ? `v${currentVersion.value}` : 'v3.0.0',
     pillClass,
     pillText,
     syncLabel,

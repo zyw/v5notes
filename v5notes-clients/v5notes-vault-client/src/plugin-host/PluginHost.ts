@@ -33,7 +33,7 @@ import {
   type DocKindSpec,
 } from '../vault/docKinds'
 
-const APP_VERSION = '2.1.0'
+const APP_VERSION = '3.0.0'
 export const ACTIVE_EDITOR_STORAGE_KEY = 'v5notes.vault.active-editor'
 /** Per-kind active editor ids, `{ markdown: 'v5-editor', text: 'plain-text' }`. */
 export const ACTIVE_EDITORS_STORAGE_KEY = 'v5notes.vault.active-editors'

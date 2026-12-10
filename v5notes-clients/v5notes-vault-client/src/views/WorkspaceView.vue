@@ -140,6 +140,14 @@ const emit = defineEmits<{
 const shareDialogOpen = ref(false)
 const versionHistoryOpen = ref(false)
 
+const resolvedCloudVaultId = computed(() => {
+  const status = props.sync?.syncStatus.value
+  if (status && props.sync?.vault.value?.rootPath === props.vault.rootPath) {
+    return status.cloudVaultId || null
+  }
+  return props.vault.config.binding?.cloudVaultId || null
+})
+
 async function handleRestoreVersion(restoredContent: string, rev: number) {
   if (!selectedPath.value) return
   if (restoredContent === content.value) {
@@ -3497,7 +3505,7 @@ defineExpose({
       :open="shareDialogOpen"
       :root-path="props.vault.rootPath"
       :vault-name="props.vault.name"
-      :cloud-vault-id="props.sync?.syncStatus.value?.cloudVaultId || null"
+      :cloud-vault-id="resolvedCloudVaultId"
       :note-path="selectedPath"
       :note-title="noteTitle"
       :note-content="content"
@@ -3515,7 +3523,7 @@ defineExpose({
       :open="versionHistoryOpen"
       :engine="props.sync.currentEngine()"
       :logged-in="Boolean(props.sync.loggedIn.value)"
-      :cloud-vault-id="props.sync.syncStatus.value?.cloudVaultId || null"
+      :cloud-vault-id="resolvedCloudVaultId"
       :note-path="selectedPath"
       :note-title="noteTitle"
       :current-content="content"

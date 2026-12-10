@@ -1,6 +1,6 @@
 # V5Notes Cloud 客户端（v5notes-client2）使用手册
 
-**V5Notes Cloud 客户端**（仓库目录 `v5notes-clients/v5notes-client2`，当前版本 `v2.0.3`）是 V5Notes 提供的**纯云端轻量桌面客户端**，基于 Tauri 2 与 Vue 3 构建。
+**V5Notes Cloud 客户端**（仓库目录 `v5notes-clients/v5notes-client2`，当前版本 `v3.0.0`）是 V5Notes 提供的**纯云端轻量桌面客户端**，基于 Tauri 2 与 Vue 3 构建。
 
 ---
 

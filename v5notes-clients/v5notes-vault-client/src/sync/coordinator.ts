@@ -103,8 +103,15 @@ export function useSyncCoordinator(account: AccountState): SyncCoordinatorHandle
     const rootPath = vault.value!.rootPath
     if (!engine.value || boundRootPath !== rootPath) {
       stop()
+      const binding = vault.value?.config?.binding
       engine.value = createSyncEngine({
         rootPath,
+        initialBinding: binding
+          ? {
+              cloudVaultId: binding.cloudVaultId ?? null,
+              lastCursor: binding.lastCursor ?? null,
+            }
+          : null,
         getAuth: () => ({
           server: account.server.value,
           clientId: account.clientId || DEFAULT_CLIENT_ID,

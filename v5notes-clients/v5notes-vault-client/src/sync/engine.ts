@@ -77,6 +77,11 @@ export interface SyncEngineDeps {
    * text; everything else is an asset. Defaults to the core kinds.
    */
   docKinds?: () => readonly DocKindSpec[]
+  /** Initial known binding from OpenedVault so status snapshots never drop cloudVaultId before first read. */
+  initialBinding?: {
+    cloudVaultId?: string | null
+    lastCursor?: string | null
+  } | null
 }
 
 const DEFAULT_BG_INTERVAL_MS = 60_000
@@ -118,6 +123,8 @@ export function createSyncEngine(deps: SyncEngineDeps) {
   let status: SyncStatus = 'idle'
   let message = '未同步'
   let lastErrorCode: string | null = null
+  let knownCloudVaultId: string | null = deps.initialBinding?.cloudVaultId ?? null
+  let knownLastCursor: string | null = deps.initialBinding?.lastCursor ?? null
   let overQuota = false
   let conflictPaths: string[] = []
   let skippedTooLarge: string[] = []
@@ -126,6 +133,12 @@ export function createSyncEngine(deps: SyncEngineDeps) {
   let bgTimer: ReturnType<typeof setInterval> | null = null
   let syncInFlight = false
   let queueHydrated = false
+
+  function syncBindingCache(config: VaultJson): VaultJson {
+    knownCloudVaultId = config.binding?.cloudVaultId ?? null
+    knownLastCursor = config.binding?.lastCursor ?? null
+    return config
+  }
 
   function emit() {
     const snap = getStatusSnapshot()
@@ -141,10 +154,11 @@ export function createSyncEngine(deps: SyncEngineDeps) {
 
   async function readVaultJson(): Promise<VaultJson> {
     const raw = await readTextFile(await join(deps.rootPath, VAULT_JSON_REL))
-    return migrateBindingDeviceId(JSON.parse(raw) as VaultJsonWithLegacyBinding)
+    return syncBindingCache(migrateBindingDeviceId(JSON.parse(raw) as VaultJsonWithLegacyBinding))
   }
 
   async function writeVaultJson(config: VaultJson): Promise<void> {
+    syncBindingCache(config)
     await writeTextFile(await join(deps.rootPath, VAULT_JSON_REL), `${JSON.stringify(config, null, 2)}\n`)
   }
 
@@ -1402,11 +1416,12 @@ export function createSyncEngine(deps: SyncEngineDeps) {
   }
 
   function getStatusSnapshot(config?: VaultJson): SyncEngineStatus {
+    if (config) syncBindingCache(config)
     return {
       status,
       message,
-      lastCursor: config?.binding.lastCursor ?? null,
-      cloudVaultId: config?.binding.cloudVaultId ?? null,
+      lastCursor: knownLastCursor,
+      cloudVaultId: knownCloudVaultId,
       overQuota,
       lastErrorCode,
       conflictPaths: [...conflictPaths],
