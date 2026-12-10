@@ -205,7 +205,11 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
     }
 
     public ObjectStat statObject(String bucket, String objectKey) {
-        String targetBucket = StrUtil.isBlank(bucket) ? client.config().bucket() : bucket.trim();
+        String targetBucket = StrUtil.isBlank(bucket)
+            ? client.config().bucket()
+                .filter(StrUtil::isNotBlank)
+                .orElseThrow(() -> S3StorageException.form("bucket is not configured."))
+            : bucket.trim();
         try {
             var responseBytes = client.doCustomDownload(
                 req -> req.bucket(targetBucket).key(objectKey).range("bytes=0-0"),

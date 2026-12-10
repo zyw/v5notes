@@ -1,7 +1,10 @@
 package xin.v5ai.vault.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,6 +43,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Attachment objects: content-addressed storage with per-vault dedup (design §4.1).
@@ -53,6 +57,8 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
 
     private static final int MAX_STAGED_REFS = 4096;
     private static final int PENDING_GC_BATCH_SIZE = 200;
+    private static final int MAX_PENDING_GC_BATCHES = 20;
+    private static final String PENDING_GC_LOCK_KEY = "vault:maintenance:pending-gc";
 
     private final VaultAssetRefMapper refMapper;
     private final VaultSpaceMapper spaceMapper;
@@ -60,18 +66,28 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
     private final ObjectProvider<IVaultQuotaService> quotaServiceProvider;
     private final ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider;
     private final ObjectProvider<VaultStorageProperties> storagePropertiesProvider;
+    private final ObjectProvider<RedissonClient> redissonClientProvider;
 
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
                                  VaultSpaceMapper spaceMapper,
                                  ObjectProvider<VaultAssetStorage> storageProvider) {
-        this(refMapper, spaceMapper, storageProvider, null, null, null);
+        this(refMapper, spaceMapper, storageProvider, null, null, null, null);
     }
 
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
                                  VaultSpaceMapper spaceMapper,
                                  ObjectProvider<VaultAssetStorage> storageProvider,
                                  ObjectProvider<IVaultQuotaService> quotaServiceProvider) {
-        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, null, null);
+        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, null, null, null);
+    }
+
+    public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
+                                 VaultSpaceMapper spaceMapper,
+                                 ObjectProvider<VaultAssetStorage> storageProvider,
+                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider,
+                                 ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
+                                 ObjectProvider<VaultStorageProperties> storagePropertiesProvider) {
+        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, pendingMapperProvider, storagePropertiesProvider, null);
     }
 
     @Autowired
@@ -80,13 +96,15 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
                                  ObjectProvider<VaultAssetStorage> storageProvider,
                                  ObjectProvider<IVaultQuotaService> quotaServiceProvider,
                                  ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
-                                 ObjectProvider<VaultStorageProperties> storagePropertiesProvider) {
+                                 ObjectProvider<VaultStorageProperties> storagePropertiesProvider,
+                                 ObjectProvider<RedissonClient> redissonClientProvider) {
         this.refMapper = refMapper;
         this.spaceMapper = spaceMapper;
         this.storageProvider = storageProvider;
         this.quotaServiceProvider = quotaServiceProvider;
         this.pendingMapperProvider = pendingMapperProvider;
         this.storagePropertiesProvider = storagePropertiesProvider;
+        this.redissonClientProvider = redissonClientProvider;
     }
 
     /**
@@ -259,24 +277,68 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
             throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.HASH_MISMATCH,
                 "实际上传文件大小与声明不一致");
         }
+        String declaredEtag = normalizeEtag(bo.getEtag());
+        String actualEtag = normalizeEtag(stat.eTag());
+        if (declaredEtag != null && actualEtag != null && !declaredEtag.equalsIgnoreCase(actualEtag)) {
+            safeDeleteBucket(storage, pending.getConfigId(), syncBucket, pending.getStorageKey());
+            pending.setStatus(VaultAssetUploadPending.STATUS_ABORTED);
+            pendingMapper.updateById(pending);
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.HASH_MISMATCH,
+                "对象存储 ETag 与客户端上传结果不一致");
+        }
 
-        VaultStoredObject stored = storage.registerDirectObject(
-            userId,
-            vaultId,
-            pending.getConfigId(),
-            pending.getStorageKey(),
-            pending.getSha256(),
-            stat.sizeBytes(),
-            pending.getMimeType(),
-            bo.getFileName()
-        );
+        // Atomically claim pending -> committed before registering to prevent duplicate concurrent commits.
+        int claimed = pendingMapper.update(null, new LambdaUpdateWrapper<VaultAssetUploadPending>()
+            .eq(VaultAssetUploadPending::getUploadId, pending.getUploadId())
+            .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING)
+            .set(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_COMMITTED));
+        if (claimed == 0) {
+            VaultAssetRef raced = findByHash(vaultId, pending.getSha256());
+            if (raced != null) {
+                return new StoredResult(
+                    String.valueOf(raced.getAssetId()),
+                    pending.getSha256(),
+                    raced.getSizeBytes() == null ? pending.getSizeBytes() : raced.getSizeBytes(),
+                    true
+                );
+            }
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.ASSET_NOT_FOUND,
+                "直传会话已被其他请求处理或已失效");
+        }
+        pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
+
+        VaultStoredObject stored;
+        try {
+            stored = storage.registerDirectObject(
+                userId,
+                vaultId,
+                pending.getConfigId(),
+                pending.getStorageKey(),
+                pending.getSha256(),
+                stat.sizeBytes(),
+                pending.getMimeType(),
+                bo.getFileName()
+            );
+        } catch (Exception ex) {
+            // Revert pending status on registration failure so the client can safely retry.
+            pendingMapper.update(null, new LambdaUpdateWrapper<VaultAssetUploadPending>()
+                .eq(VaultAssetUploadPending::getUploadId, pending.getUploadId())
+                .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_COMMITTED)
+                .set(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING));
+            throw ex;
+        }
         stageRef(vaultId, stored.assetId(), pending.getSha256(), stored.sizeBytes(),
             stored.mimeType(), stored.objectKey(), stored.configId(), backendFor(storage));
 
-        pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
-        pendingMapper.updateById(pending);
-
         return new StoredResult(stored.assetId(), pending.getSha256(), stored.sizeBytes(), false);
+    }
+
+    private static String normalizeEtag(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim().replace("\"", "");
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     @Override
@@ -286,38 +348,68 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
         if (pendingMapper == null) {
             return 0;
         }
-        VaultStorageProperties props = storageProperties();
-        long graceMs = (props == null ? 3600L : props.effectivePendingGcGraceSeconds()) * 1000L;
-        Date cutoff = new Date(System.currentTimeMillis() - graceMs);
-
-        List<VaultAssetUploadPending> expired = pendingMapper.selectList(
-            new LambdaQueryWrapper<VaultAssetUploadPending>()
-                .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING)
-                .lt(VaultAssetUploadPending::getExpiresAt, cutoff)
-                .last("LIMIT " + PENDING_GC_BATCH_SIZE)
-        );
-        if (expired == null || expired.isEmpty()) {
-            return 0;
-        }
-
-        VaultAssetStorage storage = storageProvider == null ? null : storageProvider.getIfAvailable();
-        int cleaned = 0;
-        for (VaultAssetUploadPending row : expired) {
-            boolean stillReferenced = VaultAssetUploadPending.SCOPE_SYNC.equals(row.getScope())
-                && row.getVaultId() != null
-                && findByHash(row.getVaultId(), row.getSha256()) != null;
-            if (!stillReferenced && storage != null && row.getStorageKey() != null && !row.getStorageKey().isBlank()) {
-                String bucket = resolveBucketForPending(row, props);
-                safeDeleteBucket(storage, row.getConfigId(), bucket, row.getStorageKey());
+        RedissonClient redisson = redissonClientProvider == null ? null : redissonClientProvider.getIfAvailable();
+        RLock lock = redisson == null ? null : redisson.getLock(PENDING_GC_LOCK_KEY);
+        boolean locked = false;
+        if (lock != null) {
+            try {
+                locked = lock.tryLock(0, 10, TimeUnit.MINUTES);
+                if (!locked) {
+                    log.debug("[cleanExpiredPendingUploads] 其他实例正在执行清理，跳过本轮");
+                    return 0;
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return 0;
+            } catch (Exception ex) {
+                log.warn("[cleanExpiredPendingUploads] 获取分布式锁异常，跳过本轮: {}", ex.getMessage());
+                return 0;
             }
-            row.setStatus(VaultAssetUploadPending.STATUS_EXPIRED);
-            pendingMapper.updateById(row);
-            cleaned++;
         }
-        if (cleaned > 0) {
-            log.info("[cleanExpiredPendingUploads][清理过期直传 pending 记录][count({})]", cleaned);
+        try {
+            VaultStorageProperties props = storageProperties();
+            long graceMs = (props == null ? 3600L : props.effectivePendingGcGraceSeconds()) * 1000L;
+            Date cutoff = new Date(System.currentTimeMillis() - graceMs);
+            VaultAssetStorage storage = storageProvider == null ? null : storageProvider.getIfAvailable();
+            int totalCleaned = 0;
+            for (int batch = 0; batch < MAX_PENDING_GC_BATCHES; batch++) {
+                List<VaultAssetUploadPending> expired = pendingMapper.selectList(
+                    new LambdaQueryWrapper<VaultAssetUploadPending>()
+                        .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING)
+                        .lt(VaultAssetUploadPending::getExpiresAt, cutoff)
+                        .last("LIMIT " + PENDING_GC_BATCH_SIZE)
+                );
+                if (expired == null || expired.isEmpty()) {
+                    break;
+                }
+                for (VaultAssetUploadPending row : expired) {
+                    boolean stillReferenced = VaultAssetUploadPending.SCOPE_SYNC.equals(row.getScope())
+                        && row.getVaultId() != null
+                        && findByHash(row.getVaultId(), row.getSha256()) != null;
+                    if (!stillReferenced && storage != null && row.getStorageKey() != null && !row.getStorageKey().isBlank()) {
+                        String bucket = resolveBucketForPending(row, props);
+                        safeDeleteBucket(storage, row.getConfigId(), bucket, row.getStorageKey());
+                    }
+                    row.setStatus(VaultAssetUploadPending.STATUS_EXPIRED);
+                    pendingMapper.updateById(row);
+                    totalCleaned++;
+                }
+                if (expired.size() < PENDING_GC_BATCH_SIZE) {
+                    break;
+                }
+            }
+            if (totalCleaned > 0) {
+                log.info("[cleanExpiredPendingUploads][清理过期直传 pending 记录][count({})]", totalCleaned);
+            }
+            return totalCleaned;
+        } finally {
+            if (locked && lock != null && lock.isHeldByCurrentThread()) {
+                try {
+                    lock.unlock();
+                } catch (Exception ignored) {
+                }
+            }
         }
-        return cleaned;
     }
 
     @Override

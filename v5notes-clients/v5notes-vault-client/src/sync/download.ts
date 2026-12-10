@@ -6,6 +6,9 @@
  * resume/verify logic is shared.</p>
  */
 
+import { isTauri } from '@tauri-apps/api/core'
+import { getPresignedBytes } from './directTransfer'
+
 export interface DownloadDescriptor {
   mode: 'direct' | 'proxy' | string
   url: string
@@ -26,6 +29,11 @@ export interface DownloadOptions {
   onUnauthorized?: () => void
   /** Optional session refresh hook; when present, a proxy 401 triggers one refresh-and-retry. */
   refresh?: () => Promise<boolean>
+  /**
+   * Optional hook to fetch a fresh download descriptor when a direct presigned URL returns
+   * HTTP 403 (expired signature). Invoked at most once per download call.
+   */
+  refreshDirectUrl?: () => Promise<DownloadDescriptor | null>
   /** Bytes already on disk for resuming; range requests start here. */
   previous?: Uint8Array
   transport?: typeof fetch
@@ -97,21 +105,33 @@ function parseProxyErrorEnvelope(
   return null
 }
 
+function mergePartial(previous: Uint8Array, tail: Uint8Array): Uint8Array {
+  const merged = new Uint8Array(previous.byteLength + tail.byteLength)
+  merged.set(previous, 0)
+  merged.set(tail, previous.byteLength)
+  return merged
+}
+
 export async function downloadAttachment(
   descriptor: DownloadDescriptor,
   options: DownloadOptions = {},
 ): Promise<Uint8Array> {
   const transport = options.transport ?? fetch
-  const url = absoluteUrl(descriptor, options.baseUrl)
+  let activeDescriptor = descriptor
   const previous = options.previous && options.previous.byteLength > 0 ? options.previous : undefined
-  const canResume = Boolean(descriptor.supportsRange) && Boolean(previous)
   const retries = options.retries ?? 2
 
-  const isProxyAuthTarget =
-    descriptor.mode !== 'direct'
-    && (!/^https?:\/\//i.test(descriptor.url) || isSameOriginAsBase(url, options.baseUrl))
+  let authRetried = false
+  let directUrlRefreshed = false
+  let lastError: unknown
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    const url = absoluteUrl(activeDescriptor, options.baseUrl)
+    const canResume = Boolean(activeDescriptor.supportsRange) && Boolean(previous)
+    const isDirectMode = activeDescriptor.mode === 'direct'
+    const isProxyAuthTarget =
+      !isDirectMode
+      && (!/^https?:\/\//i.test(activeDescriptor.url) || isSameOriginAsBase(url, options.baseUrl))
 
-  function buildHeaders(): Record<string, string> {
     const headers: Record<string, string> = {}
     // Proxy mode talks to our own endpoint; never send bearer token or clientid to third-party origins.
     if (isProxyAuthTarget) {
@@ -122,20 +142,38 @@ export async function downloadAttachment(
     if (canResume) {
       headers.Range = `bytes=${previous!.byteLength}-`
     }
-    return headers
-  }
 
-  let authRetried = false
-  let lastError: unknown
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
-      const response = await transport(url, { method: 'GET', headers: buildHeaders() })
+      // In Tauri builds without a test transport, route direct OSS downloads through native
+      // Rust reqwest so object storage buckets do not need WebView CORS configuration.
+      if (isDirectMode && !options.transport && isTauri()) {
+        const directRes = await getPresignedBytes(url, headers)
+        if (directRes.status === 206 && canResume) {
+          return mergePartial(previous!, directRes.bytes)
+        }
+        if (directRes.status === 200) {
+          return directRes.bytes
+        }
+        if (directRes.status === 416 && canResume) {
+          return downloadAttachment(activeDescriptor, { ...options, previous: undefined })
+        }
+        if (directRes.status === 403 && options.refreshDirectUrl && !directUrlRefreshed) {
+          directUrlRefreshed = true
+          const refreshed = await options.refreshDirectUrl()
+          if (refreshed?.url) {
+            activeDescriptor = refreshed
+            attempt -= 1
+            continue
+          }
+        }
+        const retryable = directRes.status >= 500 || directRes.status === 429
+        throw new DownloadError(`下载失败（HTTP ${directRes.status}）`, retryable)
+      }
+
+      const response = await transport(url, { method: 'GET', headers })
       if (response.status === 206 && canResume) {
         const tail = new Uint8Array(await response.arrayBuffer())
-        const merged = new Uint8Array(previous!.byteLength + tail.byteLength)
-        merged.set(previous!, 0)
-        merged.set(tail, previous!.byteLength)
-        return merged
+        return mergePartial(previous!, tail)
       }
       if (response.status === 200) {
         const bytes = new Uint8Array(await response.arrayBuffer())
@@ -161,7 +199,16 @@ export async function downloadAttachment(
       }
       // A resume that the backend refuses (416) is not worth retrying: start over instead.
       if (response.status === 416 && canResume) {
-        return downloadAttachment(descriptor, { ...options, previous: undefined })
+        return downloadAttachment(activeDescriptor, { ...options, previous: undefined })
+      }
+      if (response.status === 403 && isDirectMode && options.refreshDirectUrl && !directUrlRefreshed) {
+        directUrlRefreshed = true
+        const refreshed = await options.refreshDirectUrl()
+        if (refreshed?.url) {
+          activeDescriptor = refreshed
+          attempt -= 1
+          continue
+        }
       }
       if (response.status === 401 && isProxyAuthTarget) {
         if (options.refresh && !authRetried) {

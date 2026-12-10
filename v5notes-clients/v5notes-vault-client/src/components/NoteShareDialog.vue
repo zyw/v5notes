@@ -171,7 +171,7 @@ async function collectAssets(): Promise<PublishAssetUploadPayload[]> {
   return items
 }
 
-async function createOrUpdateShare(forceSnapshotUpdate = false) {
+async function createOrUpdateShare() {
   error.value = ''
   if (passwordEnabled.value && !existingShare.value?.hasPassword && !passwordInput.value.trim()) {
     error.value = '已开启访问密码，请填写密码'
@@ -195,7 +195,7 @@ async function createOrUpdateShare(forceSnapshotUpdate = false) {
         passwordAction,
         password: passwordInput.value.trim() || undefined,
         expiresIn: expiresIn.value,
-        assets: forceSnapshotUpdate || !existingShare.value ? assets : assets,
+        assets,
       },
       props.rootPath,
     )
@@ -242,7 +242,7 @@ async function applySettingsPatch() {
 
 async function toggleShare() {
   if (!existingShare.value) {
-    await createOrUpdateShare(true)
+    await createOrUpdateShare()
     return
   }
   busy.value = true
@@ -520,7 +520,7 @@ onUnmounted(() => {
                   type="button"
                   class="share-btn share-btn--amber"
                   :disabled="busy || publishBanned"
-                  @click="createOrUpdateShare(true)"
+                  @click="createOrUpdateShare()"
                 >
                   更新快照
                 </button>

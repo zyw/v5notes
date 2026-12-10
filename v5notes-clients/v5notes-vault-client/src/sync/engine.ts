@@ -563,6 +563,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         clientId: auth.clientId,
         onUnauthorized: deps.onUnauthorized,
         refresh: deps.refresh,
+        refreshDirectUrl: async () => {
+          const latest = await api.getContent(vaultId, change.path!, change.remoteRev)
+          return latest.download ?? null
+        },
         transport: deps.transport,
       })
       const actualHash = normalizeContentHash(await sha256Hex(bytes))
@@ -697,6 +701,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
           clientId: auth.clientId,
           onUnauthorized: deps.onUnauthorized,
           refresh: deps.refresh,
+          refreshDirectUrl: async () => {
+            const latest = await api.getContent(vaultId, remotePath)
+            return latest.download ?? null
+          },
           transport: deps.transport,
         })
         const downloadedHash = normalizeContentHash(await sha256Hex(downloaded))

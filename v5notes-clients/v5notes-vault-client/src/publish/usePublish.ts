@@ -246,7 +246,20 @@ export function usePublish(account: AccountHandle) {
   async function upsertShare(payload: Omit<VaultShareUpsertPayload, 'localVaultKey'>, rootPath: string): Promise<VaultShareItem> {
     const localVaultKey = computeLocalVaultKey(rootPath)
     try {
-      const item = await api.upsertShare({ ...payload, localVaultKey })
+      const existingShareId =
+        sharesByPath.value[payload.sourcePath]?.shareId
+        ?? allShares.value.find(
+          s => s.localVaultKey === localVaultKey && s.sourcePath === payload.sourcePath,
+        )?.shareId
+      const preparedAssets =
+        existingShareId && payload.assets?.length
+          ? await preparePublishAssetsWithPresign(api, 'share', existingShareId, payload.assets)
+          : payload.assets
+      const item = await api.upsertShare({
+        ...payload,
+        assets: preparedAssets,
+        localVaultKey,
+      })
       if (!activeVaultKey.value || activeVaultKey.value === localVaultKey) {
         sharesByPath.value = { ...sharesByPath.value, [item.sourcePath]: item }
       }

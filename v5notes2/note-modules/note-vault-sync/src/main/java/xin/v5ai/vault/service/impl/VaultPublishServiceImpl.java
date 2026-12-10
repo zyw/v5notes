@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.common.core.constant.HttpStatus;
@@ -2447,6 +2449,35 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             }
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "上传对象大小与声明不符");
         }
+        String clientEtag = normalizeEtag(bo.getEtag());
+        String storedEtag = normalizeEtag(stat.eTag());
+        if (clientEtag != null && storedEtag != null && !clientEtag.equalsIgnoreCase(storedEtag)) {
+            pending.setStatus(VaultAssetUploadPending.STATUS_ABORTED);
+            pendingMapper.updateById(pending);
+            try {
+                assetStorage.deleteFromBucket(pending.getConfigId(), targetBucket, pending.getStorageKey());
+            } catch (Exception ex) {
+                log.warn("清理 ETag 不匹配的公开直传对象失败 key={}: {}", pending.getStorageKey(), ex.getMessage());
+            }
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "上传对象 ETag 校验失败");
+        }
+
+        int claimed = pendingMapper.update(null, new LambdaUpdateWrapper<VaultAssetUploadPending>()
+            .eq(VaultAssetUploadPending::getUploadId, pending.getUploadId())
+            .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING)
+            .set(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_COMMITTED));
+        if (claimed == 0) {
+            VaultPublishAsset committed = publishAssetMapper.selectOne(new LambdaQueryWrapper<VaultPublishAsset>()
+                .eq(VaultPublishAsset::getOwnerType, pending.getOwnerType())
+                .eq(VaultPublishAsset::getOwnerId, pending.getOwnerId())
+                .eq(VaultPublishAsset::getRelPath, pending.getRelPath())
+                .last("LIMIT 1"));
+            if (committed != null) {
+                return toPublicAssetVo(pending.getOwnerType(), pending.getOwnerId(), committed);
+            }
+            throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.ASSET_NOT_FOUND, "上传会话已处理或失效");
+        }
+        pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
 
         VaultPublishAsset existing = publishAssetMapper.selectOne(new LambdaQueryWrapper<VaultPublishAsset>()
             .eq(VaultPublishAsset::getOwnerType, pending.getOwnerType())
@@ -2479,9 +2510,6 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         asset.setContent(null);
         asset.setCreateTime(new Date());
         publishAssetMapper.insert(asset);
-
-        pending.setStatus(VaultAssetUploadPending.STATUS_COMMITTED);
-        pendingMapper.updateById(pending);
 
         return toPublicAssetVo(pending.getOwnerType(), pending.getOwnerId(), asset);
     }
@@ -2579,6 +2607,20 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         return deleted;
     }
 
+    private static String normalizeEtag(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("W/")) {
+            trimmed = trimmed.substring(2).trim();
+        }
+        if (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private void deleteBackingOssIfUnreferenced(VaultPublishAsset asset) {
         if (asset == null
             || assetStorage == null
@@ -2586,17 +2628,32 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             || asset.getStorageKey() == null || asset.getStorageKey().isBlank()) {
             return;
         }
+        Long remaining = publishAssetMapper.selectCount(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
+            .eq(VaultPublishAsset::getStorageKey, asset.getStorageKey()));
+        if (remaining != null && remaining > 0L) {
+            return;
+        }
+        final Long configId = asset.getConfigId();
+        final String bucket = resolvePublishBucket(asset.getVisibilityBucket());
+        final String storageKey = asset.getStorageKey();
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deleteBackingOssObject(configId, bucket, storageKey);
+                }
+            });
+        } else {
+            deleteBackingOssObject(configId, bucket, storageKey);
+        }
+    }
+
+    private void deleteBackingOssObject(Long configId, String bucket, String storageKey) {
         try {
-            Long remaining = publishAssetMapper.selectCount(new LambdaQueryWrapper<VaultPublishAsset>()
-                .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
-                .eq(VaultPublishAsset::getStorageKey, asset.getStorageKey()));
-            if (remaining != null && remaining > 0L) {
-                return;
-            }
-            String bucket = resolvePublishBucket(asset.getVisibilityBucket());
-            assetStorage.deleteFromBucket(asset.getConfigId(), bucket, asset.getStorageKey());
+            assetStorage.deleteFromBucket(configId, bucket, storageKey);
         } catch (Exception ex) {
-            log.warn("删除公开附件 OSS 对象失败 key={}: {}", asset.getStorageKey(), ex.getMessage());
+            log.warn("删除公开附件 OSS 对象失败 key={}: {}", storageKey, ex.getMessage());
         }
     }
 

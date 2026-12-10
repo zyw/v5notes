@@ -2,15 +2,20 @@ package xin.v5ai.vault.service.impl;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
+import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.VaultAssetUploadPending;
 import xin.v5ai.vault.domain.VaultPublishAsset;
 import xin.v5ai.vault.domain.VaultPublishSite;
+import xin.v5ai.vault.domain.VaultShareNote;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetCommitBo;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetPresignBo;
 import xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo;
 import xin.v5ai.vault.domain.vo.VaultPublicAssetVo;
+import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.*;
 import xin.v5ai.vault.service.IVaultPublishService;
 import xin.v5ai.vault.service.VaultAssetStorage;
@@ -141,16 +146,85 @@ class VaultPublishOssCdnTest {
         pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
         pending.setExpiresAt(new Date(System.currentTimeMillis() + 600_000L));
         when(pendingMapper.selectById(presignVo.getUploadId())).thenReturn(pending);
+        when(pendingMapper.update(isNull(), any())).thenReturn(1);
         when(assetStorage.statObject(CONFIG_ID, "v5-pub-public", expectedKey))
-            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 1024L, "etag-1"));
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 1024L, "\"etag-1\""));
 
         VaultPublishAssetCommitBo commitBo = new VaultPublishAssetCommitBo();
         commitBo.setUploadId(presignVo.getUploadId());
+        commitBo.setEtag("etag-1");
 
         VaultPublicAssetVo vo = service.commitPublishAsset(USER_ID, commitBo);
         assertEquals("https://cdn.v5notes.example/" + expectedKey, vo.getUrl());
         assertEquals(VaultAssetUploadPending.STATUS_COMMITTED, pending.getStatus());
         verify(publishAssetMapper).insert(any(VaultPublishAsset.class));
+    }
+
+    @Test
+    void commitPublishAsset_abortsWhenEtagMismatches() throws Exception {
+        String expectedKey = "publish/site/" + SITE_ID + "/cc/" + HEX + ".png";
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId("pub-etag-bad");
+        pending.setUserId(USER_ID);
+        pending.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pending.setOwnerType("site");
+        pending.setOwnerId(SITE_ID);
+        pending.setRelPath("assets/cover.png");
+        pending.setSha256(HASH);
+        pending.setSizeBytes(1024L);
+        pending.setConfigId(CONFIG_ID);
+        pending.setStorageKey(expectedKey);
+        pending.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        pending.setExpiresAt(new Date(System.currentTimeMillis() + 600_000L));
+        when(pendingMapper.selectById("pub-etag-bad")).thenReturn(pending);
+        when(assetStorage.statObject(CONFIG_ID, "v5-pub-public", expectedKey))
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 1024L, "\"server-etag\""));
+
+        VaultPublishAssetCommitBo commitBo = new VaultPublishAssetCommitBo();
+        commitBo.setUploadId("pub-etag-bad");
+        commitBo.setEtag("\"wrong-etag\"");
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service.commitPublishAsset(USER_ID, commitBo));
+        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getErrorCode());
+        assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
+        verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", expectedKey);
+    }
+
+    @Test
+    void revokeShare_defersOssDeleteUntilTransactionAfterCommit() throws Exception {
+        VaultShareNote share = new VaultShareNote();
+        share.setId(707L);
+        share.setUserId(USER_ID);
+        share.setStatus("1");
+        when(shareNoteMapper.selectById(707L)).thenReturn(share);
+
+        VaultPublishAsset ossAsset = new VaultPublishAsset();
+        ossAsset.setId(808L);
+        ossAsset.setOwnerType("share");
+        ossAsset.setOwnerId(707L);
+        ossAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        ossAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        ossAsset.setConfigId(CONFIG_ID);
+        ossAsset.setStorageKey("publish/share/707/cc/" + HEX + ".png");
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(ossAsset));
+        when(publishAssetMapper.selectCount(any())).thenReturn(0L);
+
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            service.revokeShare(USER_ID, 707L);
+            // 事务提交前不应触发物理删 OSS
+            verify(assetStorage, never()).deleteFromBucket(any(), any(), any());
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", ossAsset.getStorageKey());
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test

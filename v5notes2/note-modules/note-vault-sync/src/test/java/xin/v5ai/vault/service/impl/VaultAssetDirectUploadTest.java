@@ -154,8 +154,9 @@ class VaultAssetDirectUploadTest {
         pending.setExpiresAt(new Date(System.currentTimeMillis() + 600_000L));
         when(pendingMapper.selectById(presignVo.getUploadId())).thenReturn(pending);
 
+        when(pendingMapper.update(isNull(), any())).thenReturn(1);
         when(storage.statObject(CONFIG_ID, "v5-sync-private", key))
-            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 2048L, "etag-123"));
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 2048L, "\"etag-123\""));
         when(storage.registerDirectObject(USER_ID, VAULT_ID, CONFIG_ID, key, HASH, 2048L, "image/png", "photo.png"))
             .thenReturn(new VaultStoredObject("777", key, CONFIG_ID, HASH, 2048L, "image/png"));
         when(storage.capability()).thenReturn(VaultAssetCapability.s3());
@@ -163,6 +164,7 @@ class VaultAssetDirectUploadTest {
         VaultAssetCommitBo commitBo = new VaultAssetCommitBo();
         commitBo.setUploadId(presignVo.getUploadId());
         commitBo.setFileName("photo.png");
+        commitBo.setEtag("etag-123");
 
         IVaultAssetService.StoredResult result = service.commitDirectUpload(USER_ID, VAULT_ID, commitBo);
         assertEquals("777", result.assetId());
@@ -170,7 +172,71 @@ class VaultAssetDirectUploadTest {
         assertEquals(2048L, result.sizeBytes());
         assertFalse(result.deduplicated());
         assertEquals(VaultAssetUploadPending.STATUS_COMMITTED, pending.getStatus());
-        verify(pendingMapper).updateById(pending);
+        verify(pendingMapper).update(isNull(), any());
+    }
+
+    @Test
+    void commitDirectUpload_abortsAndDeletesObjectWhenEtagMismatches() throws Exception {
+        String key = USER_ID + "/vault/" + VAULT_ID + "/aa/" + HEX;
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId("u-etag-bad");
+        pending.setUserId(USER_ID);
+        pending.setVaultId(VAULT_ID);
+        pending.setScope(VaultAssetUploadPending.SCOPE_SYNC);
+        pending.setSha256(HASH);
+        pending.setSizeBytes(2048L);
+        pending.setConfigId(CONFIG_ID);
+        pending.setStorageKey(key);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        when(pendingMapper.selectById("u-etag-bad")).thenReturn(pending);
+        when(storage.statObject(CONFIG_ID, "v5-sync-private", key))
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 2048L, "\"server-etag\""));
+
+        VaultAssetCommitBo bo = new VaultAssetCommitBo();
+        bo.setUploadId("u-etag-bad");
+        bo.setEtag("\"client-wrong-etag\"");
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service.commitDirectUpload(USER_ID, VAULT_ID, bo));
+        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getErrorCode());
+        assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
+        verify(storage).deleteFromBucket(CONFIG_ID, "v5-sync-private", key);
+    }
+
+    @Test
+    void commitDirectUpload_returnsExistingAssetOnConcurrentClaimRace() throws Exception {
+        String key = USER_ID + "/vault/" + VAULT_ID + "/aa/" + HEX;
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId("u-race");
+        pending.setUserId(USER_ID);
+        pending.setVaultId(VAULT_ID);
+        pending.setScope(VaultAssetUploadPending.SCOPE_SYNC);
+        pending.setSha256(HASH);
+        pending.setSizeBytes(2048L);
+        pending.setConfigId(CONFIG_ID);
+        pending.setStorageKey(key);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        when(pendingMapper.selectById("u-race")).thenReturn(pending);
+        when(storage.statObject(CONFIG_ID, "v5-sync-private", key))
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 2048L, "etag-race"));
+        when(pendingMapper.update(isNull(), any())).thenReturn(0);
+
+        VaultAssetRef committedRef = new VaultAssetRef();
+        committedRef.setAssetId(999L);
+        committedRef.setVaultId(VAULT_ID);
+        committedRef.setSha256(HASH);
+        committedRef.setSizeBytes(2048L);
+        committedRef.setMimeType("image/png");
+        when(refMapper.selectOne(any())).thenReturn(committedRef);
+        when(storage.capability()).thenReturn(VaultAssetCapability.s3());
+
+        VaultAssetCommitBo bo = new VaultAssetCommitBo();
+        bo.setUploadId("u-race");
+
+        IVaultAssetService.StoredResult result = service.commitDirectUpload(USER_ID, VAULT_ID, bo);
+        assertEquals("999", result.assetId());
+        assertTrue(result.deduplicated());
+        verify(storage, never()).registerDirectObject(any(), any(), any(), any(), any(), anyLong(), any(), any());
     }
 
     @Test

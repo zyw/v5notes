@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { decodeDirectGetFrame } from './directTransfer'
 import { DownloadError, downloadAttachment } from './download'
 
 function bodyOf(text: string): ArrayBuffer {
@@ -254,5 +255,50 @@ describe('downloadAttachment', () => {
     ).rejects.toThrow('登录已过期')
     expect(refresh).toHaveBeenCalledTimes(1)
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes direct presigned URL once on HTTP 403 and succeeds', async () => {
+    const seenUrls: string[] = []
+    const refreshDirectUrl = vi.fn(async () => ({
+      mode: 'direct' as const,
+      url: 'https://oss.example/a.png?sig=fresh',
+      supportsRange: true,
+    }))
+    const transport = (async (url: string) => {
+      seenUrls.push(url)
+      if (url.includes('sig=expired')) {
+        return new Response('SignatureDoesNotMatch', { status: 403 })
+      }
+      return new Response(bodyOf('direct-ok'), { status: 200 })
+    }) as unknown as typeof fetch
+
+    const bytes = await downloadAttachment(
+      { mode: 'direct', url: 'https://oss.example/a.png?sig=expired', supportsRange: true },
+      { transport, refreshDirectUrl },
+    )
+
+    expect(new TextDecoder().decode(bytes)).toBe('direct-ok')
+    expect(refreshDirectUrl).toHaveBeenCalledTimes(1)
+    expect(seenUrls).toEqual([
+      'https://oss.example/a.png?sig=expired',
+      'https://oss.example/a.png?sig=fresh',
+    ])
+  })
+
+  it('decodes Rust direct-get binary IPC frames without JSON array overhead', () => {
+    const metaBytes = new TextEncoder().encode(
+      JSON.stringify({ status: 206, contentRange: 'bytes 0-3/8', etag: 'e1' }),
+    )
+    const body = new Uint8Array([10, 20, 30, 40])
+    const frame = new Uint8Array(4 + metaBytes.byteLength + body.byteLength)
+    new DataView(frame.buffer).setUint32(0, metaBytes.byteLength, false)
+    frame.set(metaBytes, 4)
+    frame.set(body, 4 + metaBytes.byteLength)
+
+    const decoded = decodeDirectGetFrame(frame.buffer)
+    expect(decoded.status).toBe(206)
+    expect(decoded.contentRange).toBe('bytes 0-3/8')
+    expect(decoded.etag).toBe('e1')
+    expect(Array.from(decoded.bytes)).toEqual([10, 20, 30, 40])
   })
 })
