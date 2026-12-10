@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "sync:docs": "node scripts/sync-docs.mjs",
+    "predev": "node scripts/sync-docs.mjs",
     "dev": "vite --host 127.0.0.1 --port 5176 --strictPort",
+    "prebuild": "node scripts/sync-docs.mjs",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4175 --strictPort",
-    "check": "node --check src/main.js"
+    "check": "node --check src/main.js && node --check scripts/sync-docs.mjs"
   },
   "devDependencies": {
     "vite": "8.0.12"

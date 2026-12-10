@@ -35,7 +35,7 @@
     <nav class="nav-collapse" id="nav-panel" aria-label="主导航">
       <div class="nav-links">
         <a href="#modes">双模式</a>
-        <a href="#vault">Vault 客户端</a>
+        <a href="#vault">Vault</a>
         <a href="#publish">分享发布</a>
         <a href="#ecosystem">Cloud 与后台</a>
         <a href="#deploy">部署</a>
@@ -61,28 +61,66 @@
 
 <main id="top">
 
-  <!-- 首屏：聚焦 Vault 客户端 + 自部署与云服务双模式 -->
+  <!-- 首屏：同时体现 Vault（主力）与 Cloud（轻量）双客户端 + 自部署与云服务双模式 -->
   <section class="hero">
     <div class="wrap">
-      <p class="eyebrow rise">V5Notes Vault v2.1 · 本地优先知识库</p>
+      <p class="eyebrow rise">V5Notes Vault v2.1（主力）· V5Notes Cloud v2.0（轻量）</p>
       <h1 class="rise">知识留在本地，<br>云端由你掌控。</h1>
       <div class="hero-band">
         <div class="hero-copy">
-          <p class="lede rise d1">V5Notes 以本地优先的 <strong>Vault 客户端</strong>为核心：笔记与附件以开放的 Markdown 文件落在你的磁盘上，同时支持在<strong>官方云服务</strong>与<strong>私有自部署</strong>之间一键切换；另提供轻量 Cloud 客户端与完整管理后台。</p>
+          <p class="lede rise d1">V5Notes 提供两款桌面客户端，同一套账号与后端，支持在<strong>官方云服务</strong>与<strong>私有自部署</strong>之间自由切换。</p>
+
+          <div class="hero-clients rise d2" aria-label="双客户端定位">
+            <a class="hc-item is-primary" href="#vault">
+              <div class="hc-top">
+                <strong>V5Notes Vault</strong>
+                <span class="hc-tag">主力推荐</span>
+              </div>
+              <p>本地优先知识库 · <code>.md</code> 落盘、AI/MCP、思维导图、云同步与整站发布</p>
+            </a>
+            <a class="hc-item" href="#ecosystem">
+              <div class="hc-top">
+                <strong>V5Notes Cloud</strong>
+                <span class="hc-tag">轻量纯云端</span>
+              </div>
+              <p>即登即写免建本地库 · 30 天云端回收站与历史版本，适合办公与公用设备</p>
+            </a>
+          </div>
+
           <div class="hero-actions rise d2">
-            <a class="btn btn-primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 Vault 客户端</a>
+            <a class="btn btn-primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载客户端</a>
             <a class="link-plain" href="/docs/index.html">阅读用户手册</a>
             <a class="link-plain" href="/docs/index.html#deploy/server">部署指南</a>
           </div>
-          <p class="hero-facts rise d3">macOS · Windows · Linux ｜ 自部署 &amp; 云服务双模式 ｜ Apache 2.0 ｜ v2.1.0</p>
+          <p class="hero-facts rise d3">macOS · Windows · Linux ｜ 自部署 &amp; 云服务双模式 ｜ Apache 2.0</p>
         </div>
-        <figure class="plate rise d4">
-          <div class="mat">
-            <img class="shot-light" src="/assets/screens/vault/main1.png" alt="V5Notes Vault 主工作区（浅色）：左侧多库轨道与目录树，中间 Markdown、Mermaid 与思维导图预览，右侧 AI 助手" width="1600" height="899">
-            <img class="shot-dark" src="/assets/screens/vault/main2.png" alt="V5Notes Vault 主工作区（深色）：左侧多库轨道与目录树，中间 Markdown、Mermaid 与思维导图预览，右侧 AI 助手" width="1600" height="899">
+
+        <div class="hero-stage rise d4" data-showcase>
+          <div class="hero-switch" role="tablist" aria-label="首屏客户端预览切换">
+            <button class="hero-switch-btn is-active" type="button" role="tab" aria-selected="true" data-tab="hero-vault">Vault 客户端（本地优先）</button>
+            <button class="hero-switch-btn" type="button" role="tab" aria-selected="false" data-tab="hero-cloud">Cloud 客户端（轻量纯云端）</button>
           </div>
-          <figcaption>图版 01 · V5Notes Vault 工作区：Markdown、Mermaid、思维导图与 AI 助手同屏协作</figcaption>
-        </figure>
+
+          <div class="showcase-panel is-active" data-panel="hero-vault">
+            <figure class="plate">
+              <div class="mat">
+                <img class="shot-light" src="/assets/screens/vault/main1.png" alt="V5Notes Vault 主工作区（浅色）：左侧多库轨道与目录树，中间 Markdown、Mermaid 与思维导图预览，右侧 AI 助手" width="1600" height="899">
+                <img class="shot-dark" src="/assets/screens/vault/main2.png" alt="V5Notes Vault 主工作区（深色）：左侧多库轨道与目录树，中间 Markdown、Mermaid 与思维导图预览，右侧 AI 助手" width="1600" height="899">
+              </div>
+              <figcaption>图版 01 · V5Notes Vault：Markdown、Mermaid、思维导图与 AI 助手同屏协作</figcaption>
+            </figure>
+          </div>
+
+          <div class="showcase-panel" data-panel="hero-cloud" hidden>
+            <figure class="plate">
+              <div class="mat">
+                <img class="shot-light" src="/assets/screens/client-home.jpg" alt="V5Notes Cloud 客户端（浅色）：左侧目录树与右侧写作画布" width="2200" height="1236">
+                <img class="shot-dark" src="/assets/screens/client-home-dark.jpg" alt="V5Notes Cloud 客户端（深色）：左侧目录树与右侧写作画布" width="2200" height="1236">
+              </div>
+              <figcaption>图版 01-B · V5Notes Cloud（v5notes-client2）：轻量纯云端，即登即写不留本地文件</figcaption>
+            </figure>
+          </div>
+        </div>
       </div>
     </div>
   </section>
