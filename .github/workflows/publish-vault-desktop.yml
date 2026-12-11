@@ -282,12 +282,24 @@ jobs:
             done
           elif [[ "$ARTIFACT_KEY" == linux-* ]]; then
             shopt -s nullglob
+            # AppDir 是目录，只收集文件。
             for f in "${bundle}/appimage"/*; do
-              cp "$f" "${out}/$(basename "$f")"
+              if [[ -f "$f" ]]; then
+                cp "$f" "${out}/$(basename "$f")"
+              fi
             done
             for f in "${bundle}/deb"/*; do
-              cp "$f" "${out}/$(basename "$f")"
+              if [[ -f "$f" ]]; then
+                cp "$f" "${out}/$(basename "$f")"
+              fi
             done
+            # 更新包带 productName 前缀时统一改名为 vault_*，并删除原名副本。
+            src_tar="$(find "${bundle}/appimage" -maxdepth 1 -type f -name '*.AppImage.tar.gz' -print -quit 2>/dev/null || true)"
+            if [[ -n "$src_tar" && "$src_tar" != "${out}/${UPDATER_NAME}" && "$(basename "$src_tar")" != "$UPDATER_NAME" ]]; then
+              cp "$src_tar" "${out}/${UPDATER_NAME}"
+              cp "${src_tar}.sig" "${out}/${UPDATER_NAME}.sig" 2>/dev/null || true
+              rm -f "${out}/$(basename "$src_tar")" "${out}/$(basename "$src_tar").sig"
+            fi
             if [[ ! -f "${out}/${UPDATER_NAME}" ]]; then
               echo "找不到 Linux 更新包 ${UPDATER_NAME}" >&2
               find "src-tauri/target/${RUST_TARGET}/release/bundle" -type f -print >&2 || true
@@ -300,10 +312,14 @@ jobs:
           else
             shopt -s nullglob
             for f in "${bundle}/nsis"/*; do
-              cp "$f" "${out}/$(basename "$f")"
+              if [[ -f "$f" ]]; then
+                cp "$f" "${out}/$(basename "$f")"
+              fi
             done
             for f in "${bundle}/msi"/*; do
-              cp "$f" "${out}/$(basename "$f")"
+              if [[ -f "$f" ]]; then
+                cp "$f" "${out}/$(basename "$f")"
+              fi
             done
             nsis_zip="${out}/V5Notes Vault_${VERSION}_x64-setup.nsis.zip"
             if [[ ! -f "$nsis_zip" ]]; then
