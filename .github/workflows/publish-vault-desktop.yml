@@ -268,30 +268,25 @@ jobs:
             cp "${src_tar}.sig" "${out}/${UPDATER_NAME}.sig"
 
             shopt -s nullglob
+            # dmg 安装包统一改名为 V5Notes.Vault_<arch>.dmg（点分、无空格、用户可辨）。
             for dmg in "${bundle}/dmg"/*.dmg; do
-              base="$(basename "$dmg")"
-              # 两台 macOS job 会产出同名 dmg；统一带架构后缀避免互相覆盖。
-              if [[ "$base" != *"aarch64"* && "$base" != *"x64"* && "$base" != *"x86_64"* ]]; then
-                if [[ "$ARTIFACT_KEY" == "darwin-aarch64" ]]; then
-                  base="${base%.dmg}_aarch64.dmg"
-                else
-                  base="${base%.dmg}_x64.dmg"
-                fi
+              if [[ "$ARTIFACT_KEY" == "darwin-aarch64" ]]; then
+                base="V5Notes.Vault_aarch64.dmg"
+              else
+                base="V5Notes.Vault_x64.dmg"
               fi
               cp "$dmg" "${out}/${base}"
             done
           elif [[ "$ARTIFACT_KEY" == linux-* ]]; then
             shopt -s nullglob
-            # AppDir 是目录，只收集文件。
-            for f in "${bundle}/appimage"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
-            done
-            for f in "${bundle}/deb"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
+            # 只收集更新包 tar.gz（裸 .AppImage 不上传）；deb 安装包统一改名为 V5Notes.Vault_<arch>.deb。
+            for f in "${bundle}/deb"/*.deb; do
+              base="$(basename "$f")"
+              case "$base" in
+                *arm64*) target="V5Notes.Vault_aarch64.deb" ;;
+                *) target="V5Notes.Vault_x64.deb" ;;
+              esac
+              cp "$f" "${out}/${target}"
             done
             # 更新包带 productName 前缀时统一改名为 vault_*，并删除原名副本。
             src_tar="$(find "${bundle}/appimage" -maxdepth 1 -type f -name '*.AppImage.tar.gz' -print -quit 2>/dev/null || true)"
@@ -311,24 +306,29 @@ jobs:
             fi
           else
             shopt -s nullglob
-            for f in "${bundle}/nsis"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
+            # 只收集 nsis 更新包与安装 exe；msi / msi.zip 不再发布（更新通道走 nsis）。
+            # 更新包形如 "V5Notes Vault_<version>_x64-setup.nsis.zip"，
+            # 统一改名为 vault_<version>_x64-setup.nsis.zip。
+            src_zip="$(find "${bundle}/nsis" -maxdepth 1 -type f -name '*_x64-setup.nsis.zip' -print -quit 2>/dev/null || true)"
+            if [[ -n "$src_zip" && -f "$src_zip" ]]; then
+              cp "$src_zip" "${out}/vault_${VERSION}_x64-setup.nsis.zip"
+              cp "${src_zip}.sig" "${out}/vault_${VERSION}_x64-setup.nsis.zip.sig" 2>/dev/null || true
+            fi
+            # 安装 exe 统一改名为 V5Notes.Vault_*（点分、无空格、用户可辨）。
+            for f in "${bundle}/nsis"/*-setup.exe "${bundle}/nsis"/*-setup.exe.sig; do
+              [[ -f "$f" ]] || continue
+              base="$(basename "$f")"
+              target="V5Notes.Vault_${VERSION}_x64-setup${base#*_x64-setup}"
+              cp "$f" "${out}/${target}"
             done
-            for f in "${bundle}/msi"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
-            done
-            nsis_zip="${out}/V5Notes Vault_${VERSION}_x64-setup.nsis.zip"
+            nsis_zip="${out}/vault_${VERSION}_x64-setup.nsis.zip"
             if [[ ! -f "$nsis_zip" ]]; then
-              echo "找不到 Windows 更新包 V5Notes Vault_${VERSION}_x64-setup.nsis.zip" >&2
+              echo "找不到 Windows 更新包（${bundle}/nsis/*_x64-setup.nsis.zip）" >&2
               find "src-tauri/target/${RUST_TARGET}/release/bundle" -type f -print >&2 || true
               exit 1
             fi
             if [[ ! -f "${nsis_zip}.sig" ]]; then
-              echo "缺少 V5Notes Vault_${VERSION}_x64-setup.nsis.zip.sig。" >&2
+              echo "缺少 vault_${VERSION}_x64-setup.nsis.zip.sig。" >&2
               exit 1
             fi
           fi
@@ -369,12 +369,17 @@ jobs:
           test -f dist/vault_aarch64.app.tar.gz.sig
           test -f dist/vault_x64.app.tar.gz
           test -f dist/vault_x64.app.tar.gz.sig
-          test -f "dist/V5Notes Vault_${VERSION}_x64-setup.nsis.zip"
-          test -f "dist/V5Notes Vault_${VERSION}_x64-setup.nsis.zip.sig"
+          test -f "dist/vault_${VERSION}_x64-setup.nsis.zip"
+          test -f "dist/vault_${VERSION}_x64-setup.nsis.zip.sig"
+          test -f "dist/V5Notes.Vault_${VERSION}_x64-setup.exe"
+          test -f dist/V5Notes.Vault_aarch64.dmg
+          test -f dist/V5Notes.Vault_x64.dmg
           test -f dist/vault_x64.AppImage.tar.gz
           test -f dist/vault_x64.AppImage.tar.gz.sig
           test -f dist/vault_aarch64.AppImage.tar.gz
           test -f dist/vault_aarch64.AppImage.tar.gz.sig
+          test -f dist/V5Notes.Vault_x64.deb
+          test -f dist/V5Notes.Vault_aarch64.deb
 
       - name: Prepare release notes and vault-latest.json
         env:

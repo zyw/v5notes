@@ -266,31 +266,25 @@ jobs:
             cp "${src_tar}.sig" "${out}/${UPDATER_NAME}.sig"
 
             shopt -s nullglob
+            # dmg 安装包统一改名为 V5Notes.Cloud_<arch>.dmg（点分、无空格、用户可辨）。
             for dmg in "${bundle}/dmg"/*.dmg; do
-              base="$(basename "$dmg")"
-              # 统一带架构后缀，避免两台 macOS job 上传同名 dmg 互相覆盖。
-              if [[ "$base" != *"aarch64"* && "$base" != *"x64"* && "$base" != *"x86_64"* ]]; then
-                stem="${base%.dmg}"
-                if [[ "$ARTIFACT_KEY" == "darwin-aarch64" ]]; then
-                  base="${stem}_aarch64.dmg"
-                else
-                  base="${stem}_x64.dmg"
-                fi
+              if [[ "$ARTIFACT_KEY" == "darwin-aarch64" ]]; then
+                base="V5Notes.Cloud_aarch64.dmg"
+              else
+                base="V5Notes.Cloud_x64.dmg"
               fi
               cp "$dmg" "${out}/${base}"
             done
           elif [[ "$ARTIFACT_KEY" == linux-* ]]; then
             shopt -s nullglob
-            # AppDir 是目录，只收集文件。
-            for f in "${bundle}/appimage"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
-            done
-            for f in "${bundle}/deb"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
+            # 只收集更新包 tar.gz（裸 .AppImage 不上传）；deb 安装包统一改名为 V5Notes.Cloud_<arch>.deb。
+            for f in "${bundle}/deb"/*.deb; do
+              base="$(basename "$f")"
+              case "$base" in
+                *arm64*) target="V5Notes.Cloud_aarch64.deb" ;;
+                *) target="V5Notes.Cloud_x64.deb" ;;
+              esac
+              cp "$f" "${out}/${target}"
             done
             # 更新包形如 "V5Notes Cloud_x64.AppImage.tar.gz"，统一改名为 v5notes_*。
             # 收集时先拷全部文件，再删除原名更新包，确保 dist 里每个平台只有一个更新包。
@@ -311,36 +305,19 @@ jobs:
             fi
           else
             shopt -s nullglob
-            for f in "${bundle}/nsis"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
-            done
-            for f in "${bundle}/msi"/*; do
-              if [[ -f "$f" ]]; then
-                cp "$f" "${out}/$(basename "$f")"
-              fi
-            done
-            # nsis 更新包形如 "V5Notes Cloud_<version>_x64-setup.nsis.zip"，
-            # 统一改名为 v5notes_<version>_x64-setup.nsis.zip，并删除原名副本，
-            # 确保 dist 里 windows 平台只有一个更新包。
+            # 只收集 nsis 更新包与安装 exe；msi / msi.zip 不再发布（更新通道走 nsis）。
+            # 更新包形如 "V5Notes Cloud_<version>_x64-setup.nsis.zip"，
+            # 统一改名为 v5notes_<version>_x64-setup.nsis.zip。
             src_zip="$(find "${bundle}/nsis" -maxdepth 1 -type f -name '*_x64-setup.nsis.zip' -print -quit 2>/dev/null || true)"
             if [[ -n "$src_zip" && -f "$src_zip" ]]; then
               cp "$src_zip" "${out}/v5notes_${VERSION}_x64-setup.nsis.zip"
               cp "${src_zip}.sig" "${out}/v5notes_${VERSION}_x64-setup.nsis.zip.sig" 2>/dev/null || true
-              rm -f "${out}/$(basename "$src_zip")" "${out}/$(basename "$src_zip").sig"
             fi
-            # 安装包 exe 与 msi 也统一改名为 v5notes_*，与历史 Release 附件命名一致。
+            # 安装 exe 统一改名为 V5Notes.Cloud_*（点分、无空格、用户可辨）。
             for f in "${bundle}/nsis"/*-setup.exe "${bundle}/nsis"/*-setup.exe.sig; do
               [[ -f "$f" ]] || continue
               base="$(basename "$f")"
-              target="v5notes_${VERSION}_x64-setup${base#*_x64-setup}"
-              cp "$f" "${out}/${target}"
-            done
-            for f in "${bundle}/msi"/*.msi "${bundle}/msi"/*.msi.sig "${bundle}/msi"/*.msi.zip "${bundle}/msi"/*.msi.zip.sig; do
-              [[ -f "$f" ]] || continue
-              base="$(basename "$f")"
-              target="v5notes_x64_en-US${base#*_x64_en-US}"
+              target="V5Notes.Cloud_${VERSION}_x64-setup${base#*_x64-setup}"
               cp "$f" "${out}/${target}"
             done
             if [[ ! -f "${out}/v5notes_${VERSION}_x64-setup.nsis.zip" ]]; then
@@ -390,10 +367,15 @@ jobs:
           test -f dist/v5notes_x64.app.tar.gz.sig
           test -f "dist/v5notes_${{ needs.resolve.outputs.version }}_x64-setup.nsis.zip"
           test -f "dist/v5notes_${{ needs.resolve.outputs.version }}_x64-setup.nsis.zip.sig"
+          test -f "dist/V5Notes.Cloud_${{ needs.resolve.outputs.version }}_x64-setup.exe"
+          test -f dist/V5Notes.Cloud_aarch64.dmg
+          test -f dist/V5Notes.Cloud_x64.dmg
           test -f dist/v5notes_x64.AppImage.tar.gz
           test -f dist/v5notes_x64.AppImage.tar.gz.sig
           test -f dist/v5notes_aarch64.AppImage.tar.gz
           test -f dist/v5notes_aarch64.AppImage.tar.gz.sig
+          test -f dist/V5Notes.Cloud_x64.deb
+          test -f dist/V5Notes.Cloud_aarch64.deb
 
       - name: Prepare release notes and latest.json
         env:
