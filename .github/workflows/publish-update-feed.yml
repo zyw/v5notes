@@ -190,13 +190,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          # 只下载 Cloud（v5notes_*）的更新包；vault_* 是 Vault 客户端的，
+          # 由 publish-vault-desktop.yml 生成的 vault-latest.json 负责。
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist --clobber \
-            --pattern '*.app.tar.gz' \
-            --pattern '*.app.tar.gz.sig' \
-            --pattern '*.nsis.zip' \
-            --pattern '*.nsis.zip.sig' \
-            --pattern '*.AppImage.tar.gz' \
-            --pattern '*.AppImage.tar.gz.sig'
+            --pattern 'v5notes_*.app.tar.gz' \
+            --pattern 'v5notes_*.app.tar.gz.sig' \
+            --pattern 'v5notes_*.nsis.zip' \
+            --pattern 'v5notes_*.nsis.zip.sig' \
+            --pattern 'v5notes_*.AppImage.tar.gz' \
+            --pattern 'v5notes_*.AppImage.tar.gz.sig'
           find dist -maxdepth 1 -type f -print
 
       - name: Generate latest.json
