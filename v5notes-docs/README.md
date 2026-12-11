@@ -35,7 +35,9 @@
    Docker Compose 一键部署（后端 + 数据库 + 管理后台）、第三方登录落地页（`v5notes-oauth-landing`）部署与 OAuth 回调登记、公开阅读站（`v5notes-publish`）部署、PostgreSQL 切换、上线检查清单、备份恢复与故障排查。
 2. **[服务端部署手册](deploy/server.md)**
    Docker Compose 一键部署、Jar + systemd + Nginx 生产部署、PostgreSQL 数据库切换、公开阅读站（`v5notes-publish`）部署、环境变量参考、备份恢复与上线安全检查。
-2. **[客户端安装与接入指南](deploy/client.md)**
+3. **[Vault 对象存储直传与 CDN 部署手册](deploy/vault-oss-cdn.md)**
+   三桶隔离架构、后台 `VAULT_ASSET` 存储配置、自建 MinIO 多桶与 Nginx/Cloudflare CDN 搭建、公有云对照、`vault.storage.*` 参数与上线排查。
+4. **[客户端安装与接入指南](deploy/client.md)**
    Vault 客户端（macOS / Windows / Linux）安装与服务器模式切换（官方云服务 / 自部署）、Cloud 客户端安装与自编译接入配置、应用内更新与故障排查。
 
 ### 三、用户开发手册
