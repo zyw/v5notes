@@ -74,6 +74,12 @@ public interface IVaultPublishService {
 
     List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId);
 
+    default List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit,
+                                                          String unlockToken, String accessKey,
+                                                          Long viewerUserId, String clientIp) {
+        return searchPublicSite(slug, query, limit, unlockToken, accessKey, viewerUserId);
+    }
+
     VaultPublishAsset getPublicAsset(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId);
 
     default VaultPublishAsset getPublicAssetMeta(String ownerType, Long ownerId, String contentHash, String unlockToken, String accessKey, Long viewerUserId) {

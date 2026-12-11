@@ -1367,3 +1367,315 @@ describe('batch push (putBatch)', () => {
     expect(api.calls.some(c => c.startsWith('put:'))).toBe(false)
   })
 })
+
+describe('incremental metadata scan & lazy attachment reads', () => {
+  it('skips reading unchanged clean notes and attachments when stat mtimeMs and size match', async () => {
+    metaFiles.clear()
+    const noteBody = '# unchanged note'
+    const noteHash = await sha256Hex(noteBody)
+    const imgBody = 'fake-png-bytes'
+    const imgHash = await sha256Hex(imgBody)
+    const noteMtime = 1700000000100
+    const imgMtime = 1700000000200
+
+    const { fs } = makeFs({
+      'note.md': noteBody,
+      'attachments/pic.png': imgBody,
+    })
+    const readTextSpy = vi.spyOn(fs, 'readText')
+    const readBytesSpy = vi.spyOn(fs, 'readBytes')
+    fs.stat = async (_root, rel) => {
+      if (rel === 'note.md') return { size: new TextEncoder().encode(noteBody).length, mtimeMs: noteMtime }
+      if (rel === 'attachments/pic.png') return { size: new TextEncoder().encode(imgBody).length, mtimeMs: imgMtime }
+      return null
+    }
+
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+    metaFiles.set(`${ROOT}/.v5notes/sync-state.json`, JSON.stringify({
+      schemaVersion: 1,
+      files: {
+        'note.md': {
+          fileId: 'f-note',
+          identityKey: 'note.md',
+          localHash: noteHash,
+          remoteRev: 2,
+          status: 'clean',
+          size: new TextEncoder().encode(noteBody).length,
+          mtimeMs: noteMtime,
+        },
+        'attachments/pic.png': {
+          fileId: 'f-img',
+          identityKey: 'attachments/pic.png',
+          localHash: imgHash,
+          remoteRev: 3,
+          status: 'clean',
+          size: new TextEncoder().encode(imgBody).length,
+          mtimeMs: imgMtime,
+        },
+      },
+    }))
+
+    const api = makeApi({
+      manifests: [{ cursor: '60', hasMore: false, changes: [] }],
+    })
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(readTextSpy).not.toHaveBeenCalled()
+    expect(readBytesSpy).not.toHaveBeenCalled()
+    expect(api.calls.some(c => c.startsWith('put:'))).toBe(false)
+  })
+
+  it('rejects oversized attachments from stat metadata without reading bytes into memory', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs({ 'attachments/huge.mp4': 'stub' })
+    const readBytesSpy = vi.spyOn(fs, 'readBytes')
+    fs.stat = async (_root, rel) => {
+      if (rel === 'attachments/huge.mp4') {
+        return { size: 50 * 1024 * 1024, mtimeMs: 1700000000300 }
+      }
+      return null
+    }
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      manifests: [{ cursor: '61', hasMore: false, changes: [] }],
+    })
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(status.skippedTooLarge).toHaveLength(1)
+    expect(readBytesSpy).not.toHaveBeenCalled()
+    expect(api.calls.some(c => c.startsWith('put:'))).toBe(false)
+  })
+
+  it('does not retain attachment bytes during scan and reads on demand when uploading', async () => {
+    metaFiles.clear()
+    const imgBody = 'new-binary-payload'
+    const imgHash = await sha256Hex(imgBody)
+    const imgMtime = 1700000000400
+    const { fs } = makeFs({ 'attachments/new.png': imgBody })
+    fs.stat = async (_root, rel) => {
+      if (rel === 'attachments/new.png') {
+        return { size: new TextEncoder().encode(imgBody).length, mtimeMs: imgMtime }
+      }
+      return null
+    }
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const uploadedAssets: Array<{ fileName: string; sha256: string; size: number }> = []
+    const api = makeApi({
+      manifests: [{ cursor: '62', hasMore: false, changes: [] }],
+      onPut: ({ path }) => ({
+        fileId: 'f-new-img',
+        path,
+        remoteRev: 1,
+        contentHash: imgHash,
+        size: imgBody.length,
+        type: 'asset',
+        cursor: '63',
+      }),
+    })
+    ;(api as unknown as { uploadAssetSmart: (v: string, p: { bytes: Uint8Array; sha256: string; fileName: string }) => Promise<{ assetId: string; sizeBytes: number }> }).uploadAssetSmart =
+      async (_vaultId, payload) => {
+        uploadedAssets.push({
+          fileName: payload.fileName,
+          sha256: payload.sha256,
+          size: payload.bytes.byteLength,
+        })
+        return { assetId: 'asset-99', sizeBytes: payload.bytes.byteLength }
+      }
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const scanned = await engine.listSyncableFiles()
+    expect(scanned).toHaveLength(1)
+    expect(scanned[0]?.bytes).toBeUndefined()
+    expect(scanned[0]?.mtimeMs).toBe(imgMtime)
+
+    const status = await engine.pushPull()
+    expect(status.status).toBe('idle')
+    expect(uploadedAssets).toEqual([{ fileName: 'new.png', sha256: imgHash, size: imgBody.length }])
+    const state = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(state.files['attachments/new.png']).toMatchObject({
+      fileId: 'f-new-img',
+      status: 'clean',
+      mtimeMs: imgMtime,
+    })
+  })
+})
+
+describe('remote rename clean preservation & conflict path matching', () => {
+  it('keeps a remotely renamed clean file clean without triggering a redundant putFile', async () => {
+    metaFiles.clear()
+    const body = '# unchanged body'
+    const hash = await sha256Hex(body)
+    const movedMtime = 1700000000999
+    const { fs, files } = seedState({
+      'old-doc.md': {
+        fileId: 'f-501',
+        identityKey: 'old-doc.md',
+        localHash: hash,
+        remoteRev: 4,
+        status: 'clean',
+        size: body.length,
+        mtimeMs: 1700000000100,
+      },
+    })
+    files.set('old-doc.md', body)
+    fs.stat = async (_root, rel) => {
+      if (rel === 'new-doc.md') return { size: body.length, mtimeMs: movedMtime }
+      return null
+    }
+    const api = makeApi({
+      manifests: [
+        {
+          cursor: '70',
+          hasMore: false,
+          changes: [
+            {
+              op: 'rename',
+              from: 'old-doc.md',
+              path: 'new-doc.md',
+              fileId: 'f-501',
+              remoteRev: 5,
+              contentHash: hash,
+            },
+          ],
+        },
+      ],
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(files.has('old-doc.md')).toBe(false)
+    expect(files.get('new-doc.md')).toBe(body)
+    expect(api.calls.some(c => c.startsWith('put:'))).toBe(false)
+    const state = JSON.parse(metaFiles.get(`${ROOT}/.v5notes/sync-state.json`)!)
+    expect(state.files['new-doc.md']).toMatchObject({
+      fileId: 'f-501',
+      remoteRev: 5,
+      status: 'clean',
+      mtimeMs: movedMtime,
+    })
+  })
+
+  it('does not misclassify a normal note containing 冲突 in its name as a conflict copy', async () => {
+    metaFiles.clear()
+    const body = '# 需求冲突分析'
+    const hash = await sha256Hex(body)
+    const { fs, files } = seedState({
+      '需求冲突分析.md': {
+        fileId: 'f-601',
+        identityKey: '需求冲突分析.md',
+        localHash: hash,
+        remoteRev: 1,
+        status: 'clean',
+        size: new TextEncoder().encode(body).length,
+        mtimeMs: 1700000000500,
+      },
+    })
+    files.set('需求冲突分析.md', body)
+    fs.stat = async (_root, rel) => {
+      if (rel === '需求冲突分析.md') {
+        return { size: new TextEncoder().encode(body).length, mtimeMs: 1700000000500 }
+      }
+      return null
+    }
+    const api = makeApi({
+      manifests: [{ cursor: '71', hasMore: false, changes: [] }],
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(status.conflictPaths).toEqual([])
+  })
+})
+
+describe('bootstrap pull on-disk identity index (P2-12)', () => {
+  it('scans disk tree at most once across multiple untracked bootstrap upserts', async () => {
+    metaFiles.clear()
+    const { fs, files } = makeFs()
+    const listTreeSpy = vi.spyOn(fs, 'listTree')
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const remoteChanges = ['a.md', 'b.md', 'c.md', 'd.md', 'e.md'].map((p, idx) =>
+      change({ path: p, fileId: `f-${idx}`, remoteRev: 1 }),
+    )
+    const api = makeApi({
+      manifests: [{ cursor: '80', hasMore: false, changes: remoteChanges }],
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    const status = await engine.pushPull()
+
+    expect(status.status).toBe('idle')
+    expect(files.size).toBe(5)
+    // At most 1 listTree during the 5-file pull + 1 listTree in push phase listSyncableFiles.
+    expect(listTreeSpy.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
+  it('detects case-variant untracked local attachment conflict during bootstrap pull', async () => {
+    metaFiles.clear()
+    const localBytes = 'local-cover-bytes'
+    const remoteBytes = 'remote-cover-bytes'
+    const remoteHash = await sha256Hex(remoteBytes)
+    const { fs, files } = makeFs({ 'attachments/Cover.PNG': localBytes })
+    const listTreeSpy = vi.spyOn(fs, 'listTree')
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const transport = (async () =>
+      new Response(new TextEncoder().encode(remoteBytes), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })) as unknown as typeof fetch
+
+    const api = makeApi({
+      manifests: [
+        {
+          cursor: '81',
+          hasMore: false,
+          changes: [
+            change({
+              path: 'attachments/cover.png',
+              type: 'asset',
+              contentHash: remoteHash,
+              size: remoteBytes.length,
+            }),
+          ],
+        },
+      ],
+      onGetContent: (path, rev) => ({
+        fileId: 'f-' + path,
+        path,
+        remoteRev: rev ?? 1,
+        contentHash: remoteHash,
+        size: remoteBytes.length,
+        type: 'asset',
+        body: null,
+        download: {
+          mode: 'proxy',
+          url: '/vault/v1/vaults/9001/assets/88/content',
+          supportsRange: true,
+        },
+      }),
+    })
+    ;(api as unknown as { uploadAssetSmart: () => Promise<{ assetId: string; sizeBytes: number }> }).uploadAssetSmart =
+      async () => ({ assetId: 'asset-copy', sizeBytes: localBytes.length })
+
+    const engine = createSyncEngine(makeDeps(fs, api, { transport }))
+    const status = await engine.pushPull()
+
+    expect(status.conflictPaths).toHaveLength(1)
+    const copyPath = status.conflictPaths[0]!
+    expect(files.get(copyPath)).toBe(localBytes)
+    expect(files.get('attachments/cover.png')).toBe(remoteBytes)
+    // Verify listTree was invoked with includeAttachments: true.
+    expect(listTreeSpy.mock.calls.some(([, , opts]) => opts?.includeAttachments === true)).toBe(true)
+  })
+})

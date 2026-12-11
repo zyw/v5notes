@@ -3,7 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::types::Value;
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use walkdir::WalkDir;
 
 use super::parser::{
@@ -670,38 +671,69 @@ pub fn query_vault_index(
             }
         }
     } else if !params.terms.is_empty() {
-        // Short 1-2 char terms cannot use trigram FTS5 directly: scan `docs` in SQLite (pure C).
-        let sql = if ext_filter.is_some() {
-            "SELECT identity_key, path, title, ext, body FROM docs WHERE ext = ?1 ORDER BY updated_at DESC"
-        } else {
-            "SELECT identity_key, path, title, ext, body FROM docs ORDER BY updated_at DESC"
-        };
-        let mut stmt = conn
-            .prepare(sql)
-            .map_err(|e| format!("准备短词查询失败: {e}"))?;
-        let collect_row = |row: &rusqlite::Row<'_>| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-            ))
-        };
+        // Short 1-2 char terms cannot use trigram FTS5 directly: filter and cap inside SQLite
+        // so non-matching note bodies are never materialized into Rust memory.
+        let mut sql = String::from(
+            "SELECT identity_key, path, title, ext, body FROM docs WHERE 1=1",
+        );
+        let mut sql_values: Vec<Value> = Vec::new();
         if let Some(ref ext) = ext_filter {
-            let rows = stmt
-                .query_map(params![ext], collect_row)
-                .map_err(|e| format!("执行短词查询失败: {e}"))?;
-            for row in rows.flatten() {
-                candidates.push(row);
+            sql.push_str(" AND ext = ?");
+            sql_values.push(Value::Text(ext.clone()));
+        }
+        for term in &params.terms {
+            if params.case_sensitive {
+                if params.in_title {
+                    sql.push_str(" AND (instr(title, ?) > 0 OR instr(path, ?) > 0)");
+                    sql_values.push(Value::Text(term.clone()));
+                    sql_values.push(Value::Text(term.clone()));
+                } else {
+                    sql.push_str(
+                        " AND (instr(title, ?) > 0 OR instr(path, ?) > 0 OR instr(body, ?) > 0)",
+                    );
+                    sql_values.push(Value::Text(term.clone()));
+                    sql_values.push(Value::Text(term.clone()));
+                    sql_values.push(Value::Text(term.clone()));
+                }
+            } else if !term
+                .chars()
+                .any(|c| !c.is_ascii() && (c.is_uppercase() || c.is_lowercase()))
+            {
+                // SQLite lower() handles ASCII and leaves CJK/symbols untouched.
+                let lower_term = term.to_lowercase();
+                if params.in_title {
+                    sql.push_str(" AND (instr(lower(title), ?) > 0 OR instr(lower(path), ?) > 0)");
+                    sql_values.push(Value::Text(lower_term.clone()));
+                    sql_values.push(Value::Text(lower_term));
+                } else {
+                    sql.push_str(
+                        " AND (instr(lower(title), ?) > 0 OR instr(lower(path), ?) > 0 OR instr(lower(body), ?) > 0)",
+                    );
+                    sql_values.push(Value::Text(lower_term.clone()));
+                    sql_values.push(Value::Text(lower_term.clone()));
+                    sql_values.push(Value::Text(lower_term));
+                }
             }
-        } else {
-            let rows = stmt
-                .query_map([], collect_row)
-                .map_err(|e| format!("执行短词查询失败: {e}"))?;
-            for row in rows.flatten() {
-                candidates.push(row);
-            }
+        }
+        sql.push_str(" ORDER BY updated_at DESC LIMIT ?");
+        sql_values.push(Value::Integer(candidate_cap));
+
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("准备短词查询失败: {e}"))?;
+        let rows = stmt
+            .query_map(params_from_iter(sql_values.iter()), |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })
+            .map_err(|e| format!("执行短词查询失败: {e}"))?;
+        for row in rows.flatten() {
+            candidates.push(row);
         }
     } else {
         // Empty terms (e.g., `ext:md` or `vault:foo` filter only)
@@ -817,15 +849,34 @@ pub fn query_vault_index(
     let mut heading_hits = Vec::new();
     let allows_md = ext_filter.as_deref().map(|e| e == ".md").unwrap_or(true);
     if !params.terms.is_empty() && allows_md {
+        let heading_cap = (params.limit.max(50) * 2).min(300) as i64;
+        let mut sql = String::from(
+            "SELECT h.identity_key, d.path, d.title, h.level, h.text, h.line_no
+             FROM doc_headings h
+             JOIN docs d ON d.identity_key = h.identity_key
+             WHERE 1=1",
+        );
+        let mut sql_values: Vec<Value> = Vec::new();
+        for term in &params.terms {
+            if params.case_sensitive {
+                sql.push_str(" AND instr(h.text, ?) > 0");
+                sql_values.push(Value::Text(term.clone()));
+            } else if !term
+                .chars()
+                .any(|c| !c.is_ascii() && (c.is_uppercase() || c.is_lowercase()))
+            {
+                sql.push_str(" AND instr(lower(h.text), ?) > 0");
+                sql_values.push(Value::Text(term.to_lowercase()));
+            }
+        }
+        sql.push_str(" LIMIT ?");
+        sql_values.push(Value::Integer(heading_cap));
+
         let mut stmt = conn
-            .prepare(
-                "SELECT h.identity_key, d.path, d.title, h.level, h.text, h.line_no
-                 FROM doc_headings h
-                 JOIN docs d ON d.identity_key = h.identity_key",
-            )
+            .prepare(&sql)
             .map_err(|e| format!("查询标题索引失败: {e}"))?;
         let rows = stmt
-            .query_map([], |row| {
+            .query_map(params_from_iter(sql_values.iter()), |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -921,4 +972,108 @@ pub fn get_index_stats(conn: &Connection, root_path: &Path) -> Result<IndexStats
         last_sync_ms,
         ready: true,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup_mem_db() -> Connection {
+        let conn = Connection::open_in_memory().expect("open in-memory sqlite");
+        init_schema(&conn).expect("init schema");
+        conn
+    }
+
+    fn seed_doc(conn: &Connection, path: &str, title: &str, body: &str, updated_at: i64) {
+        let id_key = identity_key_of(path);
+        let ext = extension_of(path);
+        let parent = parent_path_of(path);
+        conn.execute(
+            "INSERT INTO docs (identity_key, path, title, ext, parent_path, mtime_ms, size_bytes, body, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![id_key, path, title, ext, parent, updated_at, body.len() as i64, body, updated_at],
+        )
+        .expect("insert doc");
+        if ext == ".md" {
+            for h in extract_markdown_headings(body) {
+                conn.execute(
+                    "INSERT INTO doc_headings (identity_key, level, text, line_no) VALUES (?1, ?2, ?3, ?4)",
+                    params![id_key, h.level as i64, h.text, h.line as i64],
+                )
+                .expect("insert heading");
+            }
+        }
+    }
+
+    #[test]
+    fn short_terms_filter_in_sql_for_cjk_and_ascii_and_headings() {
+        let conn = setup_mem_db();
+        seed_doc(
+            &conn,
+            "notes/go-guide.md",
+            "Go 语言指南",
+            "# Go 语言指南\n## Go 并发模型\n使用 goroutine 和 channel。",
+            1000,
+        );
+        seed_doc(
+            &conn,
+            "notes/rust.md",
+            "Rust 笔记",
+            "# Rust 笔记\n## 所有权\n零成本抽象。",
+            2000,
+        );
+
+        let ascii_res = query_vault_index(
+            &conn,
+            "/vault",
+            &VaultSearchQueryParams {
+                terms: vec!["go".to_string()],
+                clean_query: "go".to_string(),
+                ext_filter: String::new(),
+                in_title: false,
+                case_sensitive: false,
+                limit: 20,
+                is_active_vault: true,
+            },
+        )
+        .expect("query ascii short term");
+        assert_eq!(ascii_res.note_hits.len(), 1);
+        assert_eq!(ascii_res.note_hits[0].path, "notes/go-guide.md");
+        assert_eq!(ascii_res.heading_hits.len(), 1);
+        assert_eq!(ascii_res.heading_hits[0].text, "Go 并发模型");
+
+        let cjk_res = query_vault_index(
+            &conn,
+            "/vault",
+            &VaultSearchQueryParams {
+                terms: vec!["笔".to_string()],
+                clean_query: "笔".to_string(),
+                ext_filter: String::new(),
+                in_title: false,
+                case_sensitive: false,
+                limit: 20,
+                is_active_vault: false,
+            },
+        )
+        .expect("query cjk single char");
+        assert_eq!(cjk_res.note_hits.len(), 1);
+        assert_eq!(cjk_res.note_hits[0].path, "notes/rust.md");
+
+        let sensitive_miss = query_vault_index(
+            &conn,
+            "/vault",
+            &VaultSearchQueryParams {
+                terms: vec!["GO".to_string()],
+                clean_query: "GO".to_string(),
+                ext_filter: String::new(),
+                in_title: false,
+                case_sensitive: true,
+                limit: 20,
+                is_active_vault: false,
+            },
+        )
+        .expect("query case sensitive");
+        assert!(sensitive_miss.note_hits.is_empty());
+        assert!(sensitive_miss.heading_hits.is_empty());
+    }
 }

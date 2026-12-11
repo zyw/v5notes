@@ -2,22 +2,23 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
-[![Java](https://img.shields.io/badge/Java-21-4479A1?logo=openjdk&logoColor=white)](v5notes2/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)](v5notes2/)
-[![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)](v5notes-admin2/)
-[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](v5notes-clients/v5notes-client2/)
-[![License](https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blue)](LICENSE)
+[[https://img.shields.io/badge/Release-v3.0.0-2F6F4E]](docs/releases/v3.0.0.en.md)
+[[https://img.shields.io/badge/Java-21-4479A1?logo=openjdk&logoColor=white]](v5notes2/)
+[[https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white]](v5notes2/)
+[[https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white]](v5notes-admin2/)
+[[https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white]](v5notes-clients/v5notes-vault-client/)
+[[https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blue]](LICENSE)
 
-Keep the ideas. Keep the server.
+Keep your knowledge local, with the cloud on your terms.
 
-V5Notes is a Markdown notebook you host yourself. The desktop app is for writing. The admin console is for people and permissions. The API keeps folders, note bodies, revision history, and files in a database you control. Open the app, write, then continue on another computer. The notes stay on your machine.
+V5Notes is a Markdown knowledge management system centered on a **local-first flagship desktop client (V5Notes Vault)** alongside a **lightweight cloud-only desktop client (V5Notes Cloud)**, supporting both **official cloud** and **self-hosted** deployments. Any local folder works as a vault with plain `.md` files, backed by multi-vault management, SQLite FTS5 cross-vault search, mind maps, Mermaid diagrams, a built-in AI assistant and MCP server, incremental cloud sync, single-note sharing, full-vault site publishing, and a global plugin and theme ecosystem.
 
-This document covers three directories: [`v5notes2`](v5notes2/), [`v5notes-admin2`](v5notes-admin2/), and [`v5notes-client2`](v5notes-clients/v5notes-client2/).
+This document covers the core components: [`v5notes-vault-client`](v5notes-clients/v5notes-vault-client/), [`v5notes-client2`](v5notes-clients/v5notes-client2/), [`v5notes-publish`](v5notes-clients/v5notes-publish/), [`v5notes-admin2`](v5notes-admin2/), and [`v5notes2`](v5notes2/). Full manuals live in [`v5notes-docs`](v5notes-docs/README.md), and the latest changes are in the [v3.0.0 Release Notes](docs/releases/v3.0.0.en.md).
 
 ## Contents
 
 - [What it solves](#what-it-solves)
-- [How the three apps fit](#how-the-three-apps-fit)
+- [Architecture and components](#architecture-and-components)
 - [Screenshots](#screenshots)
 - [What you can do](#what-you-can-do)
 - [Stack](#stack)
@@ -28,137 +29,178 @@ This document covers three directories: [`v5notes2`](v5notes2/), [`v5notes-admin
 - [Configuration](#configuration)
 - [FAQ](#faq)
 - [Before you go public](#before-you-go-public)
+- [Documentation](#documentation)
 - [Roadmap](#roadmap)
 
 ## What it solves
 
-Hosted notes are convenient until you want the data back. Local Markdown is free until folders, search, accidental deletes, and a second device get in the way. V5Notes is both: a notebook you can install, back up, and change.
+Hosted notes are convenient until you want your data back. Local Markdown is free until multi-vault search, version history, sync across machines, and public sharing get in the way. V5Notes combines plain local files, optional incremental sync, a dedicated public reader, and an admin console into one system you can run completely offline, host yourself, or connect to the official cloud.
 
 | Situation | What V5Notes does |
 | --- | --- |
-| Notes are scattered across chats, drives, and local folders | One Markdown document per note, filed in a tree and searchable by title |
-| The data should stay on hardware you run | You deploy the API, MySQL or PostgreSQL, Redis, and the upload directory |
-| The writing screen is buried under admin tools | The desktop app keeps the tree, the page, and the writing tools. Users, roles, files, and audit logs live in the admin console |
-| A page was overwritten, or a whole folder was deleted | Note bodies keep restorable revisions. Deletes go to trash and can be restored for 30 days |
-| People in the same household or team read different languages | Simplified Chinese, Traditional Chinese, and English across all three apps |
+| You want zero vendor lock-in with plain files on disk | **V5Notes Vault** reads and writes standard `.md` files in any local folder, stores media in `attachments/`, isolates metadata in `.v5notes/`, and works with zero network |
+| You need multi-device sync without fragile cloud-drive conflicts | Bind any vault on demand to the official cloud or your own server for incremental sync, OSS/S3 presigned direct uploads, and conflict-copy protection |
+| You want to write on a work or shared computer without local folders | **V5Notes Cloud** is a lightweight cloud-only desktop client with 30-day trash and revision history |
+| You need to share a single note or publish a whole vault | Single-note sharing (expiration and passwords) plus full-vault static sites served by **V5Notes Publish** with folder tree, outline, and full-site search |
+| You need diagrams, mind maps, or AI and external agent workflows | Built-in Mermaid, `v5-mindmap` (`.mind` files and embedded Markdown mind maps), multi-provider AI assistant, and per-vault MCP server authorization |
+| A page was overwritten, or a team needs accounts and publishing review | Preview and restore note revisions with line-level diffs; manage users, quotas, replicas, publishing approvals, content safety, and extensions in the admin console |
 
-It fits a person who wants a private notebook, someone opening accounts for family or a small team, and a developer who wants user accounts, permissions, and a note API already in place.
-
-## How the three apps fit
+## Architecture and components
 
 ```mermaid
 flowchart LR
-  Client["v5notes-client2<br/>Desktop writing"] -->|"/client/notes"| API["v5notes2<br/>API"]
-  Admin["v5notes-admin2<br/>Admin console"] -->|"/notes · /system · /basics"| API
-  API --> DB[("MySQL or PostgreSQL")]
-  API --> Redis[("Redis")]
-  API --> Files["Local files"]
+  Vault["V5Notes Vault<br/>Local-first flagship client"] -->|"/vault/v1"| API["v5notes2<br/>Java API"]
+  Cloud["V5Notes Cloud<br/>Lightweight cloud client"] -->|"/client/notes"| API
+  Publish["V5Notes Publish<br/>Public reader"] -->|"/public/v1"| API
+  Admin["V5Notes Admin<br/>Admin console"] -->|"/notes · /system · /basics"| API
+  API --> DB[("MySQL 8.4 / PostgreSQL")]
+  API --> Redis[("Redis 7.4")]
+  API --> Storage["Local files / OSS / S3"]
 ```
 
-| Directory | Use it for | Built with |
-| --- | --- | --- |
-| [`v5notes2`](v5notes2/) | Sign-in, notes, folders, trash, revisions, files, and admin APIs | Java 21, Spring Boot 4.1 |
-| [`v5notes-admin2`](v5notes-admin2/) | Users and permissions, notes and folders, files, sign-in and operation audit | Vue 3.5, TypeScript, Element Plus, Vite 8 |
-| [`v5notes-client2`](v5notes-clients/v5notes-client2/) | Reading and editing Markdown on Windows, macOS, and Linux | Vue 3.5, TypeScript, Tauri 2 |
+| Component | Directory | Role | Built with |
+| --- | --- | --- | --- |
+| **V5Notes Vault** | [`v5notes-clients/v5notes-vault-client`](v5notes-clients/v5notes-vault-client/) | Flagship desktop client: local-first vaults, multi-vault rail, SQLite FTS5 search, AI/MCP, incremental sync, sharing & publishing, plugins & themes | Vue 3.5, TypeScript, Tauri 2, Rust, `@v5md/*` 0.1.1 |
+| **V5Notes Cloud** | [`v5notes-clients/v5notes-client2`](v5notes-clients/v5notes-client2/) | Lightweight cloud-only desktop client: no local vault setup, direct cloud notes, 30-day trash, and revisions | Vue 3.5, TypeScript, Tauri 2, `@v5md/*` 0.1.1 |
+| **V5Notes Publish** | [`v5notes-clients/v5notes-publish`](v5notes-clients/v5notes-publish/) | Public reader app: zero-UI-framework reader for single-note shares (`/s/{token}`) and vault sites (`/p/{slug}/...`) | TypeScript, Vite 6, `simple-mind-map` |
+| **V5Notes Admin** | [`v5notes-admin2`](v5notes-admin2/) | Admin console: RBAC, audit logs, Vault spaces/replicas/quotas/attachments/extensions, publishing governance, and Cloud notes | Vue 3.5, TypeScript, Element Plus 2.14, Vite 8 |
+| **V5Notes Server** | [`v5notes2`](v5notes2/) | Backend API: authentication, Vault sync & publishing, Cloud notes, file storage, and admin APIs | Java 21, Spring Boot 4.1.2, MyBatis-Plus, Sa-Token, Flyway |
 
-The desktop client calls `/client/notes/**`. The admin console calls `/notes/**`, `/system/**`, and `/basics/**`. One note service backs both. Snowflake IDs stay strings from the API response through every page.
+The repository also includes the documentation center [`v5notes-docs`](v5notes-docs/), official website [`v5notes-website`](v5notes-website/), extension API and scaffolding tools [`v5notes-clients/packages`](v5notes-clients/packages/), and the built-in mind-map plugin [`v5notes-clients/plugins/v5-mindmap`](v5notes-clients/plugins/v5-mindmap/).
+
+> **Dual-client boundary**: The same account can sign in to both Vault and Cloud, while their data stays separate by default—Cloud notes live in the server-side folder tree, and Vault knowledge bases live in local folders with optional cloud sync. Vault includes full-vault zip export and Cloud ↔ Vault migration guidance. Do not place a Vault folder with official Sync enabled inside a third-party cloud-drive sync folder, as overlapping sync engines can cause duplicate conflicts.
 
 ## Screenshots
 
-These screenshots come from the running apps. The desktop client is where you write. The admin console covers people, notes, and system status.
+These screenshots come from the running apps: the local-first flagship client (V5Notes Vault), the public reader (V5Notes Publish), the lightweight cloud client (V5Notes Cloud), and the admin console (V5Notes Admin).
 
-### Desktop client
+### V5Notes Vault (Local-first flagship client)
+
+| Main workspace (light) | Main workspace (dark) |
+|:---:|:---:|
+| [images/vault-client/main1.png] | [images/vault-client/main2.png] |
+
+| Vault Hub (light) | Vault Hub (dark) |
+|:---:|:---:|
+| [images/vault-client/all-libs1.png] | [images/vault-client/all-libs2.png] |
+
+| Cross-vault global search (light) | Cross-vault global search (dark) |
+|:---:|:---:|
+| [images/vault-client/global-search1.png] | [images/vault-client/global-search2.png] |
+
+| Vault settings (light) | Vault settings (dark) |
+|:---:|:---:|
+| [images/vault-client/lib-setting1.png] | [images/vault-client/lib-setting2.png] |
+
+| Global settings (light) | Global settings (dark) |
+|:---:|:---:|
+| [images/vault-client/global-setting1.png] | [images/vault-client/global-setting2.png] |
+
+### V5Notes Publish (Public reader)
+
+| Published vault site (light · Paper theme) | Published vault site (dark · Docs theme) |
+|:---:|:---:|
+| [images/vault-client/publish-site1.png] | [images/vault-client/publish-site.png] |
+
+| Single-note share (light · Ink Paper theme) | Single-note share (dark · Paper theme) |
+|:---:|:---:|
+| [images/vault-client/note-fx.png] | [images/vault-client/note-fx2.png] |
+
+### V5Notes Cloud (Lightweight cloud client)
 
 | Sign-in (light) | Sign-in (dark) |
 |:---:|:---:|
-| ![Desktop client sign-in: server, username, and password, light theme](images/client/登录-浅.png) | ![Desktop client sign-in, dark theme](images/client/登录-深.png) |
+| [images/client/登录-浅.png] | [images/client/登录-深.png] |
 
 | Workspace | Dark theme |
 |:---:|:---:|
-| ![Workspace with the folder tree and a new-note action](images/client/home-img.png) | ![Reading view in the dark theme](images/client/home-dark.png) |
+| [images/client/home-img.png] | [images/client/home-dark.png] |
 
 | Edit mode | Preview mode |
 |:---:|:---:|
-| ![What-you-see-is-what-you-get edit mode with the toolbar and saved state](images/client/编辑模式.png) | ![Read-only preview with an Edit action in the corner](images/client/预览模式.png) |
+| [images/client/编辑模式.png] | [images/client/预览模式.png] |
 
 | Source mode | Find |
 |:---:|:---:|
-| ![Source mode for editing raw Markdown](images/client/源码模式.png) | ![Find panel on the right with matching lines](images/client/查找.png) |
+| [images/client/源码模式.png] | [images/client/查找.png] |
 
 | Outline | Command palette |
 |:---:|:---:|
-| ![Outline panel that jumps by heading](images/client/大纲操作.png) | ![Command palette for display mode, view, typography, and export](images/client/命令面板.png) |
+| [images/client/大纲操作.png] | [images/client/命令面板.png] |
 
 | Trash | History |
 |:---:|:---:|
-| ![Trash with 30 days left, restore, and permanent delete](images/client/回收站.png) | ![History with a version list, body preview, and restore](images/client/历史版本.png) |
+| [images/client/回收站.png] | [images/client/历史版本.png] |
 
 | Settings |
 |:---:|
-| ![Settings for server, language, theme, and workspace](images/client/设置.png) |
+| [images/client/设置.png] |
 
-### Admin console
+### V5Notes Admin (Admin console)
 
 | Sign-in (light) | Sign-in (dark) |
 |:---:|:---:|
-| ![Admin sign-in with account, password, and captcha, light theme](images/admin/login-light.png) | ![Admin sign-in, dark theme](images/admin/login-dark.png) |
+| [images/admin/login-light.png] | [images/admin/login-dark.png] |
 
 | Dashboard (light) | Dashboard (dark) |
 |:---:|:---:|
-| ![Dashboard with note, user, edit, and storage totals](images/admin/home-light.png) | ![Dashboard in the dark theme](images/admin/home-dark.png) |
+| [images/admin/home-light.png] | [images/admin/home-dark.png] |
 
 | Notes | Members |
 |:---:|:---:|
-| ![Notes admin with folder tree, filters, and note list](images/admin/notes-light.png) | ![Member admin with departments, roles, and access scope](images/admin/user-light.png) |
+| [images/admin/notes-light.png] | [images/admin/user-light.png] |
 
 | Note history |
 |:---:|
-| ![Note history opened from the admin console, with restore](images/admin/his-light.png) |
+| [images/admin/his-light.png] |
 
 ## What you can do
 
-**Writing stays out of the way**
+**Local-first knowledge base (V5Notes Vault)**
 
-- The left sidebar is one tree of folders and notes: search, create, rename, and delete live there.
-- Preview and edit share the same editor session, so undo history survives the switch.
-- Focus mode hides the sidebar and leaves the page.
-- The right side opens an outline or find-in-note.
-- Save with `Ctrl/Cmd + S`. Unsaved edits ask before you switch notes or close the window.
+- **Plain files on disk, zero lock-in**: Open any local folder as a vault. Notes stay standard `.md` files, media is stored in `attachments/`, and metadata plus local trash live in `.v5notes/`.
+- **Multi-vault rail & Vault Hub**: Pin or hide vaults, pick seasonal vault colors and custom badges, scan directories to recover vaults, stay resident in the system tray, customize shortcuts, and export full-vault zip backups.
+- **SQLite FTS5 cross-vault search**: Filter syntax (`vault:`, `ext:`, `in:title`, `is:trash`, `>` commands), live preview on the right, and direct jumps to commands and settings.
+- **Version history & diffs**: Persistent revision snapshots with preview/restore by revision number, line-level diffs, and a “changes only” view.
+- **Editor, diagrams & mind maps**: Powered by `@v5md/*` 0.1.1 (WYSIWYG, preview, source mode, and audio/video media library), plus built-in Mermaid and `v5-mindmap` (`.mind` files and embedded Markdown mind maps).
+- **Built-in AI assistant & MCP server**: Multi-provider import, streamed thinking display, selection rewrite/expand/insert, chat attachments, and Markdown/mind-map/Mermaid generation; built-in MCP server with per-vault access grants for external agents.
+- **Plugin & theme ecosystem**: Global `PluginHost` and `ThemeHost` with two-tier settings (vault/global), Safe Mode, custom document kinds, local zip import/install, clean uninstall, and built-in themes.
 
-**Deletes and edits can come back**
+**Incremental cloud sync, sharing & site publishing**
 
-- Notes and folders go to trash for 30 days and can be restored.
-- Emptying trash, or purging an item, is what also removes body revisions.
-- Each note has a revision list you can preview and restore.
+- **Official Cloud or Self-Hosted**: Switch between the official server and your own server in Global Settings → Account. Pull cloud vaults on new devices with one click; deleting a cloud vault unbinds locally while preserving local files.
+- **Batched sync & OSS/S3 direct upload**: `note-vault-sync` handles batched uploads, paginated sync, conflict-copy protection, and replica tracking, with presigned OSS/S3 direct uploads, ETag verification, and CDN delivery.
+- **Single-note sharing & vault sites**: Single-note shares with expiration, passwords, and snapshot updates; full-vault sites with private / unlisted / public visibility, custom domain DNS verification, release rollback, 14-day traffic stats, and audio/video plus mind-map rendering.
 
-**Accounts and files have a home**
+**Cloud client (V5Notes Cloud) & admin console (V5Notes Admin)**
 
-- The admin console covers users, departments, posts, roles, menus, dictionaries, settings, notices, and client registration.
-- Online users, sign-in logs, operation logs, and cache monitoring show what the system is doing.
-- Files are stored on local disk, so a backup is the database plus the upload directory.
-- Sign-in returns an access token and a refresh token. Refresh tokens last 30 days by default and rotate on use. The client never stores the password.
+- **V5Notes Cloud**: Write immediately without local vault folders, with a unified folder/note tree, edit/preview/source modes, focus mode, outline, find-in-note, 30-day cloud trash, and revision restore.
+- **V5Notes Admin**: Users, departments, posts, roles, menus, dictionaries, notices, and sign-in/operation audit logs, plus **Vault Management** (spaces, replicas, quotas, cross-vault attachments, extension catalog) and **Publishing Governance** (review workflow, sensitive words, abuse reports, publishing bans).
+- **Auth & localization**: Access tokens plus 30-day rotating refresh tokens, email verification sign-up, and OAuth login. Desktop clients store session tokens in the OS keychain and never store passwords. Simplified Chinese, Traditional Chinese, and English are supported end to end.
 
 ## Stack
 
 | Layer | Choice |
 | --- | --- |
-| API | Java 21, Spring Boot 4.1.2, MyBatis-Plus 3.5, Sa-Token 1.46, Flyway, Redisson, Hutool |
+| API | Java 21, Spring Boot 4.1.2, MyBatis-Plus 3.5, Sa-Token 1.46, Flyway, Redisson, Hutool, AWS SDK S3 |
 | Admin | Vue 3.5, TypeScript, Vite 8, Element Plus 2.14, Pinia, UnoCSS, vue-i18n |
-| Desktop | Vue 3.5, TypeScript, Vite 6, Tauri 2, the `@v5md` editor, vue-i18n |
-| Data | MySQL 8.4 or PostgreSQL, Redis 7.4 |
-| Shipping | Docker Compose, an executable jar, Nginx for the admin site |
+| Desktop (Vault / Cloud) | Vue 3.5, TypeScript, Vite 6, Tauri 2, Rust, `@v5md/*` 0.1.1, SQLite FTS5 (Vault) |
+| Public Reader (`v5notes-publish`) | TypeScript, Vite 6, `simple-mind-map` (zero UI framework) |
+| Data & Storage | MySQL 8.4 or PostgreSQL, Redis 7.4, local disk or S3-compatible object storage |
+| Shipping | Docker Compose, executable jar, Nginx, GitHub Actions (macOS / Windows / Linux) |
 
-The API is a Maven multi-module build. The `groupId` is `xin.v5ai`.
+The API is a Maven multi-module build under `groupId` `xin.v5ai`:
 
 | Module | Responsibility |
 | --- | --- |
-| `note-admin` | Boot entry `xin.v5ai.V5Notes2Application`, sign-in, captcha, tokens |
-| `note-modules/note-notes` | Folder tree, notes, search, trash, revisions, client APIs |
-| `note-modules/note-system` | Users, roles, menus, dictionaries, departments, OAuth-style clients |
-| `note-modules/note-basics` | Local file service |
-| `note-common` | Security, cache, data access, encryption |
+| `note-admin` | Boot entry `xin.v5ai.V5Notes2Application`, sign-in, captcha, tokens, email sign-up, OAuth |
+| `note-modules/note-vault-sync` | Vault incremental sync, replicas & quotas, sharing, site publishing, review governance, extension catalog (`/vault/v1/**`, `/public/v1/**`) |
+| `note-modules/note-notes` | Cloud folder tree, notes, search, trash, revisions (`/client/notes/**`, `/notes/**`) |
+| `note-modules/note-system` | Users, roles, menus, dictionaries, departments, clients |
+| `note-modules/note-basics` | Local file and S3/OSS presigned direct upload services |
+| `note-common` / `note-extend` / `note-api` | Security, cache, data access, encryption, and shared infrastructure |
 
-Flyway migrates the schema when the API starts. Scripts live in `v5notes2/note-admin/src/main/resources/db/migration`, with separate MySQL and PostgreSQL dialects.
+Flyway migrates the schema automatically on API startup from `v5notes2/note-admin/src/main/resources/db/migration` (currently up to `V45`), with separate MySQL and PostgreSQL dialects.
 
 ## Requirements
 
@@ -167,51 +209,64 @@ Flyway migrates the schema when the API starts. Scripts live in `v5notes2/note-a
 | JDK | 21 |
 | Maven | 3.9 or newer |
 | Node.js | 22.12+, 24, or 26 |
-| pnpm | 10 or newer, for the admin console |
-| npm | For the desktop client |
-| Rust | Stable. Required for packaging and `tauri dev` |
-| Database | MySQL 8 or PostgreSQL |
-| Redis | 7 |
-
-Each app can switch its own UI language. The client sends `Content-Language`, and the API returns messages in that language.
+| pnpm | 10 or newer (for Admin, Public Reader, and Website) |
+| npm | For Vault and Cloud desktop clients |
+| Rust | Stable (required for packaging and `tauri dev`) |
+| Database | MySQL 8.4 or PostgreSQL 15+ |
+| Redis | 7.4 |
 
 ## Run locally
 
-Start MySQL and Redis, then check the connections in `v5notes2/note-admin/src/main/resources/application-dev.yml`. The development database name defaults to `v5notes2-dev`.
+Start MySQL and Redis, then check `v5notes2/note-admin/src/main/resources/application-dev.yml` (the development database defaults to `v5notes2-dev`).
 
 ```bash
-# API, port 8080. The first boot runs Flyway.
+# 1. API, port 8080. The first boot runs Flyway migrations automatically.
 cd v5notes2
 mvn -DskipTests package
 java -jar note-admin/target/v5notes2.jar --spring.profiles.active=dev
 ```
 
 ```bash
-# Admin console. Port 80 by default. /dev-api proxies to http://localhost:8080.
-# If port 80 needs extra privileges, change VITE_APP_PORT in .env.development.
+# 2. Admin console. Port 80 by default; /dev-api proxies to http://localhost:8080.
+# If port 80 needs elevated privileges, change VITE_APP_PORT in .env.development.
 cd v5notes-admin2
 pnpm install
 pnpm dev
 ```
 
 ```bash
-# Desktop client. The browser dev server is http://127.0.0.1:1420.
-cd v5notes-clients/v5notes-client2
+# 3. V5Notes Vault (flagship client). Vite dev server runs on port 1421.
+cd v5notes-clients/v5notes-vault-client
 npm install
-npm run dev          # UI only
-npm run tauri dev    # with the desktop shell
+npm run tauri dev    # Full desktop shell (needed for local vaults and OS keychain)
 npm test
 ```
 
-SpringDoc is enabled by default, with groups for the general module, the system module, and notes.
+```bash
+# 4. V5Notes Cloud (cloud-only client). Vite dev server runs on port 1420.
+cd v5notes-clients/v5notes-client2
+npm install
+npm run dev          # UI only
+npm run tauri dev    # With desktop shell
+npm test
+```
+
+```bash
+# 5. V5Notes Publish (public reader, optional). Port 5177, /public/v1 proxies to 8080.
+cd v5notes-clients/v5notes-publish
+pnpm install
+pnpm dev
+```
+
+SpringDoc API docs are enabled by default.
 
 ## Deploy
 
-Pick the path that matches the machine you have. Flyway creates the tables on API startup. When Flyway is enabled, do not also apply `v5notes2/script/sql` to the same database.
+Flyway creates and upgrades all tables on API startup. When Flyway is enabled, do not also apply `v5notes2/script/sql` to the same database. See the [Server Deployment Guide](v5notes-docs/deploy/server.md) and [Client Installation Guide](v5notes-docs/deploy/client.md) for full details.
 
 ### 1. Docker Compose
 
-The fastest way to see the whole system, and a solid single-host production setup. Compose starts MySQL 8.4, Redis 7.4, the API, and the admin console. Images copy build artifacts. They do not compile inside the container.
+The fastest way to bring up the full stack or run a single-host production setup. Compose starts MySQL 8.4, Redis 7.4, the API, and the admin console. Images copy prebuilt artifacts and do not compile inside containers.
 
 ```bash
 cd v5notes2
@@ -222,7 +277,7 @@ pnpm install
 pnpm build
 
 cd ../v5notes2/docker
-cp env.example .env    # change the passwords before exposing the host
+cp env.example .env    # change passwords before exposing the host
 docker compose up -d --build
 ```
 
@@ -239,13 +294,13 @@ Back up these three directories:
 | --- | --- |
 | Database | `v5notes2/docker/mysql/data` |
 | Redis persistence | `v5notes2/docker/redis/data` |
-| Uploads | `v5notes2/docker/uploadfile` |
+| Uploads & synced files | `v5notes2/docker/uploadfile` |
 
-The MySQL image sets the root password only when the data directory is empty. After the first boot, changing `MYSQL_ROOT_PASSWORD` alone does not rotate the existing password. Keep it aligned with the datasource password in `.env`, or recreate the data directory.
+The MySQL image initializes the root password only when the data directory is empty. After the first boot, changing `MYSQL_ROOT_PASSWORD` alone does not rotate the existing password—keep it aligned with the datasource password in `.env`, or reinitialize from an empty directory.
 
 ### 2. Jar and Nginx
 
-Use this when MySQL and Redis already exist, or when the admin console should sit behind a domain you already serve.
+Use this when MySQL and Redis already exist or when placing the admin console behind an existing HTTPS domain.
 
 1. Package the API and start it with the `prod` profile:
 
@@ -264,7 +319,7 @@ export V5NOTES_JWT_SECRET='replace-with-a-long-random-string'
 java -jar note-admin/target/v5notes2.jar --spring.profiles.active=prod
 ```
 
-To keep it running under systemd, put those variables in `/etc/v5notes2.env` and use a unit like this:
+Under systemd, place those variables in `/etc/v5notes2.env`:
 
 ```ini
 [Unit]
@@ -282,7 +337,7 @@ User=v5notes
 WantedBy=multi-user.target
 ```
 
-2. Build the admin console and serve `dist/` with Nginx. Production calls the API through `/prod-api`:
+2. Build the admin console and serve `dist/` with Nginx (production calls the API via `/prod-api`):
 
 ```bash
 cd v5notes-admin2
@@ -305,13 +360,13 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_pass http://127.0.0.1:8080/;
+        proxy_pass [http://127.0.0.1:8080/](http://127.0.0.1:8080/);
         client_max_body_size 10000m;
     }
 }
 ```
 
-The trailing slash on `proxy_pass` strips `/prod-api`, so the API still sees paths such as `/auth/login`.
+The trailing slash on `proxy_pass` strips `/prod-api` so the API receives paths such as `/auth/login`.
 
 ### 3. PostgreSQL
 
@@ -324,77 +379,99 @@ export V5NOTES_DATASOURCE_POSTGRESQL_USERNAME=v5notes
 export V5NOTES_DATASOURCE_POSTGRESQL_PASSWORD='replace-me'
 ```
 
-Docker Compose brings MySQL. For an external PostgreSQL server, point the API dialect and URL at that server. Do not load the MySQL scripts into PostgreSQL.
+Docker Compose ships with MySQL. For an external PostgreSQL server, point the API dialect and URL at that server and do not import MySQL scripts into PostgreSQL.
 
-### 4. Desktop installers
+### 4. Public reader (`v5notes-publish`)
 
-After installation, the client only needs the API address. It does not have to run on the API host. Packaging needs a local Rust toolchain:
+To enable single-note sharing and full-vault publishing in V5Notes Vault, build and host `v5notes-publish`:
 
 ```bash
+cd v5notes-clients/v5notes-publish
+pnpm install
+pnpm build
+```
+
+```nginx
+server {
+    listen 80;
+    server_name share.example.com;
+    root /var/www/v5notes-publish/dist;
+    index index.html;
+
+    location /public/v1/ {
+        proxy_pass [http://127.0.0.1:8080](http://127.0.0.1:8080);
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Then enable sharing/publishing toggles and set the share domain in the admin console.
+
+### 5. Desktop installers
+
+Download prebuilt installers for macOS (Apple Silicon / Intel), Windows x64, and Linux (x64 / ARM64) from [GitHub Releases](https://github.com/zyw/v5notes/releases), or build locally with a Rust toolchain:
+
+```bash
+# Build V5Notes Vault
+cd v5notes-clients/v5notes-vault-client
+npm install
+npm run tauri build
+
+# Build V5Notes Cloud
 cd v5notes-clients/v5notes-client2
 npm install
 npm run tauri build
 ```
 
-Installers land in `v5notes-clients/v5notes-client2/src-tauri/target/release/bundle/` for the Windows, macOS, and Linux targets Tauri can produce on the current platform. In-app updates read `latest.json` from GitHub Releases.
-
-If the server client id or the sign-in RSA public key differs from the repository defaults, set these before the build:
+Installers appear under each app's `src-tauri/target/release/bundle/`. In-app updates read `vault-latest.json` (Vault) and `latest.json` (Cloud) from GitHub Releases. If your server's client id or sign-in RSA public key differs from the repository defaults, set these before building:
 
 ```bash
 export VITE_CLIENT_ID='the client id stored in sys_client'
 export VITE_API_PUBLIC_KEY='the public key paired with the server api-decrypt key'
 ```
 
-### First sign-in
+### First launch
 
-1. Open the admin console. The seeded administrator is `admin` / `admin123`, and the form asks for a captcha. Change that password immediately.
-2. Create a user whose type is the client user (`cli_user`). The desktop app accepts only that user type.
-3. Open the desktop app, set the server to the API address, for example `http://192.168.1.10:8080`, and sign in with that account.
-
-On the Docker setup the admin console is [http://localhost:8988](http://localhost:8988) and the client server field is `http://localhost:8080`. From another computer, replace `localhost` with the host's LAN or public address.
+1. **Try Vault offline**: Open V5Notes Vault and click **New Vault** or **Open Folder**—no account or network required.
+2. **Connect to a self-hosted server**:
+   - Open the admin console (Docker default [http://localhost:8988](http://localhost:8988)). The seeded administrator is `admin` / `admin123` (captcha required). Change the password immediately.
+   - Create a user with type **Client User** (`cli_user`).
+   - In **V5Notes Vault**, go to **Global Settings → Account**, switch to **Custom Server**, enter your API URL (e.g., `http://192.168.1.10:8080`), sign in, and enable sync under any vault's **Vault Settings → Sync**.
+   - In **V5Notes Cloud**, enter the API URL and sign in with that `cli_user` account.
 
 ## Extend it
 
-The three directories move independently. Add a capability in the API, then call it from the admin console, the desktop client, or both.
+Each directory moves independently:
 
 | Goal | Start here |
 | --- | --- |
-| Notes, folders, trash, or revisions | `v5notes2/note-modules/note-notes` |
-| Sign-in, captcha, access tokens, refresh tokens | `xin.v5ai.web` inside `v5notes2/note-admin` |
+| Vault sync, replicas, quotas, sharing & publishing APIs | `v5notes2/note-modules/note-vault-sync` |
+| Cloud notes, folders, trash, or revisions | `v5notes2/note-modules/note-notes` |
+| Sign-in, captcha, access/refresh tokens, OAuth | `xin.v5ai.web` inside `v5notes2/note-admin` |
 | Users, roles, menus, dictionaries | `v5notes2/note-modules/note-system` |
-| Uploads and local files | `v5notes2/note-modules/note-basics` |
-| Admin pages | `v5notes-admin2/src/views` and `src/api` |
-| Writing UI, sidebar, outline, find | `v5notes-clients/v5notes-client2/src` |
-| Copy in three languages | Admin and client i18n, plus API messages |
-| Schema | `v5notes2/note-admin/src/main/resources/db/migration` |
+| Local files and OSS/S3 presigned uploads | `v5notes2/note-modules/note-basics` |
+| Admin pages and APIs | `v5notes-admin2/src/views` and `src/api` |
+| Vault client UI and extension host | `v5notes-clients/v5notes-vault-client/src` and `src-tauri` |
+| Cloud client UI | `v5notes-clients/v5notes-client2/src` |
+| Public reader pages and themes | `v5notes-clients/v5notes-publish/src` |
+| Schema migrations | `v5notes2/note-admin/src/main/resources/db/migration` |
 
-A change usually follows this order:
+**Building Vault plugins and themes**
 
-1. Add the endpoint in `note-notes`. Client routes live under `/client/notes`. Admin routes live under `/notes`. Both should call the same service.
-2. For a new table or column, add the next Flyway version for MySQL and for PostgreSQL. Do not place the same version in both `common` and a dialect directory.
-3. Put admin pages in `src/views` and HTTP calls in `src/api`. Menus come from `sys_menu`. The component path matches the file, such as `notes/notes/index`.
-4. Keep client HTTP calls in `src/api.ts`. Pages handle interaction. Folder and note IDs stay strings end to end.
-5. Update Simplified Chinese, Traditional Chinese, and English together. The client's `Content-Language` header selects the API message language.
+V5Notes Vault ships a global plugin and theme runtime with workspace scaffolding tools:
 
-A few writing-experience rules are already settled:
+- Plugin API types: [`v5notes-clients/packages/vault-plugin-api`](v5notes-clients/packages/vault-plugin-api/)
+- Plugin scaffold: [`v5notes-clients/packages/create-vault-plugin`](v5notes-clients/packages/create-vault-plugin/)
+- Theme scaffold: [`v5notes-clients/packages/create-vault-theme`](v5notes-clients/packages/create-vault-theme/)
+- Official example plugin (Mind Map): [`v5notes-clients/plugins/v5-mindmap`](v5notes-clients/plugins/v5-mindmap/)
 
-- Preview and edit reuse one editor instance, so the Markdown state and undo history remain.
-- Switching to preview saves first. A failed save leaves the note in edit mode.
-- Deleting a folder tells the user that child folders and notes go to trash with it.
-- Forms and confirmations use the in-app dialogs, with a title, validation, and the server error if the request fails.
-- The access token stays in memory. The refresh token may stay on the device. The password never does.
-
-The editor is `@v5md/vue`. Slash commands, block handles, and block sorting belong to that package. The client vendors it under `vendor/v5md`. Update those packages before building if the editor behavior should change.
-
-Admin commands you will use:
-
-```bash
-pnpm dev
-pnpm build
-pnpm lint
-```
-
-Module layout, the refresh-token flow, and the full environment list are in [v5notes2/README.md](v5notes2/README.md), [v5notes-admin2/README.md](v5notes-admin2/README.md), and [v5notes-clients/v5notes-client2/README.md](v5notes-clients/v5notes-client2/README.md).
+See the [Secondary Development Guide](v5notes-docs/dev/secondary-dev.md), [Vault Plugin & Theme Development Guide](v5notes-docs/dev/vault-plugin.md), and module READMEs: [v5notes2/README.md](v5notes2/README.md), [v5notes-admin2/README.md](v5notes-admin2/README.md), [v5notes-vault-client/README.md](v5notes-clients/v5notes-vault-client/README.md), [v5notes-client2/README.md](v5notes-clients/v5notes-client2/README.md), and [v5notes-publish/README.md](v5notes-clients/v5notes-publish/README.md).
 
 ## Configuration
 
@@ -410,18 +487,18 @@ Unset variables fall back to the active profile file. Set passwords and secrets 
 | `V5NOTES_DATASOURCE_POSTGRESQL_USERNAME` / `PASSWORD` | PostgreSQL account |
 | `V5NOTES_REDIS_HOST` / `PORT` / `PASSWORD` | Redis |
 | `V5NOTES_JWT_SECRET` | JWT signing secret |
-| `V5NOTES_API_DECRYPT_PUBLIC_KEY` / `PRIVATE_KEY` | API encryption key pair, matched by both front ends |
-| `VITE_CLIENT_ID` | Client id, matching `sys_client` on the server |
+| `V5NOTES_API_DECRYPT_PUBLIC_KEY` / `PRIVATE_KEY` | API encryption key pair, matched by front ends |
+| `VITE_CLIENT_ID` | Client id matching `sys_client` on the server |
 | `VITE_API_PUBLIC_KEY` | Public key the client uses to encrypt sign-in |
 
-Docker Compose reads `v5notes2/docker/.env`. Names are listed in [env.example](v5notes2/docker/env.example). `MASTER_DATASOURCE_*` is passed through to the datasource inside the container.
+Docker Compose reads `v5notes2/docker/.env` (see [env.example](v5notes2/docker/env.example)).
 
 <details>
 <summary>Mail, SMS, and third-party sign-in</summary>
 
 | Variable | Purpose |
 | --- | --- |
-| `V5NOTES_MAIL_ENABLED` / `HOST` / `PORT` / `FROM` / `USER` / `PASSWORD` | SMTP |
+| `V5NOTES_MAIL_ENABLED` / `DRY_RUN` / `HOST` / `PORT` / `FROM` / `USER` / `PASSWORD` | SMTP mail & verification sign-up |
 | `V5NOTES_SMS_ALIBABA_*` | Alibaba Cloud SMS |
 | `V5NOTES_SMS_TENCENT_*` | Tencent Cloud SMS |
 | `V5NOTES_JUSTAUTH_ADDRESS` / `CLIENT_ADDRESS` | Admin / client OAuth callback base URLs |
@@ -435,34 +512,47 @@ Field encryption can also use `V5NOTES_MYBATIS_ENCRYPTOR_PASSWORD`, `PUBLIC_KEY`
 ## FAQ
 
 **The API is up, and the database has no tables.**  
-Check that Flyway ran in the API log and that `V5NOTES_DB_DIALECT` matches the server you connected. An existing database is baselined so applied versions are skipped. If note tables are already present and a migration still wants to start at V2, read the baseline notes in [v5notes2/README.md](v5notes2/README.md).
+Check that Flyway ran in the API log and that `V5NOTES_DB_DIALECT` matches your database. Existing databases are baselined automatically; see [v5notes2/README.md](v5notes2/README.md) if you are upgrading a legacy schema.
 
 **The admin UI loads, and every request fails.**  
-Development uses `/dev-api`. A production build uses `/prod-api`. Nginx has to proxy that prefix to the API and strip it.
+Development uses `/dev-api`; production builds use `/prod-api`. Nginx must proxy that prefix to the API and strip it with a trailing slash on `proxy_pass`.
 
-**The desktop app cannot sign in.**  
-Check, in order: the server URL is reachable from that computer, the account type is the client user, `clientid` matches the server, and the sign-in public key matches `api-decrypt`. The client contacts the server before it submits the password.
+**The desktop app cannot sign in or reach my self-hosted server.**  
+Verify that `{API_URL}/client/ping` is reachable (do not enter admin port `8988` instead of API port `8080`), the user type is `cli_user`, `clientid` matches the server, and the sign-in public key matches `api-decrypt`.
 
-**Two people edit the same note.**  
-The later save replaces the earlier body. Open that note's revision history to bring a previous body back.
+**Share links or published sites return 404.**  
+Make sure `v5notes-publish` is deployed with SPA fallback to `index.html`, `/public/v1/` is proxied to the API, and sharing/publishing toggles are enabled in the admin console.
+
+**Sync reports a quota limit.**  
+Open the admin console and raise the user's cloud vault count, total storage, or single-file size limit under **Vault Management → Quotas**.
 
 **The database password in Docker changed, and the API still cannot connect.**  
-After MySQL has initialized its data directory, `MYSQL_ROOT_PASSWORD` does not rotate the live password. Keep the root password and the datasource password in `.env` identical, or initialize again from an empty data directory.
+Once MySQL initializes its data directory, changing `MYSQL_ROOT_PASSWORD` alone does not rotate the live password. Keep the root and datasource passwords aligned in `.env`, or reinitialize from an empty data directory.
 
 ## Before you go public
 
-- Change the seeded `admin` password. Give MySQL and Redis their own passwords.
-- Set `V5NOTES_JWT_SECRET`, generate a new API encryption key pair, and update the admin console and the desktop client to match.
-- Keep `docker/.env`, production config, and private keys out of the repository.
-- Publish the admin console and the API. Leave MySQL `3306` and Redis `6379` on the private network.
-- Back up the database directory and `uploadfile`. Note bodies live in the database. Attachments live on disk.
+- Change the seeded `admin` password and give MySQL and Redis their own strong passwords.
+- Set `V5NOTES_JWT_SECRET`, generate a new API encryption key pair, and rebuild the admin console and desktop clients to match.
+- Keep `docker/.env`, production configs, and private keys out of the repository.
+- Expose only the admin console, API, and public reader (over HTTPS). Keep MySQL `3306` and Redis `6379` on the private network.
+- Back up the database directory and `uploadfile`. If using OSS/S3 direct uploads and CDN, verify bucket CORS and CDN domain settings.
+
+## Documentation
+
+Full guides are in [`v5notes-docs`](v5notes-docs/README.md):
+
+- **User Guides**: [V5Notes Vault](v5notes-docs/guide/vault-client.md) · [V5Notes Cloud](v5notes-docs/guide/cloud-client.md) · [Admin Console](v5notes-docs/guide/admin.md)
+- **Deployment**: [Server Deployment](v5notes-docs/deploy/server.md) · [Client Installation](v5notes-docs/deploy/client.md)
+- **Development**: [Secondary Development](v5notes-docs/dev/secondary-dev.md) · [Vault Plugins & Themes](v5notes-docs/dev/vault-plugin.md)
+- **Releases**: [v3.0.0 Release Notes](docs/releases/v3.0.0.en.md)
 
 ## Roadmap
 
-These features are designed or planned, but not scheduled for current development. If you want one of them, please [Star](https://github.com/zyw/v5notes) the repository and vote or comment in [Issues](https://github.com/zyw/v5notes/issues) so we can prioritize.
+Mind maps (`v5-mindmap`) and the built-in AI assistant / MCP server shipped in `v3.0.0`. Upcoming directions include (please [Star](https://github.com/zyw/v5notes) the repo and vote or comment in [Issues](https://github.com/zyw/v5notes/issues) to help prioritize):
 
-1. **Mind map files** — Create, edit, and save standalone mind maps in the desktop client, managed with the existing folder tree, revision history, and trash. Later, Markdown notes can reference the same map. Design: [docs/superpowers/specs/2026-11-12-v5notes-client2-mindmap-design.md](docs/superpowers/specs/2026-11-12-v5notes-client2-mindmap-design.md).
-2. **AI features** — First ship an **AI writing assistant**: rewrite a selection, summarize/outline, continue writing; also let AI **create a new note**, or restyle the whole current document (for example WeChat Official Account or Xiaohongshu style) into a **new note without overwriting the original**. Off by default; users configure the model endpoint; apply results only after confirmation. Library Q&A and semantic search come later as knowledge features. Design: [docs/superpowers/specs/2026-11-12-v5notes-ai-writing-design.md](docs/superpowers/specs/2026-11-12-v5notes-ai-writing-design.md).
+1. **End-to-end encrypted sync & backup** — Encrypt note bodies and attachments on the client before uploading to the cloud. Design reference: [docs/vault-encryption-backup-e2e-design.md](docs/vault-encryption-backup-e2e-design.md).
+2. **Cross-vault AI Q&A & semantic search** — Expand the built-in AI assistant and MCP foundation with cross-note retrieval (RAG) and knowledge organization.
+3. **Mobile companion apps** — Lightweight mobile sync, reading, and quick capture for phones and tablets.
 
 ## Repository
 

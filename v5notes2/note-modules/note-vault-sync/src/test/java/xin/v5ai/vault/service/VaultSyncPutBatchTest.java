@@ -4,6 +4,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.VaultChange;
@@ -26,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -98,6 +102,31 @@ class VaultSyncPutBatchTest {
         assertEquals(HttpStatus.BAD_REQUEST, ex.getHttpStatus());
         assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getBusinessCode());
         verify(fileMapper, never()).insert(any(VaultFile.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pureTextBatchExecutesInsideSingleTransaction() {
+        stubOwnedVault();
+        stubNoLiveIdentity();
+        when(changeMapper.insert(any(VaultChange.class))).thenAnswer(inv -> 1);
+
+        TransactionTemplate txTemplate = mock(TransactionTemplate.class);
+        when(txTemplate.execute(any())).thenAnswer(inv -> {
+            TransactionCallback<Object> cb = inv.getArgument(0);
+            return cb.doInTransaction(null);
+        });
+        ObjectProvider<TransactionTemplate> txProvider = mock(ObjectProvider.class);
+        when(txProvider.getIfAvailable()).thenReturn(txTemplate);
+
+        VaultSyncServiceImpl txService = new VaultSyncServiceImpl(
+            spaceMapper, replicaMapper, fileMapper, changeMapper, assetService, txProvider, null);
+        var metas = txService.putBatch(7L, 1L, List.of(
+            putBo("a.md", "# A"), putBo("b.md", "# B")));
+
+        assertEquals(2, metas.size());
+        verify(txTemplate, times(1)).execute(any());
+        verify(fileMapper, times(2)).insert(any(VaultFile.class));
     }
 
 }

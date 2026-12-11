@@ -4,7 +4,7 @@
  */
 
 import { join } from '@tauri-apps/api/path'
-import { readDir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
+import { readDir, readTextFile, stat as fsStat, writeTextFile } from '@tauri-apps/plugin-fs'
 import { VaultErrorCode } from '../models/errors'
 import type { SyncFileEntry, SyncStateJson } from '../models/sync-state'
 import { SYNC_STATE_SCHEMA_VERSION } from '../models/sync-state'
@@ -23,7 +23,7 @@ import {
 } from './attachments'
 import { downloadAttachment, DownloadError } from './download'
 import { planBootstrap } from './bootstrap'
-import { buildConflictCopyPath } from './conflict'
+import { buildConflictCopyPath, isConflictCopyPath } from './conflict'
 import { describeFileHash as describeHash } from './diagnostics'
 import { getDeviceId } from '../account/deviceIdentity'
 import { bindLabelForVault, rememberLocalDeviceName } from './localDeviceNames'
@@ -208,10 +208,53 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     }
   }
 
-  async function listSyncableFiles(): Promise<LocalScanFile[]> {
+  async function safeStatVaultFile(relativePath: string): Promise<{ size: number; mtimeMs: number } | null> {
+    if (typeof fs.stat !== 'function') return null
+    try {
+      return await fs.stat(deps.rootPath, relativePath)
+    } catch {
+      return null
+    }
+  }
+
+  async function safeStatMetaFile(absPath: string): Promise<{ size: number; mtimeMs: number } | null> {
+    if (typeof fsStat !== 'function') return null
+    try {
+      const info = await fsStat(absPath)
+      const mtimeMs = info.mtime ? new Date(info.mtime).getTime() : 0
+      return { size: info.size, mtimeMs: Number.isFinite(mtimeMs) ? mtimeMs : 0 }
+    } catch {
+      return null
+    }
+  }
+
+  function canReuseCleanScanEntry(
+    prevEntry: SyncFileEntry | undefined,
+    meta: { size: number; mtimeMs: number } | null,
+  ): prevEntry is SyncFileEntry & { localHash: string } {
+    return Boolean(
+      meta
+      && meta.mtimeMs > 0
+      && prevEntry
+      && prevEntry.status === 'clean'
+      && prevEntry.fileId
+      && prevEntry.remoteRev != null
+      && prevEntry.localHash
+      && prevEntry.size === meta.size
+      && prevEntry.mtimeMs === meta.mtimeMs,
+    )
+  }
+
+  async function listSyncableFiles(previousState?: SyncStateJson): Promise<LocalScanFile[]> {
     const patterns = await readIgnorePatterns()
     const tree = await fs.listTree(deps.rootPath, docKinds(), { includeAttachments: true })
     const files: LocalScanFile[] = []
+    const prevByIdentity = new Map<string, SyncFileEntry>()
+    if (previousState) {
+      for (const entry of Object.values(previousState.files)) {
+        if (entry.identityKey) prevByIdentity.set(entry.identityKey, entry)
+      }
+    }
 
     async function walk(nodes: Awaited<ReturnType<VaultFs['listTree']>>) {
       for (const node of nodes) {
@@ -231,6 +274,35 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         const useText = kind === 'note' || kind === 'config'
 
         try {
+          const meta = await safeStatVaultFile(node.path)
+          // Reject oversized files from stat metadata before reading them into WebView memory.
+          if (meta && isAttachmentTooLarge(meta.size, maxFileBytes)) {
+            files.push({
+              displayPath: node.path,
+              identityKey: node.identityKey,
+              hash: '',
+              size: meta.size,
+              mtimeMs: meta.mtimeMs || Date.now(),
+              kind,
+              tooLarge: true,
+            })
+            continue
+          }
+
+          const prevEntry = previousState?.files[node.path] ?? prevByIdentity.get(node.identityKey)
+          if (canReuseCleanScanEntry(prevEntry, meta)) {
+            files.push({
+              displayPath: node.path,
+              identityKey: node.identityKey,
+              hash: normalizeContentHash(prevEntry.localHash),
+              size: meta!.size,
+              mtimeMs: meta!.mtimeMs,
+              kind,
+              tooLarge: false,
+            })
+            continue
+          }
+
           if (useText) {
             const content = await fs.readText(deps.rootPath, node.path)
             const encoded = new TextEncoder().encode(content)
@@ -242,7 +314,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
               content,
               hash: await sha256Hex(content),
               size,
-              mtimeMs: Date.now(),
+              mtimeMs: meta?.mtimeMs || Date.now(),
               kind,
               tooLarge,
             })
@@ -250,15 +322,15 @@ export function createSyncEngine(deps: SyncEngineDeps) {
             const bytes = await fs.readBytes(deps.rootPath, node.path)
             const size = bytes.byteLength
             const tooLarge = isAttachmentTooLarge(size, maxFileBytes)
+            const hash = tooLarge ? '' : await sha256Hex(bytes)
+            // Do not retain raw attachment bytes in the scan array: pushOne reads one
+            // attachment on demand when actually uploading, preventing WebView OOM.
             files.push({
               displayPath: node.path,
               identityKey: node.identityKey,
-              // Bytes are uploaded through the multipart attachment endpoint (design D5);
-              // no base64 copy is built here any more.
-              bytes,
-              hash: await sha256Hex(bytes),
+              hash,
               size,
-              mtimeMs: Date.now(),
+              mtimeMs: meta?.mtimeMs || Date.now(),
               kind: 'asset',
               tooLarge,
             })
@@ -286,15 +358,29 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     for (const rel of configCandidates) {
       if (!applySyncIgnore(rel, patterns).sync) continue
       try {
-        const content = await readTextFile(await join(deps.rootPath, rel))
+        const absPath = await join(deps.rootPath, rel)
         const normalized = normalizeVaultPath(rel)
+        const meta = await safeStatMetaFile(absPath)
+        const prevEntry = previousState?.files[normalized.displayPath] ?? prevByIdentity.get(normalized.identityKey)
+        if (canReuseCleanScanEntry(prevEntry, meta)) {
+          files.push({
+            displayPath: normalized.displayPath,
+            identityKey: normalized.identityKey,
+            hash: normalizeContentHash(prevEntry.localHash),
+            size: meta!.size,
+            mtimeMs: meta!.mtimeMs,
+            kind: 'config',
+          })
+          continue
+        }
+        const content = await readTextFile(absPath)
         files.push({
           displayPath: normalized.displayPath,
           identityKey: normalized.identityKey,
           content,
           hash: await sha256Hex(content),
           size: new TextEncoder().encode(content).length,
-          mtimeMs: Date.now(),
+          mtimeMs: meta?.mtimeMs || Date.now(),
           kind: 'config',
         })
       } catch {
@@ -390,9 +476,11 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     // Assets travel as multipart first, then commit a reference (design §4.1). A retry after a
     // failed commit is cheap: the server deduplicates by content hash and returns the same id.
     let asset: { assetId: string; sizeBytes: number } | undefined
-    if (file.kind === 'asset' && file.bytes) {
+    let body = file.content
+    if (file.kind === 'asset') {
+      const bytes = file.bytes ?? await fs.readBytes(deps.rootPath, file.displayPath)
       const uploadPayload = {
-        bytes: file.bytes,
+        bytes,
         sha256: file.hash,
         fileName: leafName(file.displayPath),
       }
@@ -400,6 +488,8 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         ? await api.uploadAssetSmart(vaultId, uploadPayload)
         : await api.uploadAsset(vaultId, uploadPayload)
       asset = { assetId: uploaded.assetId, sizeBytes: uploaded.sizeBytes }
+    } else if (body === undefined) {
+      body = await fs.readText(deps.rootPath, file.displayPath)
     }
 
     const meta = await api.putFile(vaultId, {
@@ -408,7 +498,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       baseRev: entry?.remoteRev ?? 0,
       hash: file.hash,
       type: file.kind,
-      body: file.content,
+      body,
       asset,
     })
     return {
@@ -430,8 +520,9 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     return sha256Hex(await fs.readBytes(deps.rootPath, path))
   }
 
-  /** Find an on-disk file whose identity key matches, for bootstrap conflict copies. */
-  async function findOnDiskPathByIdentity(identityKey: string): Promise<string | null> {
+  /** Build an identityKey → relPath index of all on-disk files (including attachments) once per pull. */
+  async function buildOnDiskIdentityIndex(): Promise<Map<string, string>> {
+    const index = new Map<string, string>()
     try {
       const tree = await fs.listTree(deps.rootPath, docKinds(), { includeAttachments: true })
       const stack = [...tree]
@@ -441,12 +532,21 @@ export function createSyncEngine(deps: SyncEngineDeps) {
           if (node.children) stack.push(...node.children)
           continue
         }
-        if (node.identityKey === identityKey) return node.path
+        if (node.kind === 'file' || node.kind === 'note') {
+          index.set(node.identityKey, node.path)
+        }
       }
     } catch {
       // unreadable tree
     }
-    return null
+    return index
+  }
+
+  async function ensureOnDiskIndex(ref: { current: Map<string, string> | null }): Promise<Map<string, string>> {
+    if (!ref.current) {
+      ref.current = await buildOnDiskIdentityIndex()
+    }
+    return ref.current
   }
 
   async function applyRemoteUpsert(
@@ -455,6 +555,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     state: SyncStateJson,
     occupied: Set<string>,
     replicaId: string | null,
+    onDiskIndexRef: { current: Map<string, string> | null },
   ): Promise<void> {
     if (!change.path) return
     let content
@@ -503,20 +604,11 @@ export function createSyncEngine(deps: SyncEngineDeps) {
           localExistsUntracked = true
           untrackedLocalPath = change.path
         } else {
-          // Case-variant display path may exist on disk for the same identity key.
-          const tree = await fs.listTree(deps.rootPath, docKinds())
-          const stack = [...tree]
-          while (stack.length > 0) {
-            const node = stack.pop()!
-            if (node.kind === 'dir') {
-              if (node.children) stack.push(...node.children)
-              continue
-            }
-            if (node.identityKey === identityKey) {
-              localExistsUntracked = true
-              untrackedLocalPath = node.path
-              break
-            }
+          // Case-variant display path (including attachments) may exist on disk for the same identity key.
+          const matched = (await ensureOnDiskIndex(onDiskIndexRef)).get(identityKey)
+          if (matched) {
+            localExistsUntracked = true
+            untrackedLocalPath = matched
           }
         }
       } catch {
@@ -536,15 +628,17 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       // when bootstrapping against an untracked local file.
       const sourcePath = localPath
         ?? untrackedLocalPath
-        ?? (await findOnDiskPathByIdentity(identityKey)) ?? change.path
+        ?? (await ensureOnDiskIndex(onDiskIndexRef)).get(identityKey) ?? change.path
       const copyPath = buildConflictCopyPath(sourcePath, replicaId, occupied, toIdentityKey)
-      occupied.add(toIdentityKey(copyPath))
+      const copyIdentityKey = toIdentityKey(copyPath)
+      occupied.add(copyIdentityKey)
+      onDiskIndexRef.current?.set(copyIdentityKey, copyPath)
       if (prefersTextBody(sourcePath, docKinds())) {
         const localContent = await fs.readText(deps.rootPath, sourcePath)
         await fs.writeText(deps.rootPath, copyPath, localContent)
         state.files[copyPath] = {
           fileId: null,
-          identityKey: toIdentityKey(copyPath),
+          identityKey: copyIdentityKey,
           localHash: await sha256Hex(localContent),
           remoteRev: null,
           status: 'dirty',
@@ -556,7 +650,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         await fs.writeBytes(deps.rootPath, copyPath, localBytes)
         state.files[copyPath] = {
           fileId: null,
-          identityKey: toIdentityKey(copyPath),
+          identityKey: copyIdentityKey,
           localHash: await sha256Hex(localBytes),
           remoteRev: null,
           status: 'dirty',
@@ -588,28 +682,32 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         throw new DownloadError('附件下载内容哈希校验失败，已中止写入', true)
       }
       await fs.writeBytes(deps.rootPath, change.path, bytes)
+      const writtenStat = await safeStatVaultFile(change.path)
       occupied.add(identityKey)
+      onDiskIndexRef.current?.set(identityKey, change.path)
       state.files[change.path] = {
         fileId: change.fileId,
         identityKey,
         localHash: remoteHash ?? actualHash,
         remoteRev: change.remoteRev,
         status: 'clean',
-        size: change.size ?? bytes.byteLength,
-        mtimeMs: Date.now(),
+        size: writtenStat?.size ?? change.size ?? bytes.byteLength,
+        mtimeMs: writtenStat?.mtimeMs || Date.now(),
       }
     } else {
       const body = content.body ?? ''
       await fs.writeText(deps.rootPath, change.path, body)
+      const writtenStat = await safeStatVaultFile(change.path)
       occupied.add(identityKey)
+      onDiskIndexRef.current?.set(identityKey, change.path)
       state.files[change.path] = {
         fileId: change.fileId,
         identityKey,
         localHash: remoteHash ?? await sha256Hex(body),
         remoteRev: change.remoteRev,
         status: 'clean',
-        size: change.size ?? new TextEncoder().encode(body).length,
-        mtimeMs: Date.now(),
+        size: writtenStat?.size ?? change.size ?? new TextEncoder().encode(body).length,
+        mtimeMs: writtenStat?.mtimeMs || Date.now(),
       }
     }
     if (localPath && localPath !== change.path) {
@@ -926,14 +1024,15 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         Object.values(state.files).map(e => e.identityKey).filter(Boolean) as string[],
       )
       let pullCursor: string | null = cursor
+      const onDiskIndexRef: { current: Map<string, string> | null } = { current: null }
       // Conflict-copy paths are local-only records of earlier protections;
       // they must never be treated as a remote change's own state reference.
-      const isCopyPath = (path: string) => path.includes('冲突')
+      const isCopyPath = isConflictCopyPath
       for (;;) {
         const manifest = await api.manifest(vaultId, pullCursor)
         for (const change of manifest.changes) {
           if (change.op === 'upsert') {
-            await applyRemoteUpsert(vaultId, change, state, occupied, config.binding.replicaId)
+            await applyRemoteUpsert(vaultId, change, state, occupied, config.binding.replicaId, onDiskIndexRef)
           } else if (change.op === 'delete' && change.path) {
             const identityKey = toIdentityKey(change.path)
             const localEntry = Object.entries(state.files).find(
@@ -957,6 +1056,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
               } catch {
                 // already gone
               }
+              onDiskIndexRef.current?.delete(identityKey)
               if (localEntry) delete state.files[localEntry[0]]
             }
             // Drop any stray non-copy records still pointing at the tombstoned
@@ -1021,12 +1121,15 @@ export function createSyncEngine(deps: SyncEngineDeps) {
             }
             if (entry) {
               const [, meta] = entry
+              const preservedStatus = (meta.status === 'dirty' || meta.status === 'conflict') ? meta.status : 'clean'
+              const renamedStat = await safeStatVaultFile(change.path)
               delete state.files[entry[0]]
               state.files[change.path] = {
                 ...meta,
                 identityKey: toIdentityKey(change.path),
                 remoteRev: change.remoteRev,
-                status: 'dirty',
+                status: preservedStatus,
+                ...(renamedStat ? { size: renamedStat.size, mtimeMs: renamedStat.mtimeMs } : {}),
               }
             }
           }
@@ -1044,7 +1147,7 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       await writeVaultJson(config)
 
       // Push local
-      const localFiles = await listSyncableFiles()
+      const localFiles = await listSyncableFiles(state)
       for (const f of localFiles) {
         occupied.add(f.identityKey)
       }

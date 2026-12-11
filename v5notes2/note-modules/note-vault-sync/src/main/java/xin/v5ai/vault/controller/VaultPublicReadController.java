@@ -121,14 +121,16 @@ public class VaultPublicReadController {
         @RequestHeader(value = "X-Vault-Unlock-Token", required = false) String unlockHeader,
         @RequestParam(value = "unlock", required = false) String unlockParam,
         @RequestHeader(value = "X-Vault-Access-Key", required = false) String accessKeyHeader,
-        @RequestParam(value = "key", required = false) String accessKeyParam) {
+        @RequestParam(value = "key", required = false) String accessKeyParam,
+        HttpServletRequest request) {
         return R.ok(publishService.searchPublicSite(
             slug,
             q,
             limit,
             firstNonBlank(unlockHeader, unlockParam),
             firstNonBlank(accessKeyHeader, accessKeyParam),
-            currentUserIdOrNull()
+            currentUserIdOrNull(),
+            ServletUtils.getClientIP(request)
         ));
     }
 

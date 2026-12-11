@@ -17,6 +17,7 @@ import xin.v5ai.vault.VaultHttpStatus;
 import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.VaultAssetRef;
 import xin.v5ai.vault.domain.VaultAssetUploadPending;
+import xin.v5ai.vault.domain.VaultPublishAsset;
 import xin.v5ai.vault.domain.VaultSpace;
 import xin.v5ai.vault.domain.bo.VaultAssetCommitBo;
 import xin.v5ai.vault.domain.bo.VaultAssetPresignUploadBo;
@@ -24,6 +25,7 @@ import xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.VaultAssetRefMapper;
 import xin.v5ai.vault.mapper.VaultAssetUploadPendingMapper;
+import xin.v5ai.vault.mapper.VaultPublishAssetMapper;
 import xin.v5ai.vault.mapper.VaultSpaceMapper;
 import xin.v5ai.vault.service.IVaultAssetService;
 import xin.v5ai.vault.service.IVaultQuotaService;
@@ -67,18 +69,19 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
     private final ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider;
     private final ObjectProvider<VaultStorageProperties> storagePropertiesProvider;
     private final ObjectProvider<RedissonClient> redissonClientProvider;
+    private final ObjectProvider<VaultPublishAssetMapper> publishAssetMapperProvider;
 
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
                                  VaultSpaceMapper spaceMapper,
                                  ObjectProvider<VaultAssetStorage> storageProvider) {
-        this(refMapper, spaceMapper, storageProvider, null, null, null, null);
+        this(refMapper, spaceMapper, storageProvider, null, null, null, null, null);
     }
 
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
                                  VaultSpaceMapper spaceMapper,
                                  ObjectProvider<VaultAssetStorage> storageProvider,
                                  ObjectProvider<IVaultQuotaService> quotaServiceProvider) {
-        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, null, null, null);
+        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, null, null, null, null);
     }
 
     public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
@@ -87,7 +90,17 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
                                  ObjectProvider<IVaultQuotaService> quotaServiceProvider,
                                  ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
                                  ObjectProvider<VaultStorageProperties> storagePropertiesProvider) {
-        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, pendingMapperProvider, storagePropertiesProvider, null);
+        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, pendingMapperProvider, storagePropertiesProvider, null, null);
+    }
+
+    public VaultAssetServiceImpl(VaultAssetRefMapper refMapper,
+                                 VaultSpaceMapper spaceMapper,
+                                 ObjectProvider<VaultAssetStorage> storageProvider,
+                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider,
+                                 ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
+                                 ObjectProvider<VaultStorageProperties> storagePropertiesProvider,
+                                 ObjectProvider<RedissonClient> redissonClientProvider) {
+        this(refMapper, spaceMapper, storageProvider, quotaServiceProvider, pendingMapperProvider, storagePropertiesProvider, redissonClientProvider, null);
     }
 
     @Autowired
@@ -97,7 +110,8 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
                                  ObjectProvider<IVaultQuotaService> quotaServiceProvider,
                                  ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
                                  ObjectProvider<VaultStorageProperties> storagePropertiesProvider,
-                                 ObjectProvider<RedissonClient> redissonClientProvider) {
+                                 ObjectProvider<RedissonClient> redissonClientProvider,
+                                 ObjectProvider<VaultPublishAssetMapper> publishAssetMapperProvider) {
         this.refMapper = refMapper;
         this.spaceMapper = spaceMapper;
         this.storageProvider = storageProvider;
@@ -105,6 +119,7 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
         this.pendingMapperProvider = pendingMapperProvider;
         this.storagePropertiesProvider = storagePropertiesProvider;
         this.redissonClientProvider = redissonClientProvider;
+        this.publishAssetMapperProvider = publishAssetMapperProvider;
     }
 
     /**
@@ -137,6 +152,7 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
             return new StoredResult(String.valueOf(existing.getAssetId()), declared,
                 existing.getSizeBytes() == null ? sizeBytes : existing.getSizeBytes(), true);
         }
+        enforceCapacityQuota(userId, sizeBytes);
 
         VaultAssetStorage storage = requireStorage();
         Long configId = storage.targetConfigId();
@@ -180,6 +196,7 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
                 existing.getSizeBytes() == null ? bo.getSizeBytes() : existing.getSizeBytes()
             );
         }
+        enforceCapacityQuota(userId, bo.getSizeBytes());
 
         String fallbackUrl = "/vault/v1/vaults/" + vaultId + "/assets";
         VaultStorageProperties props = storageProperties();
@@ -259,6 +276,12 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
         if (!VaultAssetUploadPending.STATUS_PENDING.equals(pending.getStatus())) {
             throw new VaultBusinessException(HttpStatus.CONFLICT, VaultErrorCodes.ASSET_NOT_FOUND,
                 "直传会话已过期或已中止，请重新申请预签名");
+        }
+        if (pending.getExpiresAt() != null && pending.getExpiresAt().before(new Date())) {
+            pending.setStatus(VaultAssetUploadPending.STATUS_EXPIRED);
+            pendingMapper.updateById(pending);
+            throw new VaultBusinessException(410, VaultErrorCodes.ASSET_NOT_FOUND,
+                "预签名上传已过期，请重新申请");
         }
 
         VaultAssetStorage storage = requireStorage();
@@ -383,9 +406,7 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
                     break;
                 }
                 for (VaultAssetUploadPending row : expired) {
-                    boolean stillReferenced = VaultAssetUploadPending.SCOPE_SYNC.equals(row.getScope())
-                        && row.getVaultId() != null
-                        && findByHash(row.getVaultId(), row.getSha256()) != null;
+                    boolean stillReferenced = isPendingStillReferenced(row);
                     if (!stillReferenced && storage != null && row.getStorageKey() != null && !row.getStorageKey().isBlank()) {
                         String bucket = resolveBucketForPending(row, props);
                         safeDeleteBucket(storage, row.getConfigId(), bucket, row.getStorageKey());
@@ -608,6 +629,33 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
         return pendingMapperProvider == null ? null : pendingMapperProvider.getIfAvailable();
     }
 
+    private VaultPublishAssetMapper publishAssetMapper() {
+        return publishAssetMapperProvider == null ? null : publishAssetMapperProvider.getIfAvailable();
+    }
+
+    private boolean isPendingStillReferenced(VaultAssetUploadPending row) {
+        if (VaultAssetUploadPending.SCOPE_SYNC.equals(row.getScope())) {
+            return row.getVaultId() != null && findByHash(row.getVaultId(), row.getSha256()) != null;
+        }
+        if (VaultAssetUploadPending.SCOPE_PUBLISH.equals(row.getScope())) {
+            if (row.getStorageKey() == null || row.getStorageKey().isBlank()) {
+                return false;
+            }
+            VaultPublishAssetMapper publishMapper = publishAssetMapper();
+            if (publishMapper == null) {
+                // Fail-safe: never delete a published OSS object if reference lookup is unavailable.
+                log.warn("[cleanExpiredPendingUploads] VaultPublishAssetMapper 不可用，跳过物理删除 publish 对象 key={}",
+                    row.getStorageKey());
+                return true;
+            }
+            Long count = publishMapper.selectCount(new LambdaQueryWrapper<VaultPublishAsset>()
+                .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
+                .eq(VaultPublishAsset::getStorageKey, row.getStorageKey()));
+            return count != null && count > 0L;
+        }
+        return false;
+    }
+
     private VaultStorageProperties storageProperties() {
         return storagePropertiesProvider == null ? null : storagePropertiesProvider.getIfAvailable();
     }
@@ -661,6 +709,36 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
     private long resolveMaxFileBytes(Long userId) {
         IVaultQuotaService quotaService = quotaServiceProvider == null ? null : quotaServiceProvider.getIfAvailable();
         return quotaService == null ? VaultQuotaRules.DEFAULT_MAX_FILE_BYTES : quotaService.resolveForUser(userId).maxFileBytes();
+    }
+
+    private void enforceCapacityQuota(Long userId, long incomingBytes) {
+        if (incomingBytes <= 0L) {
+            return;
+        }
+        IVaultQuotaService quotaService = quotaServiceProvider == null ? null : quotaServiceProvider.getIfAvailable();
+        long quotaBytes = quotaService == null
+            ? VaultQuotaRules.DEFAULT_QUOTA_BYTES
+            : quotaService.resolveForUser(userId).quotaBytes();
+        long usedBytes = sumUserSpacesUsedBytes(userId);
+        if (VaultQuotaRules.wouldExceedCapacity(usedBytes, incomingBytes, quotaBytes)) {
+            throw new VaultBusinessException(402, VaultErrorCodes.QUOTA_EXCEEDED,
+                "同步容量已超额；仍可 pull，本地编辑不受影响");
+        }
+    }
+
+    private long sumUserSpacesUsedBytes(Long userId) {
+        List<VaultSpace> spaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
+            .eq(VaultSpace::getUserId, userId));
+        if (spaces == null || spaces.isEmpty()) {
+            return 0L;
+        }
+        long total = 0L;
+        for (VaultSpace space : spaces) {
+            if (space != null && space.getUsedBytes() != null) {
+                total += space.getUsedBytes();
+            }
+        }
+        return total;
     }
 
     private VaultAssetStorage requireStorage() {

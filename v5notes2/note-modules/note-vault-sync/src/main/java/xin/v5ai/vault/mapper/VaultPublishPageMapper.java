@@ -15,6 +15,12 @@ public interface VaultPublishPageMapper extends BaseMapper<VaultPublishPage> {
     @Select("SELECT id, site_id, rel_path, permalink, title, content, sort_order, published_at " +
             "FROM vault_publish_page " +
             "WHERE site_id = #{siteId} " +
+            "ORDER BY sort_order ASC, rel_path ASC")
+    List<VaultPublishPage> selectPagesWithContentBySiteId(@Param("siteId") Long siteId);
+
+    @Select("SELECT id, site_id, rel_path, permalink, title, content, sort_order, published_at " +
+            "FROM vault_publish_page " +
+            "WHERE site_id = #{siteId} " +
             "AND (LOWER(title) LIKE #{likePattern} ESCAPE '\\\\' " +
             "OR LOWER(rel_path) LIKE #{likePattern} ESCAPE '\\\\' " +
             "OR LOWER(content) LIKE #{likePattern} ESCAPE '\\\\') " +

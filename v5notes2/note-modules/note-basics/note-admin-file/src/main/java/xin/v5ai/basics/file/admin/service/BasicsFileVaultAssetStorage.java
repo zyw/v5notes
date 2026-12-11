@@ -357,6 +357,23 @@ public class BasicsFileVaultAssetStorage implements VaultAssetStorage {
         }
     }
 
+    @Override
+    public void copyBetweenBuckets(Long configId, String sourceBucket, String targetBucket,
+                                   String objectKey, String mimeType) throws Exception {
+        if (java.util.Objects.equals(sourceBucket, targetBucket)) {
+            return;
+        }
+        Long target = configId == null ? targetConfigId() : configId;
+        FileClient client = fileConfigService.getFileClient(target);
+        if (!(client instanceof S3FileClient s3)) {
+            throw new VaultBusinessException(VaultHttpStatus.SERVICE_UNAVAILABLE,
+                VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, "当前存储后端不支持跨存储桶迁移");
+        }
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        s3.downloadFromBucket(sourceBucket, objectKey, buf);
+        s3.uploadToBucket(targetBucket, objectKey, buf.toByteArray());
+    }
+
     /**
      * Resolves the VAULT_ASSET backend through {@link IFileConfigService#getByPurpose} so the
      * image library keeps its own {@code master} selection rule completely untouched (E8).

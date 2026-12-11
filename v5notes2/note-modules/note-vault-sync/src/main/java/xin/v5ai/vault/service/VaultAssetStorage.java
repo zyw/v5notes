@@ -3,9 +3,11 @@ package xin.v5ai.vault.service;
 import xin.v5ai.vault.service.model.VaultAssetCapability;
 import xin.v5ai.vault.service.model.VaultStoredObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -158,5 +160,19 @@ public interface VaultAssetStorage {
      */
     default void deleteFromBucket(Long configId, String bucket, String objectKey) throws Exception {
         delete(configId, objectKey);
+    }
+
+    /**
+     * Copies an object from {@code sourceBucket} to {@code targetBucket} under the same {@code objectKey}.
+     * Used when a published site/share switches between public and private buckets.
+     */
+    default void copyBetweenBuckets(Long configId, String sourceBucket, String targetBucket,
+                                    String objectKey, String mimeType) throws Exception {
+        if (Objects.equals(sourceBucket, targetBucket)) {
+            return;
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        streamFromBucket(configId, sourceBucket, objectKey, 0L, -1L, out);
+        putBytesInBucket(configId, targetBucket, objectKey, out.toByteArray(), mimeType);
     }
 }

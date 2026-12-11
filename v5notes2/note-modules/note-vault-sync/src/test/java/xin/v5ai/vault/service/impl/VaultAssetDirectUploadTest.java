@@ -14,6 +14,7 @@ import xin.v5ai.vault.domain.vo.VaultAssetPresignUploadVo;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.VaultAssetRefMapper;
 import xin.v5ai.vault.mapper.VaultAssetUploadPendingMapper;
+import xin.v5ai.vault.mapper.VaultPublishAssetMapper;
 import xin.v5ai.vault.mapper.VaultSpaceMapper;
 import xin.v5ai.vault.service.IVaultAssetService;
 import xin.v5ai.vault.service.VaultAssetStorage;
@@ -41,6 +42,7 @@ class VaultAssetDirectUploadTest {
     private VaultSpaceMapper spaceMapper;
     private VaultAssetStorage storage;
     private VaultAssetUploadPendingMapper pendingMapper;
+    private VaultPublishAssetMapper publishAssetMapper;
     private VaultStorageProperties storageProperties;
     private VaultAssetServiceImpl service;
 
@@ -51,9 +53,12 @@ class VaultAssetDirectUploadTest {
         spaceMapper = mock(VaultSpaceMapper.class);
         storage = mock(VaultAssetStorage.class);
         pendingMapper = mock(VaultAssetUploadPendingMapper.class);
+        publishAssetMapper = mock(VaultPublishAssetMapper.class);
         storageProperties = new VaultStorageProperties();
         storageProperties.setDirectUploadEnabled(true);
         storageProperties.setSyncBucket("v5-sync-private");
+        storageProperties.setPublishPublicBucket("v5-pub-public");
+        storageProperties.setPublishPrivateBucket("v5-pub-private");
 
         VaultSpace space = new VaultSpace();
         space.setId(VAULT_ID);
@@ -66,9 +71,11 @@ class VaultAssetDirectUploadTest {
         when(pendingProvider.getIfAvailable()).thenReturn(pendingMapper);
         ObjectProvider<VaultStorageProperties> propsProvider = mock(ObjectProvider.class);
         when(propsProvider.getIfAvailable()).thenReturn(storageProperties);
+        ObjectProvider<VaultPublishAssetMapper> publishAssetProvider = mock(ObjectProvider.class);
+        when(publishAssetProvider.getIfAvailable()).thenReturn(publishAssetMapper);
 
         service = new VaultAssetServiceImpl(
-            refMapper, spaceMapper, storageProvider, null, pendingProvider, propsProvider
+            refMapper, spaceMapper, storageProvider, null, pendingProvider, propsProvider, null, publishAssetProvider
         );
     }
 
@@ -298,5 +305,115 @@ class VaultAssetDirectUploadTest {
         verify(storage, never()).deleteFromBucket(CONFIG_ID, "v5-sync-private", "k/refed");
         assertEquals(VaultAssetUploadPending.STATUS_EXPIRED, unref.getStatus());
         assertEquals(VaultAssetUploadPending.STATUS_EXPIRED, refed.getStatus());
+    }
+
+    @Test
+    void cleanExpiredPendingUploads_preservesReferencedPublishAssetsAndDeletesOrphans() throws Exception {
+        VaultAssetUploadPending pubRefed = new VaultAssetUploadPending();
+        pubRefed.setUploadId("pub-refed");
+        pubRefed.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pubRefed.setOwnerType("site");
+        pubRefed.setOwnerId(505L);
+        pubRefed.setVisibilityBucket("public");
+        pubRefed.setConfigId(CONFIG_ID);
+        pubRefed.setStorageKey("publish/site/505/aa/" + HEX + ".png");
+        pubRefed.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+
+        VaultAssetUploadPending pubOrphan = new VaultAssetUploadPending();
+        pubOrphan.setUploadId("pub-orphan");
+        pubOrphan.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pubOrphan.setOwnerType("share");
+        pubOrphan.setOwnerId(707L);
+        pubOrphan.setVisibilityBucket("private");
+        pubOrphan.setConfigId(CONFIG_ID);
+        pubOrphan.setStorageKey("publish/share/707/bb/" + "b".repeat(64) + ".png");
+        pubOrphan.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+
+        when(pendingMapper.selectList(any())).thenReturn(List.of(pubRefed, pubOrphan));
+        when(publishAssetMapper.selectCount(any())).thenReturn(1L).thenReturn(0L);
+
+        int cleaned = service.cleanExpiredPendingUploads();
+
+        assertEquals(2, cleaned);
+        verify(storage, never()).deleteFromBucket(CONFIG_ID, "v5-pub-public", pubRefed.getStorageKey());
+        verify(storage).deleteFromBucket(CONFIG_ID, "v5-pub-private", pubOrphan.getStorageKey());
+        assertEquals(VaultAssetUploadPending.STATUS_EXPIRED, pubRefed.getStatus());
+        assertEquals(VaultAssetUploadPending.STATUS_EXPIRED, pubOrphan.getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void cleanExpiredPendingUploads_failSafeSkipsPublishDeleteWhenPublishMapperUnavailable() throws Exception {
+        ObjectProvider<VaultAssetStorage> storageProvider = mock(ObjectProvider.class);
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        ObjectProvider<VaultAssetUploadPendingMapper> pendingProvider = mock(ObjectProvider.class);
+        when(pendingProvider.getIfAvailable()).thenReturn(pendingMapper);
+        ObjectProvider<VaultStorageProperties> propsProvider = mock(ObjectProvider.class);
+        when(propsProvider.getIfAvailable()).thenReturn(storageProperties);
+        VaultAssetServiceImpl withoutPublishMapper = new VaultAssetServiceImpl(
+            refMapper, spaceMapper, storageProvider, null, pendingProvider, propsProvider
+        );
+
+        VaultAssetUploadPending pubRow = new VaultAssetUploadPending();
+        pubRow.setUploadId("pub-no-mapper");
+        pubRow.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pubRow.setVisibilityBucket("public");
+        pubRow.setConfigId(CONFIG_ID);
+        pubRow.setStorageKey("publish/site/505/aa/" + HEX + ".png");
+        pubRow.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        when(pendingMapper.selectList(any())).thenReturn(List.of(pubRow));
+
+        int cleaned = withoutPublishMapper.cleanExpiredPendingUploads();
+
+        assertEquals(1, cleaned);
+        verify(storage, never()).deleteFromBucket(any(), any(), any());
+        assertEquals(VaultAssetUploadPending.STATUS_EXPIRED, pubRow.getStatus());
+    }
+
+    @Test
+    void presignUpload_rejectsWith402WhenCapacityQuotaWouldBeExceeded() {
+        VaultSpace fullSpace = new VaultSpace();
+        fullSpace.setId(VAULT_ID);
+        fullSpace.setUserId(USER_ID);
+        fullSpace.setUsedBytes(xin.v5ai.vault.util.VaultQuotaRules.DEFAULT_QUOTA_BYTES - 100L);
+        when(spaceMapper.selectList(any())).thenReturn(List.of(fullSpace));
+
+        VaultAssetPresignUploadBo bo = new VaultAssetPresignUploadBo();
+        bo.setSha256(HASH);
+        bo.setSizeBytes(2048L);
+        bo.setMimeType("image/png");
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service.presignUpload(USER_ID, VAULT_ID, bo));
+        assertEquals(402, ex.getHttpStatus());
+        assertEquals(VaultErrorCodes.QUOTA_EXCEEDED, ex.getErrorCode());
+        verify(pendingMapper, never()).insert(any(VaultAssetUploadPending.class));
+    }
+
+    @Test
+    void commitDirectUpload_marksExpiredAndThrows410WhenPastExpiresAt() throws Exception {
+        String key = USER_ID + "/vault/" + VAULT_ID + "/aa/" + HEX;
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId("u-expired");
+        pending.setUserId(USER_ID);
+        pending.setVaultId(VAULT_ID);
+        pending.setScope(VaultAssetUploadPending.SCOPE_SYNC);
+        pending.setSha256(HASH);
+        pending.setSizeBytes(2048L);
+        pending.setConfigId(CONFIG_ID);
+        pending.setStorageKey(key);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        pending.setExpiresAt(new Date(System.currentTimeMillis() - 60_000L));
+        when(pendingMapper.selectById("u-expired")).thenReturn(pending);
+
+        VaultAssetCommitBo bo = new VaultAssetCommitBo();
+        bo.setUploadId("u-expired");
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service.commitDirectUpload(USER_ID, VAULT_ID, bo));
+        assertEquals(410, ex.getHttpStatus());
+        assertEquals(VaultAssetUploadPending.STATUS_EXPIRED, pending.getStatus());
+        verify(pendingMapper).updateById(pending);
+        verify(storage, never()).statObject(any(), any(), any());
     }
 }

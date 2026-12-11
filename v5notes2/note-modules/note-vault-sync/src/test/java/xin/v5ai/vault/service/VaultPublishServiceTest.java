@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.VaultPublishDailyStat;
@@ -53,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -93,6 +95,7 @@ class VaultPublishServiceTest {
     }
 
     private void mockConfig(boolean shareEnabled, boolean siteEnabled, boolean blockPublic) {
+        service.invalidatePublishConfigCache();
         when(adminMapper.selectSysConfigsByPrefix("vault.")).thenReturn(List.of(
             Map.of("configKey", VaultPublishServiceImpl.KEY_SHARE_ENABLE, "configValue", String.valueOf(shareEnabled)),
             Map.of("configKey", VaultPublishServiceImpl.KEY_SITE_PUBLISH_ENABLE, "configValue", String.valueOf(siteEnabled)),
@@ -778,5 +781,99 @@ class VaultPublishServiceTest {
         assertEquals("3001", found.getSiteId());
         assertEquals("cross-device-site", found.getSlug());
         verify(publishSiteMapper, times(2)).selectOne(any());
+    }
+
+    @Test
+    void publishConfigMapIsCachedWithinTtlAndReloadsAfterInvalidation() {
+        mockConfig(true, true, true);
+        assertTrue(service.getFeatures().isShareEnabled());
+        assertTrue(service.getFeatures().isSitePublishEnabled());
+        assertTrue(service.getFeatures().isShareEnabled());
+        verify(adminMapper, times(1)).selectSysConfigsByPrefix("vault.");
+
+        service.invalidatePublishConfigCache();
+        assertTrue(service.getFeatures().isShareEnabled());
+        verify(adminMapper, times(2)).selectSysConfigsByPrefix("vault.");
+    }
+
+    @Test
+    void recordDailyViewRetriesAtomicUpdateWhenConcurrentInsertRaces() {
+        mockConfig(true, true, true);
+        VaultShareNote share = new VaultShareNote();
+        share.setId(4001L);
+        share.setUserId(1L);
+        share.setShareToken("racetok123456789");
+        share.setTitle("Race");
+        share.setContent("# Body");
+        share.setStatus("1");
+        when(shareNoteMapper.selectOne(any())).thenReturn(share);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of());
+        when(publishDailyStatMapper.update(isNull(), any())).thenReturn(0, 1);
+        when(publishDailyStatMapper.insert(any(VaultPublishDailyStat.class)))
+            .thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+        VaultPublicShareVo vo = service.getPublicShare("racetok123456789", null);
+        assertEquals("# Body", vo.getContent());
+        verify(publishDailyStatMapper, times(2)).update(isNull(), any());
+        verify(publishDailyStatMapper, times(1)).insert(any(VaultPublishDailyStat.class));
+    }
+
+    @Test
+    void searchPublicSiteEnforcesPerIpSlidingWindowRateLimit() {
+        mockConfig(true, true, true);
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(4002L);
+        site.setUserId(1L);
+        site.setSlug("rate-site");
+        site.setTitle("Rate Site");
+        site.setVisibility("public");
+        when(publishSiteMapper.selectOne(any())).thenReturn(site);
+
+        for (int i = 0; i < 60; i++) {
+            assertTrue(service.searchPublicSite("rate-site", "   ", 10, null, null, null, "203.0.113.9").isEmpty());
+        }
+        VaultBusinessException blocked = assertThrows(
+            VaultBusinessException.class,
+            () -> service.searchPublicSite("rate-site", "   ", 10, null, null, null, "203.0.113.9")
+        );
+        assertEquals(429, blocked.getHttpStatus());
+        assertEquals(VaultErrorCodes.RATE_LIMITED, blocked.getBusinessCode());
+    }
+
+    @Test
+    void publishSiteBatchUsesSingleQueryForReleaseSnapshot() {
+        mockConfig(true, true, true);
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(4003L);
+        site.setUserId(1L);
+        site.setSlug("snap-site");
+        site.setTitle("Snap");
+        site.setVisibility("public");
+        when(publishSiteMapper.selectById(4003L)).thenReturn(site);
+        when(publishPageMapper.selectOne(any())).thenReturn(null);
+
+        VaultPublishPage page = new VaultPublishPage();
+        page.setId(4010L);
+        page.setSiteId(4003L);
+        page.setRelPath("index.md");
+        page.setTitle("Home");
+        page.setContent("# Home");
+        page.setSizeBytes(6L);
+        page.setSortOrder(1);
+        when(publishPageMapper.selectList(any())).thenReturn(List.of(page));
+        when(publishPageMapper.selectPagesWithContentBySiteId(4003L)).thenReturn(List.of(page));
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of());
+
+        VaultSitePublishBatchBo batch = new VaultSitePublishBatchBo();
+        VaultSitePublishBatchBo.PageItem item = new VaultSitePublishBatchBo.PageItem();
+        item.setRelPath("index.md");
+        item.setTitle("Home");
+        item.setContent("# Home");
+        batch.setUpsertPages(List.of(item));
+
+        service.publishSiteBatch(1L, 4003L, batch);
+
+        verify(publishPageMapper, times(1)).selectPagesWithContentBySiteId(4003L);
+        verify(publishPageMapper, never()).selectContentById(any());
     }
 }

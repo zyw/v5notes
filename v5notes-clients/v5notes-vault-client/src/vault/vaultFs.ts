@@ -7,6 +7,7 @@ import {
   readTextFile,
   remove,
   rename,
+  stat,
   writeFile,
   writeTextFile,
 } from '@tauri-apps/plugin-fs'
@@ -63,6 +64,8 @@ export interface VaultFs {
   delete(rootPath: string, relativePath: string): Promise<void>
   exists(rootPath: string, relativePath?: string): Promise<boolean>
   absolute(rootPath: string, relativePath: string): Promise<string>
+  /** Lightweight metadata lookup (size + mtimeMs) for incremental sync scans. */
+  stat?(rootPath: string, relativePath: string): Promise<{ size: number; mtimeMs: number } | null>
 }
 
 async function abs(rootPath: string, relativePath: string): Promise<{ absPath: string; displayPath: string }> {
@@ -283,6 +286,17 @@ export const vaultFs: VaultFs = {
 
   async absolute(rootPath, relativePath) {
     return (await abs(rootPath, relativePath)).absPath
+  },
+
+  async stat(rootPath, relativePath) {
+    const { absPath } = await abs(rootPath, relativePath)
+    try {
+      const info = await stat(absPath)
+      const mtimeMs = info.mtime ? new Date(info.mtime).getTime() : 0
+      return { size: info.size, mtimeMs: Number.isFinite(mtimeMs) ? mtimeMs : 0 }
+    } catch {
+      return null
+    }
   },
 }
 

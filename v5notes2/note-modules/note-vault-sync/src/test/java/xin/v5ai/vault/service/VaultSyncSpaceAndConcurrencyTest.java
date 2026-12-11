@@ -8,6 +8,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.springframework.beans.factory.ObjectProvider;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.VaultAssetRef;
 import xin.v5ai.vault.domain.VaultChange;
@@ -30,11 +33,20 @@ import xin.v5ai.vault.service.impl.VaultSyncServiceImpl;
 import xin.v5ai.vault.util.VaultContentHash;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -117,12 +129,32 @@ class VaultSyncSpaceAndConcurrencyTest {
         service().deleteVault(7L, 10L);
 
         verify(replicaMapper).delete(any());
-        verify(fileMapper).update(any(), any());
+        verify(fileMapper, times(1)).update(isNull(), any());
         verify(assetService).releaseReference(101L, ref);
         verify(changeMapper).delete(any());
         assertEquals(0L, space.getUsedBytes());
         verify(spaceMapper).updateById(space);
         verify(spaceMapper).deleteById(10L);
+    }
+
+    @Test
+    void listVaultsChecksEmptyStatusInSingleBatchQuery() {
+        VaultSpace s1 = ownedSpace(10L, 7L, "HasFiles", 100L);
+        VaultSpace s2 = ownedSpace(20L, 7L, "EmptyOne", 0L);
+        VaultSpace s3 = ownedSpace(30L, 7L, "EmptyTwo", 0L);
+        when(spaceMapper.selectList(any())).thenReturn(List.of(s1, s2, s3));
+
+        VaultFile liveMarker = new VaultFile();
+        liveMarker.setVaultId(10L);
+        when(fileMapper.selectList(any())).thenReturn(List.of(liveMarker));
+
+        List<VaultSpaceVo> vos = service().listVaults(7L);
+        assertEquals(3, vos.size());
+        assertFalse(Boolean.TRUE.equals(vos.get(0).getEmpty()));
+        assertTrue(Boolean.TRUE.equals(vos.get(1).getEmpty()));
+        assertTrue(Boolean.TRUE.equals(vos.get(2).getEmpty()));
+        verify(fileMapper, times(1)).selectList(any());
+        verify(fileMapper, never()).selectCount(any());
     }
 
     @Test
@@ -247,5 +279,80 @@ class VaultSyncSpaceAndConcurrencyTest {
         VaultConflictException ex = assertThrows(VaultConflictException.class,
             () -> service().rename(7L, 1L, bo));
         assertEquals(5L, ex.getConflict().getRemoteRev());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createVaultUsesDistributedRedissonLockWhenAvailable() throws Exception {
+        RedissonClient redisson = mock(RedissonClient.class);
+        RLock lock = mock(RLock.class);
+        when(redisson.getLock("vault:space:create:user:7")).thenReturn(lock);
+        when(lock.tryLock(anyLong(), anyLong(), eq(TimeUnit.SECONDS))).thenReturn(true);
+        when(lock.isHeldByCurrentThread()).thenReturn(true);
+        when(spaceMapper.selectList(any())).thenReturn(List.of());
+        ObjectProvider<RedissonClient> redissonProvider = mock(ObjectProvider.class);
+        when(redissonProvider.getIfAvailable()).thenReturn(redisson);
+
+        VaultSyncServiceImpl distributedService = new VaultSyncServiceImpl(
+            spaceMapper, replicaMapper, fileMapper, changeMapper, assetService,
+            null, null, null, redissonProvider, 20);
+
+        VaultCreateBo bo = new VaultCreateBo();
+        bo.setName("MultiNodeVault");
+        VaultSpaceVo vo = distributedService.createVault(7L, bo);
+
+        assertEquals("MultiNodeVault", vo.getName());
+        verify(redisson).getLock("vault:space:create:user:7");
+        verify(lock).tryLock(anyLong(), anyLong(), eq(TimeUnit.SECONDS));
+        verify(lock).unlock();
+    }
+
+    @Test
+    void putFileReleasesPreviousAssetRefWhenSwitchingFromAssetToNote() {
+        ownedSpace(1L, 7L, "Main", 100L);
+        VaultFile existingAsset = new VaultFile();
+        existingAsset.setId(77L);
+        existingAsset.setVaultId(1L);
+        existingAsset.setPath("diagram.svg");
+        existingAsset.setFileType("asset");
+        existingAsset.setRev(1L);
+        existingAsset.setDeleted(0);
+        existingAsset.setSizeBytes(100L);
+
+        VaultAssetRef oldRef = new VaultAssetRef();
+        oldRef.setAssetId(999L);
+        when(fileMapper.selectOne(any())).thenReturn(existingAsset);
+        when(fileMapper.update(isNull(), any())).thenReturn(1);
+        when(assetService.findByFileId(77L)).thenReturn(oldRef);
+
+        VaultFilePutBo bo = new VaultFilePutBo();
+        bo.setPath("diagram.svg");
+        bo.setType("note");
+        bo.setBaseRev(1L);
+        bo.setBody("# converted to text");
+        bo.setHash(VaultContentHash.ofText("# converted to text"));
+
+        service().putFile(7L, 1L, bo);
+
+        verify(assetService).releaseReference(77L, oldRef);
+    }
+
+    @Test
+    void putFileRejectsCrossVaultQuotaOverflowUsingLockedUserSpaces() {
+        VaultSpace s1 = ownedSpace(1L, 7L, "Work", 200L * 1024 * 1024);
+        VaultSpace s2 = ownedSpace(2L, 7L, "Archive", xin.v5ai.vault.util.VaultQuotaRules.DEFAULT_QUOTA_BYTES - 200L * 1024 * 1024 - 5L);
+        when(spaceMapper.selectList(any())).thenReturn(List.of(s1, s2));
+        when(fileMapper.selectOne(any())).thenReturn(null);
+
+        VaultFilePutBo bo = new VaultFilePutBo();
+        bo.setPath("overflow.md");
+        bo.setBody("1234567890");
+        bo.setHash(VaultContentHash.ofText("1234567890"));
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service().putFile(7L, 1L, bo));
+        assertEquals(402, ex.getHttpStatus());
+        assertEquals(VaultErrorCodes.QUOTA_EXCEEDED, ex.getBusinessCode());
+        verify(fileMapper, never()).insert(any(VaultFile.class));
     }
 }

@@ -3,6 +3,8 @@ package xin.v5ai.vault.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,6 +34,7 @@ import xin.v5ai.vault.util.VaultQuotaRules;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class VaultSyncServiceImpl implements IVaultSyncService {
@@ -42,8 +45,11 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     /** Default per-file retained version snapshots when not configured. */
     public static final int DEFAULT_MAX_VERSIONS_PER_FILE = 20;
 
-    /** Fixed-size striped locks to serialize concurrent createVault quota checks without unbounded growth. */
+    /** Fixed-size striped locks as local fallback when Redisson is unavailable. */
     private static final int USER_CREATE_LOCK_STRIPES = 256;
+    private static final String CREATE_VAULT_LOCK_PREFIX = "vault:space:create:user:";
+    private static final long CREATE_VAULT_LOCK_WAIT_SECONDS = 10L;
+    private static final long CREATE_VAULT_LOCK_LEASE_SECONDS = 30L;
     private final Object[] userCreateLocks = initLockStripes(USER_CREATE_LOCK_STRIPES);
 
     private final VaultSpaceMapper spaceMapper;
@@ -54,6 +60,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     private final ObjectProvider<TransactionTemplate> transactionTemplateProvider;
     private final ObjectProvider<IVaultQuotaService> quotaServiceProvider;
     private final ObjectProvider<VaultFileVersionMapper> fileVersionMapperProvider;
+    private final ObjectProvider<RedissonClient> redissonClientProvider;
     private final int maxVersionsPerFile;
 
     public VaultSyncServiceImpl(VaultSpaceMapper spaceMapper,
@@ -75,6 +82,19 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             transactionTemplateProvider, quotaServiceProvider, null, DEFAULT_MAX_VERSIONS_PER_FILE);
     }
 
+    public VaultSyncServiceImpl(VaultSpaceMapper spaceMapper,
+                                VaultReplicaMapper replicaMapper,
+                                VaultFileMapper fileMapper,
+                                VaultChangeMapper changeMapper,
+                                IVaultAssetService assetService,
+                                ObjectProvider<TransactionTemplate> transactionTemplateProvider,
+                                ObjectProvider<IVaultQuotaService> quotaServiceProvider,
+                                ObjectProvider<VaultFileVersionMapper> fileVersionMapperProvider,
+                                int maxVersionsPerFile) {
+        this(spaceMapper, replicaMapper, fileMapper, changeMapper, assetService,
+            transactionTemplateProvider, quotaServiceProvider, fileVersionMapperProvider, null, maxVersionsPerFile);
+    }
+
     @Autowired
     public VaultSyncServiceImpl(VaultSpaceMapper spaceMapper,
                                 VaultReplicaMapper replicaMapper,
@@ -84,6 +104,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
                                 ObjectProvider<TransactionTemplate> transactionTemplateProvider,
                                 ObjectProvider<IVaultQuotaService> quotaServiceProvider,
                                 ObjectProvider<VaultFileVersionMapper> fileVersionMapperProvider,
+                                ObjectProvider<RedissonClient> redissonClientProvider,
                                 @Value("${v5notes.vault.version-history.max-per-file:20}") int maxVersionsPerFile) {
         this.spaceMapper = spaceMapper;
         this.replicaMapper = replicaMapper;
@@ -93,6 +114,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         this.transactionTemplateProvider = transactionTemplateProvider;
         this.quotaServiceProvider = quotaServiceProvider;
         this.fileVersionMapperProvider = fileVersionMapperProvider;
+        this.redissonClientProvider = redissonClientProvider;
         this.maxVersionsPerFile = Math.max(1, maxVersionsPerFile);
     }
 
@@ -102,15 +124,50 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         if (name.isEmpty() || name.length() > 100) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "库名称无效");
         }
+        RedissonClient redisson = redissonClientProvider == null ? null : redissonClientProvider.getIfAvailable();
+        if (redisson != null) {
+            RLock distributedLock = redisson.getLock(CREATE_VAULT_LOCK_PREFIX + userId);
+            boolean acquired = false;
+            try {
+                acquired = distributedLock.tryLock(CREATE_VAULT_LOCK_WAIT_SECONDS, CREATE_VAULT_LOCK_LEASE_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new VaultBusinessException(503, VaultErrorCodes.RATE_LIMITED, "创建云端库被中断，请稍后重试");
+            } catch (RuntimeException ex) {
+                // 仅在获取 Redis 锁异常时降级为本机分段锁，不吞掉业务或数据库异常
+                return executeCreateVaultLocalLocked(userId, name);
+            }
+            if (!acquired) {
+                throw new VaultBusinessException(429, VaultErrorCodes.RATE_LIMITED, "正在创建云端库，请稍后重试");
+            }
+            try {
+                return executeCreateVaultTx(userId, name);
+            } finally {
+                if (distributedLock.isHeldByCurrentThread()) {
+                    try {
+                        distributedLock.unlock();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        return executeCreateVaultLocalLocked(userId, name);
+    }
+
+    private VaultSpaceVo executeCreateVaultLocalLocked(Long userId, String name) {
         Object lock = userCreateLocks[Math.floorMod(Long.hashCode(userId), USER_CREATE_LOCK_STRIPES)];
         synchronized (lock) {
-            TransactionTemplate txTemplate = transactionTemplateProvider == null
-                ? null : transactionTemplateProvider.getIfAvailable();
-            if (txTemplate != null) {
-                return txTemplate.execute(status -> createVaultInternal(userId, name));
-            }
-            return createVaultInternal(userId, name);
+            return executeCreateVaultTx(userId, name);
         }
+    }
+
+    private VaultSpaceVo executeCreateVaultTx(Long userId, String name) {
+        TransactionTemplate txTemplate = transactionTemplateProvider == null
+            ? null : transactionTemplateProvider.getIfAvailable();
+        if (txTemplate != null) {
+            return txTemplate.execute(status -> createVaultInternal(userId, name));
+        }
+        return createVaultInternal(userId, name);
     }
 
     private VaultSpaceVo createVaultInternal(Long userId, String name) {
@@ -138,9 +195,14 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         List<VaultSpace> spaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
             .eq(VaultSpace::getUserId, userId)
             .orderByDesc(VaultSpace::getCreateTime));
+        if (spaces.isEmpty()) {
+            return List.of();
+        }
+        List<Long> spaceIds = spaces.stream().map(VaultSpace::getId).filter(Objects::nonNull).toList();
+        Set<Long> nonEmptyVaultIds = findVaultIdsWithLiveFiles(spaceIds);
         List<VaultSpaceVo> out = new ArrayList<>(spaces.size());
         for (VaultSpace space : spaces) {
-            out.add(toSpaceVo(space, !hasLiveFiles(space.getId())));
+            out.add(toSpaceVo(space, !nonEmptyVaultIds.contains(space.getId())));
         }
         return out;
     }
@@ -164,19 +226,21 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     public void deleteVault(Long userId, Long vaultId) {
         VaultSpace space = lockOwnedVault(userId, vaultId);
         replicaMapper.delete(new LambdaQueryWrapper<VaultReplica>().eq(VaultReplica::getVaultId, vaultId));
-        List<VaultFile> liveFiles = fileMapper.selectList(new LambdaQueryWrapper<VaultFile>()
+        List<VaultFile> liveAssets = fileMapper.selectList(new LambdaQueryWrapper<VaultFile>()
+            .select(VaultFile::getId, VaultFile::getFileType)
             .eq(VaultFile::getVaultId, vaultId)
-            .eq(VaultFile::getDeleted, 0));
+            .eq(VaultFile::getDeleted, 0)
+            .eq(VaultFile::getFileType, "asset"));
         Date now = new Date();
-        if (liveFiles != null) {
-            for (VaultFile file : liveFiles) {
-                long nextRev = (file.getRev() == null ? 0L : file.getRev()) + 1;
-                fileMapper.update(null, new LambdaUpdateWrapper<VaultFile>()
-                    .eq(VaultFile::getId, file.getId())
-                    .set(VaultFile::getDeleted, 1)
-                    .set(VaultFile::getRev, nextRev)
-                    .set(VaultFile::getContent, null)
-                    .set(VaultFile::getUpdateTime, now));
+        fileMapper.update(null, new LambdaUpdateWrapper<VaultFile>()
+            .eq(VaultFile::getVaultId, vaultId)
+            .eq(VaultFile::getDeleted, 0)
+            .set(VaultFile::getDeleted, 1)
+            .setSql("rev = COALESCE(rev, 0) + 1")
+            .set(VaultFile::getContent, null)
+            .set(VaultFile::getUpdateTime, now));
+        if (liveAssets != null) {
+            for (VaultFile file : liveAssets) {
                 if ("asset".equals(file.getFileType())) {
                     assetService.releaseReference(file.getId(), assetService.findByFileId(file.getId()));
                 }
@@ -298,21 +362,32 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     }
 
     /**
-     * Applies items one at a time, each in its own transaction.
+     * Applies a batch of file writes.
      *
-     * <p>Deliberately <b>not</b> wrapped in a single batch transaction. A commit item may reach
-     * out to the attachment backend (presign / stream), and holding a database transaction open
-     * across object-storage or FTP round-trips pins a pooled connection for the duration of slow
-     * network IO. Per-item transactions also make the failure semantics honest: callers learn
-     * which item failed instead of receiving a rollback that silently discarded earlier ones.</p>
-     *
-     * <p>The engine no longer calls this endpoint (it pushes one file at a time), so the change
-     * has no client-visible effect; it only removes the trap.</p>
+     * <p>Pure text batches (notes and configs, which perform no remote storage I/O) execute
+     * inside a single transaction so any failure rolls back earlier items cleanly and prevents
+     * partial-commit 409 conflicts when clients fall back to single-item retries. Batches that
+     * include asset references still run per item to avoid holding a DB transaction open across
+     * remote object-storage lookups.</p>
      */
     @Override
     public List<VaultFileMetaVo> putBatch(Long userId, Long vaultId, List<VaultFilePutBo> files) {
+        if (files == null || files.isEmpty()) {
+            return List.of();
+        }
         TransactionTemplate txTemplate = transactionTemplateProvider == null
             ? null : transactionTemplateProvider.getIfAvailable();
+        boolean hasAsset = files.stream().anyMatch(bo ->
+            "asset".equals(resolveType(bo.getType(), bo.getPath() == null ? "" : bo.getPath())));
+        if (!hasAsset && txTemplate != null) {
+            return txTemplate.execute(status -> {
+                List<VaultFileMetaVo> out = new ArrayList<>(files.size());
+                for (VaultFilePutBo bo : files) {
+                    out.add(putFileInternal(userId, vaultId, bo));
+                }
+                return out;
+            });
+        }
         List<VaultFileMetaVo> out = new ArrayList<>(files.size());
         for (VaultFilePutBo bo : files) {
             if (txTemplate != null) {
@@ -325,7 +400,8 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
     }
 
     private VaultFileMetaVo putFileInternal(Long userId, Long vaultId, VaultFilePutBo bo) {
-        VaultSpace space = lockOwnedVault(userId, vaultId);
+        LockedUserSpaces lockedSpaces = lockUserSpacesForWrite(userId, vaultId);
+        VaultSpace space = lockedSpaces.target();
         VaultPathRules.NormalizedVaultPath normalized;
         try {
             normalized = VaultPathRules.normalize(bo.getPath());
@@ -401,12 +477,13 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         long previousSize = byFileId == null ? 0L : nullToZero(byFileId.getSizeBytes());
         long delta = size - previousSize;
         long used = nullToZero(space.getUsedBytes());
-        long userTotalUsed = Math.max(used, sumUserSpacesUsedBytes(userId));
+        long userTotalUsed = Math.max(used, lockedSpaces.totalUsedBytes());
         if (VaultQuotaRules.wouldExceedCapacity(userTotalUsed, delta, resolvedQuota.quotaBytes())) {
             throw new VaultBusinessException(402, VaultErrorCodes.QUOTA_EXCEEDED,
                 "同步容量已超额；仍可 pull，本地编辑不受影响");
         }
 
+        boolean wasAsset = byFileId != null && "asset".equals(byFileId.getFileType());
         Date now = new Date();
         VaultFile file;
         VaultFileVersion backfillPreviousSnapshot = null;
@@ -496,6 +573,12 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             } else if (!Objects.equals(previous.getAssetId(), assetRef.getAssetId())) {
                 assetService.releaseReference(file.getId(), previous);
                 assetService.link(file.getId(), vaultId, assetRef);
+            }
+        } else if (wasAsset) {
+            // File switched from asset to text/config: release its previous attachment reference.
+            VaultAssetRef previous = assetService.findByFileId(file.getId());
+            if (previous != null) {
+                assetService.releaseReference(file.getId(), previous);
             }
         }
 
@@ -852,6 +935,27 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             .eq(VaultFile::getDeleted, 0)) > 0;
     }
 
+    private Set<Long> findVaultIdsWithLiveFiles(List<Long> vaultIds) {
+        if (vaultIds == null || vaultIds.isEmpty()) {
+            return Set.of();
+        }
+        List<VaultFile> rows = fileMapper.selectList(new LambdaQueryWrapper<VaultFile>()
+            .select(VaultFile::getVaultId)
+            .in(VaultFile::getVaultId, vaultIds)
+            .eq(VaultFile::getDeleted, 0)
+            .groupBy(VaultFile::getVaultId));
+        if (rows == null || rows.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> out = new HashSet<>(rows.size());
+        for (VaultFile row : rows) {
+            if (row != null && row.getVaultId() != null) {
+                out.add(row.getVaultId());
+            }
+        }
+        return out;
+    }
+
     private VaultSpace requireOwnedVault(Long userId, Long vaultId) {
         VaultSpace space = spaceMapper.selectById(vaultId);
         if (space == null || !Objects.equals(space.getUserId(), userId)) {
@@ -865,6 +969,38 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
      * concurrent file writes/deletes/renames serialize {@code used_bytes} updates and quota checks.
      * Falls back to {@link #requireOwnedVault} when the lock query is unstubbed in unit tests.
      */
+    private record LockedUserSpaces(VaultSpace target, long totalUsedBytes) {
+    }
+
+    /**
+     * Locks all {@code vault_space} rows owned by {@code userId} in deterministic {@code id ASC}
+     * order ({@code FOR UPDATE}) so cross-vault writes serialize total capacity quota checks
+     * without deadlocks. Falls back to single-row lock when unstubbed in unit tests.
+     */
+    private LockedUserSpaces lockUserSpacesForWrite(Long userId, Long vaultId) {
+        List<VaultSpace> userSpaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
+            .eq(VaultSpace::getUserId, userId)
+            .orderByAsc(VaultSpace::getId)
+            .last("FOR UPDATE"));
+        if (userSpaces != null && !userSpaces.isEmpty()) {
+            VaultSpace target = null;
+            long totalUsed = 0L;
+            for (VaultSpace s : userSpaces) {
+                if (s == null) continue;
+                totalUsed += nullToZero(s.getUsedBytes());
+                if (Objects.equals(s.getId(), vaultId)) {
+                    target = s;
+                }
+            }
+            if (target == null) {
+                throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "云端库不存在");
+            }
+            return new LockedUserSpaces(target, totalUsed);
+        }
+        VaultSpace fallback = lockOwnedVault(userId, vaultId);
+        return new LockedUserSpaces(fallback, nullToZero(fallback.getUsedBytes()));
+    }
+
     private VaultSpace lockOwnedVault(Long userId, Long vaultId) {
         VaultSpace locked = spaceMapper.selectOne(new LambdaQueryWrapper<VaultSpace>()
             .eq(VaultSpace::getId, vaultId)
@@ -1033,15 +1169,6 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             "vault-default",
             false
         );
-    }
-
-    private long sumUserSpacesUsedBytes(Long userId) {
-        List<VaultSpace> spaces = spaceMapper.selectList(new LambdaQueryWrapper<VaultSpace>()
-            .eq(VaultSpace::getUserId, userId));
-        if (spaces == null || spaces.isEmpty()) {
-            return 0L;
-        }
-        return spaces.stream().mapToLong(s -> nullToZero(s.getUsedBytes())).sum();
     }
 
     private static long nullToZero(Long value) {

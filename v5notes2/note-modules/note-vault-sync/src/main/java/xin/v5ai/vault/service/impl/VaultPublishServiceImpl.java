@@ -10,10 +10,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 import xin.v5ai.common.core.constant.HttpStatus;
@@ -35,6 +37,7 @@ import xin.v5ai.vault.util.VaultUnlockRateLimiter;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.sql.DataSource;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -97,6 +100,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private static final long DEFAULT_MAX_ACTIVE_SHARES = 200L;
     private static final int REPORT_RATE_LIMIT_PER_WINDOW = 3;
     private static final long REPORT_RATE_WINDOW_MS = 10L * 60L * 1000L;
+    private static final int SEARCH_RATE_LIMIT_PER_MINUTE = 60;
+    private static final long SEARCH_RATE_WINDOW_MS = 60L * 1000L;
+    private static final long CONFIG_CACHE_TTL_MS = 30_000L;
     private static final Set<String> ALLOWED_REPORT_REASONS = Set.of("illegal", "porn", "scam", "copyright", "other");
     private static final Pattern DOMAIN_PATTERN = Pattern.compile(
         "^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
@@ -129,7 +135,9 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private final VaultAssetStorage assetStorage;
     private final VaultAssetUploadPendingMapper pendingMapper;
     private final VaultStorageProperties storageProperties;
+    private final TransactionTemplate transactionTemplate;
     private final ConcurrentHashMap<String, FallbackRateBucket> fallbackRateWindows = new ConcurrentHashMap<>();
+    private volatile CachedPublishConfig cachedPublishConfig;
 
     @Autowired
     public VaultPublishServiceImpl(
@@ -151,6 +159,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         ObjectProvider<VaultAssetStorage> assetStorageProvider,
         ObjectProvider<VaultAssetUploadPendingMapper> pendingMapperProvider,
         ObjectProvider<VaultStorageProperties> storagePropertiesProvider,
+        ObjectProvider<TransactionTemplate> transactionTemplateProvider,
         @Value("${v5notes.vault.publish.unlock-secret:${sa-token.jwt-secret-key:}}") String configuredUnlockSecret
     ) {
         this(
@@ -175,7 +184,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             dataSourceProvider != null ? dataSourceProvider.getIfAvailable() : null,
             assetStorageProvider != null ? assetStorageProvider.getIfAvailable() : null,
             pendingMapperProvider != null ? pendingMapperProvider.getIfAvailable() : null,
-            storagePropertiesProvider != null ? storagePropertiesProvider.getIfAvailable() : null
+            storagePropertiesProvider != null ? storagePropertiesProvider.getIfAvailable() : null,
+            transactionTemplateProvider != null ? transactionTemplateProvider.getIfAvailable() : null
         );
     }
 
@@ -419,6 +429,54 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         VaultAssetUploadPendingMapper pendingMapper,
         VaultStorageProperties storageProperties
     ) {
+        this(
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            adminMapper,
+            jsonMapper,
+            dnsVerifier,
+            redissonClient,
+            configuredUnlockSecret,
+            reviewNotifier,
+            reviewLogMapper,
+            userQuotaMapper,
+            reportMapper,
+            moderationService,
+            dataSource,
+            assetStorage,
+            pendingMapper,
+            storageProperties,
+            null
+        );
+    }
+
+    public VaultPublishServiceImpl(
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        VaultAdminMapper adminMapper,
+        JsonMapper jsonMapper,
+        VaultDomainDnsVerifier dnsVerifier,
+        RedissonClient redissonClient,
+        String configuredUnlockSecret,
+        VaultPublishReviewNotifier reviewNotifier,
+        VaultPublishReviewLogMapper reviewLogMapper,
+        VaultUserQuotaMapper userQuotaMapper,
+        VaultPublishReportMapper reportMapper,
+        VaultContentModerationService moderationService,
+        DataSource dataSource,
+        VaultAssetStorage assetStorage,
+        VaultAssetUploadPendingMapper pendingMapper,
+        VaultStorageProperties storageProperties,
+        TransactionTemplate transactionTemplate
+    ) {
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
         this.publishPageMapper = publishPageMapper;
@@ -440,6 +498,7 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         this.assetStorage = assetStorage;
         this.pendingMapper = pendingMapper;
         this.storageProperties = storageProperties != null ? storageProperties : new VaultStorageProperties();
+        this.transactionTemplate = transactionTemplate;
     }
 
     private static byte[] resolveUnlockSecret(String configuredSecret) {
@@ -1293,7 +1352,17 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
 
     @Override
     public List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId) {
+        return searchPublicSite(slug, query, limit, unlockToken, accessKey, viewerUserId, null);
+    }
+
+    @Override
+    public List<VaultPublicSearchHitVo> searchPublicSite(String slug, String query, Integer limit, String unlockToken, String accessKey, Long viewerUserId, String clientIp) {
         enforcePublicReadSwitch(KEY_SITE_PUBLISH_ENABLE, VaultErrorCodes.SITE_PUBLISH_DISABLED, "站点发布服务暂未开放");
+        String normalizedSlug = slug == null ? "" : slug.trim().toLowerCase(Locale.ROOT);
+        String normalizedIp = trimToNull(clientIp) == null ? "anon" : clientIp.trim();
+        String searchRateKey = "vault:publish:search:rate:" + normalizedIp + ":" + normalizedSlug;
+        enforceSlidingWindowLimit(searchRateKey, SEARCH_RATE_LIMIT_PER_MINUTE, SEARCH_RATE_WINDOW_MS,
+            "搜索请求过于频繁，请稍后再试");
         VaultPublishSite site = requireReadableSite(slug, accessKey, viewerUserId);
         boolean isOwner = viewerUserId != null && Objects.equals(site.getUserId(), viewerUserId);
         if (!isOwner && site.getPasswordHash() != null
@@ -1922,19 +1991,34 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         }
     }
 
+    public void invalidatePublishConfigCache() {
+        this.cachedPublishConfig = null;
+    }
+
+    private record CachedPublishConfig(Map<String, String> values, long expiresAtMs) {
+    }
+
     private Map<String, String> readPublishConfigMap() {
+        long now = System.currentTimeMillis();
+        CachedPublishConfig cached = this.cachedPublishConfig;
+        if (cached != null && now < cached.expiresAtMs()) {
+            return cached.values();
+        }
         List<Map<String, Object>> rows = adminMapper.selectSysConfigsByPrefix(CONFIG_PREFIX);
         Map<String, String> map = new HashMap<>();
-        if (rows == null) return map;
-        for (Map<String, Object> row : rows) {
-            if (row == null) continue;
-            Object k = row.containsKey("configKey") ? row.get("configKey") : row.get("configkey");
-            Object v = row.containsKey("configValue") ? row.get("configValue") : row.get("configvalue");
-            if (k != null && v != null) {
-                map.put(String.valueOf(k), String.valueOf(v));
+        if (rows != null) {
+            for (Map<String, Object> row : rows) {
+                if (row == null) continue;
+                Object k = row.containsKey("configKey") ? row.get("configKey") : row.get("configkey");
+                Object v = row.containsKey("configValue") ? row.get("configValue") : row.get("configvalue");
+                if (k != null && v != null) {
+                    map.put(String.valueOf(k), String.valueOf(v));
+                }
             }
         }
-        return map;
+        Map<String, String> immutable = Collections.unmodifiableMap(map);
+        this.cachedPublishConfig = new CachedPublishConfig(immutable, now + CONFIG_CACHE_TTL_MS);
+        return immutable;
     }
 
     private static boolean parseBool(String raw, boolean fallback) {
@@ -2407,7 +2491,6 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public VaultPublicAssetVo commitPublishAsset(Long userId, VaultPublishAssetCommitBo bo) throws Exception {
         if (assetStorage == null || pendingMapper == null) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.NOT_FOUND, "当前未启用对象存储直传");
@@ -2467,6 +2550,32 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.HASH_MISMATCH, "上传对象 ETag 校验失败");
         }
 
+        // 嗅探对象前 256 字节，拦截伪装成图片/文档的高危 HTML/SVG/脚本载荷
+        ByteArrayOutputStream headOut = new ByteArrayOutputStream(256);
+        try {
+            assetStorage.streamFromBucket(pending.getConfigId(), targetBucket, pending.getStorageKey(), 0L, 256L, headOut);
+        } catch (Exception ex) {
+            log.warn("读取公开直传对象头部内容失败 key={}: {}", pending.getStorageKey(), ex.getMessage());
+        }
+        if (looksLikeActiveMarkupOrScript(headOut.toByteArray())) {
+            pending.setStatus(VaultAssetUploadPending.STATUS_ABORTED);
+            pendingMapper.updateById(pending);
+            try {
+                assetStorage.deleteFromBucket(pending.getConfigId(), targetBucket, pending.getStorageKey());
+            } catch (Exception ex) {
+                log.warn("清理高危脚本公开直传对象失败 key={}: {}", pending.getStorageKey(), ex.getMessage());
+            }
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.ASSET_MIME_NOT_ALLOWED,
+                "检测到高危 HTML/SVG/脚本内容，已拒绝上传");
+        }
+
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> commitPublishAssetRecord(pending));
+        }
+        return commitPublishAssetRecord(pending);
+    }
+
+    private VaultPublicAssetVo commitPublishAssetRecord(VaultAssetUploadPending pending) {
         int claimed = pendingMapper.update(null, new LambdaUpdateWrapper<VaultAssetUploadPending>()
             .eq(VaultAssetUploadPending::getUploadId, pending.getUploadId())
             .eq(VaultAssetUploadPending::getStatus, VaultAssetUploadPending.STATUS_PENDING)
@@ -2686,29 +2795,97 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
         if (ossAssets == null || ossAssets.isEmpty()) {
             return;
         }
-        boolean sameBucket = Objects.equals(
-            trimToNull(storageProperties.getPublishPublicBucket()),
-            trimToNull(storageProperties.getPublishPrivateBucket())
-        );
+        String publicBucket = trimToNull(storageProperties.getPublishPublicBucket());
+        String privateBucket = trimToNull(storageProperties.getPublishPrivateBucket());
+        boolean sameBucket = Objects.equals(publicBucket, privateBucket);
         for (VaultPublishAsset asset : ossAssets) {
             if (!publicEligible) {
-                if (VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket())
-                    || (asset.getCdnUrl() != null && !asset.getCdnUrl().isBlank())) {
+                boolean wasPublic = VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket());
+                if (wasPublic || (asset.getCdnUrl() != null && !asset.getCdnUrl().isBlank())) {
+                    boolean needsBucketMove = !sameBucket
+                        && wasPublic
+                        && assetStorage != null
+                        && asset.getStorageKey() != null
+                        && !asset.getStorageKey().isBlank();
+                    if (needsBucketMove) {
+                        migrateOssObjectBetweenBuckets(
+                            asset.getConfigId(), publicBucket, privateBucket, asset.getStorageKey(), asset.getMimeType());
+                    }
                     publishAssetMapper.update(null, new LambdaUpdateWrapper<VaultPublishAsset>()
                         .eq(VaultPublishAsset::getId, asset.getId())
                         .set(VaultPublishAsset::getVisibilityBucket, VaultPublishAsset.BUCKET_PRIVATE)
                         .set(VaultPublishAsset::getCdnUrl, null));
+                    if (needsBucketMove) {
+                        scheduleDeleteBucketIfUnreferenced(
+                            asset.getConfigId(), publicBucket, VaultPublishAsset.BUCKET_PUBLIC, asset.getStorageKey());
+                    }
                 }
-            } else if (sameBucket && storageProperties.hasPublishCdn()) {
-                String newCdnUrl = storageProperties.buildPublicCdnUrl(asset.getStorageKey());
-                if (!VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket())
-                    || !Objects.equals(asset.getCdnUrl(), newCdnUrl)) {
+            } else {
+                boolean wasPrivate = !VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket());
+                boolean needsBucketMove = !sameBucket
+                    && wasPrivate
+                    && assetStorage != null
+                    && asset.getStorageKey() != null
+                    && !asset.getStorageKey().isBlank();
+                if (needsBucketMove) {
+                    migrateOssObjectBetweenBuckets(
+                        asset.getConfigId(), privateBucket, publicBucket, asset.getStorageKey(), asset.getMimeType());
+                }
+                String newCdnUrl = storageProperties.hasPublishCdn()
+                    ? storageProperties.buildPublicCdnUrl(asset.getStorageKey())
+                    : null;
+                if (needsBucketMove
+                    || (sameBucket && storageProperties.hasPublishCdn()
+                        && (wasPrivate || !Objects.equals(asset.getCdnUrl(), newCdnUrl)))) {
                     publishAssetMapper.update(null, new LambdaUpdateWrapper<VaultPublishAsset>()
                         .eq(VaultPublishAsset::getId, asset.getId())
                         .set(VaultPublishAsset::getVisibilityBucket, VaultPublishAsset.BUCKET_PUBLIC)
                         .set(VaultPublishAsset::getCdnUrl, newCdnUrl));
                 }
+                if (needsBucketMove) {
+                    scheduleDeleteBucketIfUnreferenced(
+                        asset.getConfigId(), privateBucket, VaultPublishAsset.BUCKET_PRIVATE, asset.getStorageKey());
+                }
             }
+        }
+    }
+
+    private void migrateOssObjectBetweenBuckets(Long configId, String sourceBucket, String targetBucket,
+                                                String storageKey, String mimeType) {
+        try {
+            assetStorage.copyBetweenBuckets(configId, sourceBucket, targetBucket, storageKey, mimeType);
+        } catch (Exception ex) {
+            try {
+                VaultAssetStorage.StoredObjectStat targetStat = assetStorage.statObject(configId, targetBucket, storageKey);
+                if (targetStat != null && targetStat.exists()) {
+                    return;
+                }
+            } catch (Exception ignored) {
+                // fall through to throw original migration error
+            }
+            throw new VaultBusinessException(HttpStatus.ERROR, VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE,
+                "公开附件跨存储桶迁移失败，请稍后重试: " + ex.getMessage());
+        }
+    }
+
+    private void scheduleDeleteBucketIfUnreferenced(Long configId, String physicalBucket,
+                                                    String visibilityBucket, String storageKey) {
+        Long remaining = publishAssetMapper.selectCount(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getStorageBackend, VaultPublishAsset.BACKEND_OSS)
+            .eq(VaultPublishAsset::getVisibilityBucket, visibilityBucket)
+            .eq(VaultPublishAsset::getStorageKey, storageKey));
+        if (remaining != null && remaining > 0L) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deleteBackingOssObject(configId, physicalBucket, storageKey);
+                }
+            });
+        } else {
+            deleteBackingOssObject(configId, physicalBucket, storageKey);
         }
     }
 
@@ -2850,20 +3027,35 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     }
 
     private void recordReleaseSnapshot(VaultPublishSite site, String summary, Date now) {
-        List<VaultPublishPage> pages = publishPageMapper.selectList(new LambdaQueryWrapper<VaultPublishPage>()
-            .eq(VaultPublishPage::getSiteId, site.getId())
-            .orderByAsc(VaultPublishPage::getSortOrder)
-            .orderByAsc(VaultPublishPage::getRelPath));
-        List<ReleasePageSnapshot> snapshots = new ArrayList<>(pages.size());
-        for (VaultPublishPage page : pages) {
-            String body = publishPageMapper.selectContentById(page.getId());
-            snapshots.add(new ReleasePageSnapshot(
-                page.getRelPath(),
-                page.getPermalink(),
-                page.getTitle(),
-                body == null ? "" : body,
-                page.getSortOrder()
-            ));
+        List<VaultPublishPage> pagesWithContent = publishPageMapper.selectPagesWithContentBySiteId(site.getId());
+        List<ReleasePageSnapshot> snapshots;
+        if (pagesWithContent != null && !pagesWithContent.isEmpty()) {
+            snapshots = new ArrayList<>(pagesWithContent.size());
+            for (VaultPublishPage page : pagesWithContent) {
+                snapshots.add(new ReleasePageSnapshot(
+                    page.getRelPath(),
+                    page.getPermalink(),
+                    page.getTitle(),
+                    page.getContent() == null ? "" : page.getContent(),
+                    page.getSortOrder()
+                ));
+            }
+        } else {
+            List<VaultPublishPage> pages = publishPageMapper.selectList(new LambdaQueryWrapper<VaultPublishPage>()
+                .eq(VaultPublishPage::getSiteId, site.getId())
+                .orderByAsc(VaultPublishPage::getSortOrder)
+                .orderByAsc(VaultPublishPage::getRelPath));
+            snapshots = new ArrayList<>(pages.size());
+            for (VaultPublishPage page : pages) {
+                String body = publishPageMapper.selectContentById(page.getId());
+                snapshots.add(new ReleasePageSnapshot(
+                    page.getRelPath(),
+                    page.getPermalink(),
+                    page.getTitle(),
+                    body == null ? "" : body,
+                    page.getSortOrder()
+                ));
+            }
         }
 
         String json;
@@ -2912,23 +3104,31 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
     private void recordDailyView(String ownerType, Long ownerId) {
         try {
             String today = LocalDate.now(ZoneOffset.UTC).toString();
-            VaultPublishDailyStat existing = publishDailyStatMapper.selectOne(new LambdaQueryWrapper<VaultPublishDailyStat>()
+            Date now = new Date();
+            int updated = publishDailyStatMapper.update(null, new LambdaUpdateWrapper<VaultPublishDailyStat>()
                 .eq(VaultPublishDailyStat::getOwnerType, ownerType)
                 .eq(VaultPublishDailyStat::getOwnerId, ownerId)
                 .eq(VaultPublishDailyStat::getStatDate, today)
-                .last("LIMIT 1"));
-            if (existing == null) {
-                VaultPublishDailyStat stat = new VaultPublishDailyStat();
-                stat.setOwnerType(ownerType);
-                stat.setOwnerId(ownerId);
-                stat.setStatDate(today);
-                stat.setViewCount(1L);
-                stat.setUpdateTime(new Date());
+                .setSql("view_count = COALESCE(view_count, 0) + 1")
+                .set(VaultPublishDailyStat::getUpdateTime, now));
+            if (updated > 0) {
+                return;
+            }
+            VaultPublishDailyStat stat = new VaultPublishDailyStat();
+            stat.setOwnerType(ownerType);
+            stat.setOwnerId(ownerId);
+            stat.setStatDate(today);
+            stat.setViewCount(1L);
+            stat.setUpdateTime(now);
+            try {
                 publishDailyStatMapper.insert(stat);
-            } else {
+            } catch (DataIntegrityViolationException race) {
                 publishDailyStatMapper.update(null, new LambdaUpdateWrapper<VaultPublishDailyStat>()
-                    .eq(VaultPublishDailyStat::getId, existing.getId())
-                    .setSql("view_count = COALESCE(view_count, 0) + 1"));
+                    .eq(VaultPublishDailyStat::getOwnerType, ownerType)
+                    .eq(VaultPublishDailyStat::getOwnerId, ownerId)
+                    .eq(VaultPublishDailyStat::getStatDate, today)
+                    .setSql("view_count = COALESCE(view_count, 0) + 1")
+                    .set(VaultPublishDailyStat::getUpdateTime, now));
             }
         } catch (Exception ignored) {
             // 统计写入失败不影响正常公开阅读

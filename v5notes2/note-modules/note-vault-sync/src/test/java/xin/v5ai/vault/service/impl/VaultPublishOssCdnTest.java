@@ -23,6 +23,10 @@ import xin.v5ai.vault.service.IVaultPublishService;
 import xin.v5ai.vault.service.VaultAssetStorage;
 import xin.v5ai.vault.util.VaultDomainDnsVerifier;
 
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -326,7 +330,7 @@ class VaultPublishOssCdnTest {
     }
 
     @Test
-    void patchShare_addingPasswordOrExpiryClearsCdnUrlAndSwitchesToPrivate() {
+    void patchShare_addingPasswordOrExpiryMigratesBucketClearsCdnAndDeletesPublicAfterCommit() throws Exception {
         VaultShareNote share = new VaultShareNote();
         share.setId(708L);
         share.setUserId(USER_ID);
@@ -335,28 +339,157 @@ class VaultPublishOssCdnTest {
         share.setExpiresAt(null);
         when(shareNoteMapper.selectById(708L)).thenReturn(share);
 
+        String key = "publish/share/708/cc/" + HEX + ".png";
         VaultPublishAsset publicOssAsset = new VaultPublishAsset();
         publicOssAsset.setId(910L);
         publicOssAsset.setOwnerType("share");
         publicOssAsset.setOwnerId(708L);
+        publicOssAsset.setMimeType("image/png");
+        publicOssAsset.setConfigId(CONFIG_ID);
         publicOssAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
         publicOssAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
-        publicOssAsset.setStorageKey("publish/share/708/cc/" + HEX + ".png");
-        publicOssAsset.setCdnUrl("https://cdn.v5notes.example/publish/share/708/cc/" + HEX + ".png");
+        publicOssAsset.setStorageKey(key);
+        publicOssAsset.setCdnUrl("https://cdn.v5notes.example/" + key);
         when(publishAssetMapper.selectList(any())).thenReturn(List.of(publicOssAsset));
+        when(publishAssetMapper.selectCount(any())).thenReturn(0L);
+
+        TransactionSynchronizationManager.initSynchronization();
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            VaultSharePatchBo pwdBo = new VaultSharePatchBo();
+            pwdBo.setPasswordAction("set");
+            pwdBo.setPassword("secret123");
+            service.patchShare(USER_ID, 708L, pwdBo);
+
+            verify(assetStorage).copyBetweenBuckets(CONFIG_ID, "v5-pub-public", "v5-pub-private", key, "image/png");
+            verify(publishAssetMapper, times(1)).update(isNull(), any());
+            // 事务提交前不应删除公开桶原对象
+            verify(assetStorage, never()).deleteFromBucket(any(), any(), any());
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", key);
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void patchShare_clearingPasswordMigratesPrivateObjectBackToPublicBucket() throws Exception {
+        VaultShareNote share = new VaultShareNote();
+        share.setId(709L);
+        share.setUserId(USER_ID);
+        share.setStatus("1");
+        share.setPasswordHash("$2a$10$dummyhash");
+        share.setExpiresAt(null);
+        when(shareNoteMapper.selectById(709L)).thenReturn(share);
+
+        String key = "publish/share/709/cc/" + HEX + ".png";
+        VaultPublishAsset privateOssAsset = new VaultPublishAsset();
+        privateOssAsset.setId(911L);
+        privateOssAsset.setOwnerType("share");
+        privateOssAsset.setOwnerId(709L);
+        privateOssAsset.setMimeType("image/png");
+        privateOssAsset.setConfigId(CONFIG_ID);
+        privateOssAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        privateOssAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PRIVATE);
+        privateOssAsset.setStorageKey(key);
+        privateOssAsset.setCdnUrl(null);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(privateOssAsset));
+        when(publishAssetMapper.selectCount(any())).thenReturn(0L);
+
+        VaultSharePatchBo clearBo = new VaultSharePatchBo();
+        clearBo.setPasswordAction("clear");
+        service.patchShare(USER_ID, 709L, clearBo);
+
+        verify(assetStorage).copyBetweenBuckets(CONFIG_ID, "v5-pub-private", "v5-pub-public", key, "image/png");
+        verify(publishAssetMapper).update(isNull(), any());
+        verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-private", key);
+    }
+
+    @Test
+    void patchShare_abortsWhenDualBucketMigrationFailsAndObjectMissingInTarget() throws Exception {
+        VaultShareNote share = new VaultShareNote();
+        share.setId(710L);
+        share.setUserId(USER_ID);
+        share.setStatus("1");
+        share.setPasswordHash(null);
+        share.setExpiresAt(null);
+        when(shareNoteMapper.selectById(710L)).thenReturn(share);
+
+        String key = "publish/share/710/cc/" + HEX + ".png";
+        VaultPublishAsset publicOssAsset = new VaultPublishAsset();
+        publicOssAsset.setId(912L);
+        publicOssAsset.setOwnerType("share");
+        publicOssAsset.setOwnerId(710L);
+        publicOssAsset.setMimeType("image/png");
+        publicOssAsset.setConfigId(CONFIG_ID);
+        publicOssAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        publicOssAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        publicOssAsset.setStorageKey(key);
+        publicOssAsset.setCdnUrl("https://cdn.v5notes.example/" + key);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(publicOssAsset));
+        doThrow(new RuntimeException("oss timeout"))
+            .when(assetStorage).copyBetweenBuckets(CONFIG_ID, "v5-pub-public", "v5-pub-private", key, "image/png");
+        when(assetStorage.statObject(CONFIG_ID, "v5-pub-private", key))
+            .thenReturn(VaultAssetStorage.StoredObjectStat.missing());
 
         VaultSharePatchBo pwdBo = new VaultSharePatchBo();
         pwdBo.setPasswordAction("set");
         pwdBo.setPassword("secret123");
-        service.patchShare(USER_ID, 708L, pwdBo);
-        verify(publishAssetMapper, times(1)).update(isNull(), any());
 
-        share.setPasswordHash(null);
-        share.setExpiresAt(null);
-        VaultSharePatchBo expBo = new VaultSharePatchBo();
-        expBo.setPasswordAction("keep");
-        expBo.setExpiresIn("7d");
-        service.patchShare(USER_ID, 708L, expBo);
-        verify(publishAssetMapper, times(2)).update(isNull(), any());
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service.patchShare(USER_ID, 710L, pwdBo));
+        assertEquals(VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, ex.getErrorCode());
+        verify(publishAssetMapper, never()).update(isNull(), any());
+        verify(assetStorage, never()).deleteFromBucket(any(), any(), any());
+    }
+
+    @Test
+    void commitPublishAsset_isNotAnnotatedTransactional() throws Exception {
+        assertNull(VaultPublishServiceImpl.class
+            .getMethod("commitPublishAsset", Long.class, VaultPublishAssetCommitBo.class)
+            .getAnnotation(Transactional.class));
+    }
+
+    @Test
+    void commitPublishAsset_abortsAndDeletesObjectWhenHeadSniffDetectsSvg() throws Exception {
+        String expectedKey = "publish/site/" + SITE_ID + "/cc/" + HEX + ".png";
+        VaultAssetUploadPending pending = new VaultAssetUploadPending();
+        pending.setUploadId("pub-svg-spoof");
+        pending.setUserId(USER_ID);
+        pending.setScope(VaultAssetUploadPending.SCOPE_PUBLISH);
+        pending.setOwnerType("site");
+        pending.setOwnerId(SITE_ID);
+        pending.setRelPath("assets/spoof.png");
+        pending.setSha256(HASH);
+        pending.setSizeBytes(64L);
+        pending.setMimeType("image/png");
+        pending.setConfigId(CONFIG_ID);
+        pending.setStorageKey(expectedKey);
+        pending.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        pending.setStatus(VaultAssetUploadPending.STATUS_PENDING);
+        pending.setExpiresAt(new Date(System.currentTimeMillis() + 600_000L));
+        when(pendingMapper.selectById("pub-svg-spoof")).thenReturn(pending);
+        when(assetStorage.statObject(CONFIG_ID, "v5-pub-public", expectedKey))
+            .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 64L, "\"etag-svg\""));
+        doAnswer(inv -> {
+            OutputStream out = inv.getArgument(5);
+            out.write("<svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"alert(1)\"></svg>".getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).when(assetStorage).streamFromBucket(eq(CONFIG_ID), eq("v5-pub-public"), eq(expectedKey), eq(0L), eq(256L), any(OutputStream.class));
+
+        VaultPublishAssetCommitBo commitBo = new VaultPublishAssetCommitBo();
+        commitBo.setUploadId("pub-svg-spoof");
+        commitBo.setEtag("etag-svg");
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service.commitPublishAsset(USER_ID, commitBo));
+        assertEquals(VaultErrorCodes.ASSET_MIME_NOT_ALLOWED, ex.getErrorCode());
+        assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
+        verify(pendingMapper).updateById(pending);
+        verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", expectedKey);
+        verify(publishAssetMapper, never()).insert(any(VaultPublishAsset.class));
     }
 }
