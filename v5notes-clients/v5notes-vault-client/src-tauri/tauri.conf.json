@@ -50,7 +50,7 @@
       "requireLiteralLeadingDot": false
     },
     "updater": {
-      "pubkey": "ZFc1MGNuVnpkR1ZrSUdOdmJXMWxiblE2SUcxcGJtbHphV2R1SUhCMVlteHBZeUJyWlhrNklERTFSRGMxUkVVM09VRkJSVEpDT1RNS1VsZFRWRXMyTm1FMU1UTllSbU5GTmpWVmNEWmhRamxSTkRaQ1RUTjVZM1J3WkVSdFJ6Wm5WMGxzZDFaeWFuVlhZMGxDU0hwMWJtb0s=",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1RDc1REU3OUFBRTJCOTMKUldTVEs2NmE1MTNYRmNFNjVVcDZhQjlRNDZCTTN5Y3RwZERtRzZnV0lsd1ZyanVXY0lCSHp1bmoK",
       "endpoints": [
         "https://github.com/zyw/v5notes/releases/latest/download/vault-latest.json"
       ],
