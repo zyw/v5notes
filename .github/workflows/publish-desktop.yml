@@ -293,10 +293,12 @@ jobs:
               fi
             done
             # 更新包形如 "V5Notes Cloud_x64.AppImage.tar.gz"，统一改名为 v5notes_*。
+            # 收集时先拷全部文件，再删除原名更新包，确保 dist 里每个平台只有一个更新包。
             src_tar="$(find "${bundle}/appimage" -maxdepth 1 -type f -name '*.AppImage.tar.gz' -print -quit 2>/dev/null || true)"
             if [[ -n "$src_tar" && -f "$src_tar" ]]; then
               cp "$src_tar" "${out}/${UPDATER_NAME}"
               cp "${src_tar}.sig" "${out}/${UPDATER_NAME}.sig" 2>/dev/null || true
+              rm -f "${out}/$(basename "$src_tar")" "${out}/$(basename "$src_tar").sig"
             fi
             if [[ ! -f "${out}/${UPDATER_NAME}" ]]; then
               echo "找不到 Linux 更新包 ${UPDATER_NAME}" >&2
@@ -320,11 +322,13 @@ jobs:
               fi
             done
             # nsis 更新包形如 "V5Notes Cloud_<version>_x64-setup.nsis.zip"，
-            # 统一改名为 v5notes_<version>_x64-setup.nsis.zip。
+            # 统一改名为 v5notes_<version>_x64-setup.nsis.zip，并删除原名副本，
+            # 确保 dist 里 windows 平台只有一个更新包。
             src_zip="$(find "${bundle}/nsis" -maxdepth 1 -type f -name '*_x64-setup.nsis.zip' -print -quit 2>/dev/null || true)"
             if [[ -n "$src_zip" && -f "$src_zip" ]]; then
               cp "$src_zip" "${out}/v5notes_${VERSION}_x64-setup.nsis.zip"
               cp "${src_zip}.sig" "${out}/v5notes_${VERSION}_x64-setup.nsis.zip.sig" 2>/dev/null || true
+              rm -f "${out}/$(basename "$src_zip")" "${out}/$(basename "$src_zip").sig"
             fi
             # 安装包 exe 与 msi 也统一改名为 v5notes_*，与历史 Release 附件命名一致。
             for f in "${bundle}/nsis"/*-setup.exe "${bundle}/nsis"/*-setup.exe.sig; do
