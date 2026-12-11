@@ -2,12 +2,12 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
-[[https://img.shields.io/badge/Release-v3.0.0-2F6F4E]](docs/releases/v3.0.0.md)
-[[https://img.shields.io/badge/Java-21-4479A1?logo=openjdk&logoColor=white]](v5notes2/)
-[[https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white]](v5notes2/)
-[[https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white]](v5notes-admin2/)
-[[https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white]](v5notes-clients/v5notes-vault-client/)
-[[https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blue]](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v3.0.0-2F6F4E)](docs/releases/v3.0.0.md)
+[![Java](https://img.shields.io/badge/Java-21-4479A1?logo=openjdk&logoColor=white)](v5notes2/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)](v5notes2/)
+[![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)](v5notes-admin2/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](v5notes-clients/v5notes-vault-client/)
+[![License](https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blue)](LICENSE)
 
 知识留在本地，云端由你掌控。
 
@@ -78,81 +78,81 @@ flowchart LR
 
 | 主工作区（浅色） | 主工作区（深色） |
 |:---:|:---:|
-| [images/vault-client/main1.png] | [images/vault-client/main2.png] |
+| ![main1](images/vault-client/main1.png) | ![main2](images/vault-client/main2.png) |
 
 | 全部库中枢（浅色） | 全部库中枢（深色） |
 |:---:|:---:|
-| [images/vault-client/all-libs1.png] | [images/vault-client/all-libs2.png] |
+| ![all-libs1](images/vault-client/all-libs1.png) | ![all-libs2](images/vault-client/all-libs2.png) |
 
 | 跨库全局搜索（浅色） | 跨库全局搜索（深色） |
 |:---:|:---:|
-| [images/vault-client/global-search1.png] | [images/vault-client/global-search2.png] |
+| ![global-search1](images/vault-client/global-search1.png) | ![global-search2](images/vault-client/global-search2.png) |
 
 | 库设置（浅色） | 库设置（深色） |
 |:---:|:---:|
-| [images/vault-client/lib-setting1.png] | [images/vault-client/lib-setting2.png] |
+| ![lib-setting1](images/vault-client/lib-setting1.png) | ![lib-setting2](images/vault-client/lib-setting2.png) |
 
 | 全局设置（浅色） | 全局设置（深色） |
 |:---:|:---:|
-| [images/vault-client/global-setting1.png] | [images/vault-client/global-setting2.png] |
+| ![global-setting1](images/vault-client/global-setting1.png) | ![global-setting2](images/vault-client/global-setting2.png) |
 
 ### V5Notes Publish（公开阅读端）
 
 | 知识库整站发布（浅色 · 画纸主题） | 知识库整站发布（深色 · 文档主题） |
 |:---:|:---:|
-| [images/vault-client/publish-site1.png] | [images/vault-client/publish-site.png] |
+| ![publish-site1](images/vault-client/publish-site1.png) | ![publish-site](images/vault-client/publish-site.png) |
 
 | 单篇笔记分享（浅色 · 纸墨主题） | 单篇笔记分享（深色 · 画纸主题） |
 |:---:|:---:|
-| [images/vault-client/note-fx.png] | [images/vault-client/note-fx2.png] |
+| ![note-fx](images/vault-client/note-fx.png) | ![note-fx2](images/vault-client/note-fx2.png) |
 
 ### V5Notes Cloud（轻量纯云端客户端）
 
 | 登录（浅色） | 登录（深色） |
 |:---:|:---:|
-| [images/client/登录-浅.png] | [images/client/登录-深.png] |
+| ![登录-浅](images/client/登录-浅.png) | ![登录-深](images/client/登录-深.png) |
 
 | 工作区首页 | 深色主题 |
 |:---:|:---:|
-| [images/client/home-img.png] | [images/client/home-dark.png] |
+| ![home-img](images/client/home-img.png) | ![home-dark](images/client/home-dark.png) |
 
 | 编辑模式 | 预览模式 |
 |:---:|:---:|
-| [images/client/编辑模式.png] | [images/client/预览模式.png] |
+| ![编辑模式](images/client/编辑模式.png) | ![预览模式](images/client/预览模式.png) |
 
 | 源码模式 | 查找 |
 |:---:|:---:|
-| [images/client/源码模式.png] | [images/client/查找.png] |
+| ![源码模式](images/client/源码模式.png) | ![查找](images/client/查找.png) |
 
 | 大纲 | 命令面板 |
 |:---:|:---:|
-| [images/client/大纲操作.png] | [images/client/命令面板.png] |
+| ![大纲操作](images/client/大纲操作.png) | ![命令面板](images/client/命令面板.png) |
 
 | 回收站 | 历史版本 |
 |:---:|:---:|
-| [images/client/回收站.png] | [images/client/历史版本.png] |
+| ![回收站](images/client/回收站.png) | ![历史版本](images/client/历史版本.png) |
 
 | 设置 |
 |:---:|
-| [images/client/设置.png] |
+| ![设置](images/client/设置.png) |
 
 ### V5Notes Admin（管理后台）
 
 | 登录（浅色） | 登录（深色） |
 |:---:|:---:|
-| [images/admin/login-light.png] | [images/admin/login-dark.png] |
+| ![login-light](images/admin/login-light.png) | ![login-dark](images/admin/login-dark.png) |
 
 | 工作台（浅色） | 工作台（深色） |
 |:---:|:---:|
-| [images/admin/home-light.png] | [images/admin/home-dark.png] |
+| ![home-light](images/admin/home-light.png) | ![home-dark](images/admin/home-dark.png) |
 
 | 笔记管理 | 成员管理 |
 |:---:|:---:|
-| [images/admin/notes-light.png] | [images/admin/user-light.png] |
+| ![notes-light](images/admin/notes-light.png) | ![user-light](images/admin/user-light.png) |
 
 | 笔记历史版本 |
 |:---:|
-| [images/admin/his-light.png] |
+| ![his-light](images/admin/his-light.png) |
 
 ## 功能一览
 
@@ -360,7 +360,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_pass [http://127.0.0.1:8080/](http://127.0.0.1:8080/);
+        proxy_pass http://127.0.0.1:8080/;
         client_max_body_size 10000m;
     }
 }
@@ -399,7 +399,7 @@ server {
     index index.html;
 
     location /public/v1/ {
-        proxy_pass [http://127.0.0.1:8080](http://127.0.0.1:8080);
+        proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -429,9 +429,10 @@ npm install
 npm run tauri build
 ```
 
-安装包生成在各自项目的 `src-tauri/target/release/bundle/` 下。应用内自动更新分别读取 GitHub Releases 上的 `vault-latest.json`（Vault）与 `latest.json`（Cloud）。若服务端的客户端编号或登录 RSA 公钥与仓库默认值不同，打包前设置：
+安装包生成在各自项目的 `src-tauri/target/release/bundle/` 下。应用内自动更新分别读取 GitHub Releases 上的 `vault-latest.json`（Vault）与 `latest.json`（Cloud）。若服务端的客户端编号、登录 RSA 公钥或官方服务器地址与仓库默认值不同，打包前设置：
 
 ```bash
+export VITE_OFFICIAL_SERVER='官方服务器 API 地址'
 export VITE_CLIENT_ID='与 sys_client 中一致的客户端编号'
 export VITE_API_PUBLIC_KEY='与服务端 api-decrypt 成对的公钥'
 ```
@@ -488,6 +489,7 @@ V5Notes Vault 提供全局级插件与主题宿主，可使用仓库内脚手架
 | `V5NOTES_REDIS_HOST` / `PORT` / `PASSWORD` | Redis |
 | `V5NOTES_JWT_SECRET` | 登录 JWT 密钥 |
 | `V5NOTES_API_DECRYPT_PUBLIC_KEY` / `PRIVATE_KEY` | 接口加解密密钥，需与前端成对 |
+| `VITE_OFFICIAL_SERVER` | Vault 客户端内置的官方服务器 API 地址 |
 | `VITE_CLIENT_ID` | 客户端编号，对应服务端 `sys_client` |
 | `VITE_API_PUBLIC_KEY` | 客户端登录加密用的公钥 |
 

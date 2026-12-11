@@ -2,12 +2,12 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
-[[https://img.shields.io/badge/Release-v3.0.0-2F6F4E]](docs/releases/v3.0.0.en.md)
-[[https://img.shields.io/badge/Java-21-4479A1?logo=openjdk&logoColor=white]](v5notes2/)
-[[https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white]](v5notes2/)
-[[https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white]](v5notes-admin2/)
-[[https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white]](v5notes-clients/v5notes-vault-client/)
-[[https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blue]](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v3.0.0-2F6F4E)](docs/releases/v3.0.0.en.md)
+[![Java](https://img.shields.io/badge/Java-21-4479A1?logo=openjdk&logoColor=white)](v5notes2/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)](v5notes2/)
+[![Vue](https://img.shields.io/badge/Vue-3.5-4FC08D?logo=vuedotjs&logoColor=white)](v5notes-admin2/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)](v5notes-clients/v5notes-vault-client/)
+[![License](https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blue)](LICENSE)
 
 Keep your knowledge local, with the cloud on your terms.
 
@@ -78,81 +78,81 @@ These screenshots come from the running apps: the local-first flagship client (V
 
 | Main workspace (light) | Main workspace (dark) |
 |:---:|:---:|
-| [images/vault-client/main1.png] | [images/vault-client/main2.png] |
+| ![main1](images/vault-client/main1.png) | ![main2](images/vault-client/main2.png) |
 
 | Vault Hub (light) | Vault Hub (dark) |
 |:---:|:---:|
-| [images/vault-client/all-libs1.png] | [images/vault-client/all-libs2.png] |
+| ![all-libs1](images/vault-client/all-libs1.png) | ![all-libs2](images/vault-client/all-libs2.png) |
 
 | Cross-vault global search (light) | Cross-vault global search (dark) |
 |:---:|:---:|
-| [images/vault-client/global-search1.png] | [images/vault-client/global-search2.png] |
+| ![global-search1](images/vault-client/global-search1.png) | ![global-search2](images/vault-client/global-search2.png) |
 
 | Vault settings (light) | Vault settings (dark) |
 |:---:|:---:|
-| [images/vault-client/lib-setting1.png] | [images/vault-client/lib-setting2.png] |
+| ![lib-setting1](images/vault-client/lib-setting1.png) | ![lib-setting2](images/vault-client/lib-setting2.png) |
 
 | Global settings (light) | Global settings (dark) |
 |:---:|:---:|
-| [images/vault-client/global-setting1.png] | [images/vault-client/global-setting2.png] |
+| ![global-setting1](images/vault-client/global-setting1.png) | ![global-setting2](images/vault-client/global-setting2.png) |
 
 ### V5Notes Publish (Public reader)
 
 | Published vault site (light · Paper theme) | Published vault site (dark · Docs theme) |
 |:---:|:---:|
-| [images/vault-client/publish-site1.png] | [images/vault-client/publish-site.png] |
+| ![publish-site1](images/vault-client/publish-site1.png) | ![publish-site](images/vault-client/publish-site.png) |
 
 | Single-note share (light · Ink Paper theme) | Single-note share (dark · Paper theme) |
 |:---:|:---:|
-| [images/vault-client/note-fx.png] | [images/vault-client/note-fx2.png] |
+| ![note-fx](images/vault-client/note-fx.png) | ![note-fx2](images/vault-client/note-fx2.png) |
 
 ### V5Notes Cloud (Lightweight cloud client)
 
 | Sign-in (light) | Sign-in (dark) |
 |:---:|:---:|
-| [images/client/登录-浅.png] | [images/client/登录-深.png] |
+| ![登录-浅](images/client/登录-浅.png) | ![登录-深](images/client/登录-深.png) |
 
 | Workspace | Dark theme |
 |:---:|:---:|
-| [images/client/home-img.png] | [images/client/home-dark.png] |
+| ![home-img](images/client/home-img.png) | ![home-dark](images/client/home-dark.png) |
 
 | Edit mode | Preview mode |
 |:---:|:---:|
-| [images/client/编辑模式.png] | [images/client/预览模式.png] |
+| ![编辑模式](images/client/编辑模式.png) | ![预览模式](images/client/预览模式.png) |
 
 | Source mode | Find |
 |:---:|:---:|
-| [images/client/源码模式.png] | [images/client/查找.png] |
+| ![源码模式](images/client/源码模式.png) | ![查找](images/client/查找.png) |
 
 | Outline | Command palette |
 |:---:|:---:|
-| [images/client/大纲操作.png] | [images/client/命令面板.png] |
+| ![大纲操作](images/client/大纲操作.png) | ![命令面板](images/client/命令面板.png) |
 
 | Trash | History |
 |:---:|:---:|
-| [images/client/回收站.png] | [images/client/历史版本.png] |
+| ![回收站](images/client/回收站.png) | ![历史版本](images/client/历史版本.png) |
 
 | Settings |
 |:---:|
-| [images/client/设置.png] |
+| ![设置](images/client/设置.png) |
 
 ### V5Notes Admin (Admin console)
 
 | Sign-in (light) | Sign-in (dark) |
 |:---:|:---:|
-| [images/admin/login-light.png] | [images/admin/login-dark.png] |
+| ![login-light](images/admin/login-light.png) | ![login-dark](images/admin/login-dark.png) |
 
 | Dashboard (light) | Dashboard (dark) |
 |:---:|:---:|
-| [images/admin/home-light.png] | [images/admin/home-dark.png] |
+| ![home-light](images/admin/home-light.png) | ![home-dark](images/admin/home-dark.png) |
 
 | Notes | Members |
 |:---:|:---:|
-| [images/admin/notes-light.png] | [images/admin/user-light.png] |
+| ![notes-light](images/admin/notes-light.png) | ![user-light](images/admin/user-light.png) |
 
 | Note history |
 |:---:|
-| [images/admin/his-light.png] |
+| ![his-light](images/admin/his-light.png) |
 
 ## What you can do
 
@@ -360,7 +360,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_pass [http://127.0.0.1:8080/](http://127.0.0.1:8080/);
+        proxy_pass http://127.0.0.1:8080/;
         client_max_body_size 10000m;
     }
 }
@@ -399,7 +399,7 @@ server {
     index index.html;
 
     location /public/v1/ {
-        proxy_pass [http://127.0.0.1:8080](http://127.0.0.1:8080);
+        proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -429,9 +429,10 @@ npm install
 npm run tauri build
 ```
 
-Installers appear under each app's `src-tauri/target/release/bundle/`. In-app updates read `vault-latest.json` (Vault) and `latest.json` (Cloud) from GitHub Releases. If your server's client id or sign-in RSA public key differs from the repository defaults, set these before building:
+Installers appear under each app's `src-tauri/target/release/bundle/`. In-app updates read `vault-latest.json` (Vault) and `latest.json` (Cloud) from GitHub Releases. If your server's client id, sign-in RSA public key, or official server URL differs from the repository defaults, set these before building:
 
 ```bash
+export VITE_OFFICIAL_SERVER='official server API URL'
 export VITE_CLIENT_ID='the client id stored in sys_client'
 export VITE_API_PUBLIC_KEY='the public key paired with the server api-decrypt key'
 ```
@@ -488,6 +489,7 @@ Unset variables fall back to the active profile file. Set passwords and secrets 
 | `V5NOTES_REDIS_HOST` / `PORT` / `PASSWORD` | Redis |
 | `V5NOTES_JWT_SECRET` | JWT signing secret |
 | `V5NOTES_API_DECRYPT_PUBLIC_KEY` / `PRIVATE_KEY` | API encryption key pair, matched by front ends |
+| `VITE_OFFICIAL_SERVER` | Official server API URL baked into the Vault client |
 | `VITE_CLIENT_ID` | Client id matching `sys_client` on the server |
 | `VITE_API_PUBLIC_KEY` | Public key the client uses to encrypt sign-in |
 
