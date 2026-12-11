@@ -1,4 +1,4 @@
-import { DEFAULT_CLIENT_ID, DEFAULT_LOGIN_PUBLIC_KEY, DEVICE_TYPE } from './constants'
+import { DEFAULT_CLIENT_ID, DEVICE_TYPE } from './constants'
 import { encryptLogin } from './loginCrypto'
 import { createRequest, type RequestConnection } from './request'
 import type { AccountPlan } from './quota'
@@ -52,7 +52,11 @@ export async function probeServer(
 }
 
 function publicKey(): string {
-  return import.meta.env.VITE_API_PUBLIC_KEY || DEFAULT_LOGIN_PUBLIC_KEY
+  const key = import.meta.env.VITE_API_PUBLIC_KEY?.trim()
+  if (!key) {
+    throw new Error('未配置登录加密公钥（VITE_API_PUBLIC_KEY），请检查环境配置文件')
+  }
+  return key
 }
 
 /**
@@ -102,7 +106,7 @@ export function createAccountApi(
     refreshSession: () => performRefresh(),
     logout: () => call<void>('/auth/logout', { method: 'POST' }),
     userInfo: async () => (await call<{ user: UserProfile }>('/system/user/getInfo')).user,
-    login: (username: string, password: string) => {
+    login: async (username: string, password: string) => {
       const encrypted = encryptLogin(JSON.stringify({
         tenantId: '000000',
         username,
@@ -120,7 +124,7 @@ export function createAccountApi(
     /** app=vault → justauth.vault-client-address → v5notes-vault:// */
     socialAuthUrl: (source: string) =>
       call<string>(`/auth/binding/${encodeURIComponent(source)}?${new URLSearchParams({ app: 'vault' })}`, {}, false),
-    loginSocial: (body: { source: string; socialCode: string; socialState: string }) => {
+    loginSocial: async (body: { source: string; socialCode: string; socialState: string }) => {
       const encrypted = encryptLogin(JSON.stringify({
         tenantId: '000000',
         clientId: config().clientId,
@@ -140,7 +144,7 @@ export function createAccountApi(
     registerEnabled: async () => Boolean(await call<boolean>('/auth/client/register-enabled', {}, false)),
     sendRegisterCode: (email: string) =>
       call<void>(`/resource/email/code?${new URLSearchParams({ email, scene: 'register' })}`, {}, false),
-    register: (body: { password: string; email: string; emailCode: string }) => {
+    register: async (body: { password: string; email: string; emailCode: string }) => {
       const encrypted = encryptLogin(JSON.stringify(body), publicKey())
       return call<void>(
         '/auth/client/register',

@@ -29,10 +29,8 @@ export const STORAGE_KEYS = {
   socialConsumed: 'v5notes-vault-social-consumed-codes',
 } as const
 
-export const OFFICIAL_SERVER = 'https://v5notes2.v5ai.xin'
+export const OFFICIAL_SERVER = (
+  import.meta.env.VITE_OFFICIAL_SERVER || 'https://v5notes-api.v5ai.xin'
+).trim().replace(/\/+$/, '')
 
 export const SOCIAL_CALLBACK_PATH = '/social-callback'
-
-/** 与 Cloud 共用同一登录公钥时可覆盖；缺省与 client2 一致。 */
-export const DEFAULT_LOGIN_PUBLIC_KEY =
-  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu0QumTTAkPSiGQ75RZqpCvpJDWDspRoacrIHdWUbj5SGRcPfHh3QcGh7cQ1nm40sWwfb3jdO1g7yP/smEx4vXn4mjqpztrt5RbYoZlZ2AAAxI6Uxj522NUEWYVBpWqzqxnGw/w2wtfKTd/HSyZi/zXeRONF4G4aH4zCLxsFYKjeemz1y0eLKg8Cfx2dqUffU3yxNf4N7tilthgxw6XSKABjB488CpJMYelDWrtw6W+5c6HaBAYMQfJM2PJqjTnndGokJDS3mGp33Laba+lZeZtf8vt0bYW6rKuLtoqY0pQ0yLvmgty7JvhacInYUQzI7RleMXSGXhVKmK/MFA2dpvwIDAQAB'

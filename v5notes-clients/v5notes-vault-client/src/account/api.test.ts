@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAccountApi } from './api'
 import { DEVICE_TYPE } from './constants'
 
@@ -9,6 +9,11 @@ vi.mock('./loginCrypto', () => ({
 describe('createAccountApi', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    vi.stubEnv('VITE_API_PUBLIC_KEY', 'test-public-key')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it('sends deviceType=vault_client on password login', async () => {
@@ -100,5 +105,17 @@ describe('createAccountApi', () => {
       emailCode: '482910',
     })).resolves.toBeNull()
     expect(transport).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws a clear error when VITE_API_PUBLIC_KEY is missing', async () => {
+    vi.stubEnv('VITE_API_PUBLIC_KEY', '')
+    const transport = vi.fn()
+    const api = createAccountApi(
+      () => ({ server: 'https://example.test', clientId: 'vault-client', token: '', refreshToken: '' }),
+      () => {},
+      transport as unknown as typeof fetch,
+    )
+    await expect(api.login('alice', 'Secret1!')).rejects.toThrow('未配置登录加密公钥（VITE_API_PUBLIC_KEY）')
+    expect(transport).not.toHaveBeenCalled()
   })
 })
