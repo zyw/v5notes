@@ -1,5 +1,7 @@
 # V5Notes 服务端部署手册
 
+> 首次部署推荐从《[安装手册](install.md)》开始：它按部署对象给出完整的 Docker Compose、第三方登录落地页、公开阅读站与上线检查流程。本手册补充独立进程部署、PostgreSQL 切换与备份细节。
+
 V5Notes 服务端同时支撑 **V5Notes Vault（本地优先同步、分享与整站发布）**、**V5Notes Cloud（纯云端笔记）** 以及 **V5Notes Admin（管理后台）**。所有数据库表均由后端启动时的 **Flyway** 自动创建和升级（内置 MySQL 与 PostgreSQL 双套方言脚本，无需手工导入旧版 SQL）。
 
 ## 1. 部署架构与环境要求
@@ -36,7 +38,7 @@ V5Notes 服务端同时支撑 **V5Notes Vault（本地优先同步、分享与�
 
 ## 5. 部署公开阅读站（v5notes-publish）
 
-如需使用 V5Notes Vault 的 **单篇笔记分享** 与 **知识库整站发布** 功能，请一并部署 `v5notes-publish`：
+如需使用 V5Notes Vault 的 **单篇笔记分享** 与 **知识库整站发布** 功能，请一并部署 `v5notes-publish`（详细步骤与 Nginx 配置见《[安装手册](install.md)》第 5 节）：
 
 1. 进入 `v5notes-clients/v5notes-publish` 执行 `pnpm install` 与 `pnpm build`；
 2. 将 `dist/` 托管至独立分享域名；

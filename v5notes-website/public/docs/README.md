@@ -20,7 +20,9 @@
 
 ### 一、用户使用手册
 
-1. **[V5Notes Vault 客户端使用手册（核心）](guide/vault-client.md)**
+1. **[用户手册（总纲）](guide/user.md)**
+   产品体系与角色、三类用户快速上手路径、账号与服务器切换、写作与同步核心流程、分享发布、管理员日常治理与备份策略。
+2. **[V5Notes Vault 客户端使用手册（核心）](guide/vault-client.md)**
    本地库结构、多库与云端库管理、v5md 编辑器与图表/思维导图、跨库全局搜索、AI 助手与 MCP、云同步与多端副本、单篇分享与整站发布、主题外观与备份迁移。
 2. **[V5Notes Cloud 客户端（v5notes-client2）使用手册](guide/cloud-client.md)**
    服务器连接与账号登录、目录树与笔记管理、所见即所得/源码/预览三模式、历史版本与 30 天回收站、本地草稿防丢与导出设置。
@@ -29,7 +31,9 @@
 
 ### 二、用户部署手册
 
-1. **[服务端部署手册](deploy/server.md)**
+1. **[安装手册](deploy/install.md)**
+   Docker Compose 一键部署（后端 + 数据库 + 管理后台）、第三方登录落地页（`v5notes-oauth-landing`）部署与 OAuth 回调登记、公开阅读站（`v5notes-publish`）部署、PostgreSQL 切换、上线检查清单、备份恢复与故障排查。
+2. **[服务端部署手册](deploy/server.md)**
    Docker Compose 一键部署、Jar + systemd + Nginx 生产部署、PostgreSQL 数据库切换、公开阅读站（`v5notes-publish`）部署、环境变量参考、备份恢复与上线安全检查。
 2. **[客户端安装与接入指南](deploy/client.md)**
    Vault 客户端（macOS / Windows / Linux）安装与服务器模式切换（官方云服务 / 自部署）、Cloud 客户端安装与自编译接入配置、应用内更新与故障排查。
@@ -37,7 +41,7 @@
 ### 三、用户开发手册
 
 1. **[二次开发手册](dev/secondary-dev.md)**
-   多模块源码结构、本地联调环境搭建、后端 Flyway 双库迁移与接口规范、前端与 Tauri 客户端扩展规范、三语国际化（i18n）约定。
+   多模块源码结构与后端分层、本地联调环境搭建、Flyway 双库方言迁移、接口路径与多端认证约定、雪花 ID 字符串化、接口加解密、新增第三方登录平台、Tauri 客户端与阅读站开发规范、API 文档与测试约定。
 2. **[Vault 插件与主题开发手册](dev/vault-plugin.md)**
    三层数据模型、脚手架快速创建、宿主生命周期与权限体系、`App` API 与自定义编辑器（`editor:provide`）、Markdown 块扩展（`editor:extend`）、社区主题开发、打包安装与市场分发。
 
