@@ -444,7 +444,17 @@ jobs:
 
           asset_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/vault-latest.json"
           echo "校验附件地址: $asset_url"
-          curl -fsSL "$asset_url" -o /tmp/remote-vault-latest.json
+          # 附件刚上传时 CDN 传播有延迟，重试避开 404。
+          ok=0
+          for _ in 1 2 3 4 5 6; do
+            if curl -fsSL "$asset_url" -o /tmp/remote-vault-latest.json; then ok=1; break; fi
+            echo "附件暂未可读（CDN 传播延迟），5 秒后重试…" >&2
+            sleep 5
+          done
+          if [ "$ok" != 1 ]; then
+            echo "附件 $asset_url 持续 404，上传可能失败。" >&2
+            exit 1
+          fi
           if ! diff -u dist/vault-latest.json /tmp/remote-vault-latest.json; then
             echo "线上附件与本地生成的清单不一致。" >&2
             exit 1
