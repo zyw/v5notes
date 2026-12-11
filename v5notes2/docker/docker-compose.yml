@@ -1,12 +1,12 @@
 # v5notes2 部署：MySQL + Redis + API + 管理后台。
-# 库表由 API 启动时的 Flyway 创建，不要再手工导入 script/sql。
+# 库表由 API 启动时的 Flyway 自动创建与升级，不要再手工导入 script/sql。
 #
 # 构建产物：
 #   cd v5notes2 && mvn -DskipTests package
 #   cd v5notes-admin2 && pnpm install && pnpm build
 # 启动：
 #   cd v5notes2/docker && docker compose up -d --build
-# 可选：复制 env.example 为 .env 后修改密码。
+# 生产配置：复制 env.example 为 .env 并按需修改密码、密钥、OAuth、邮件与对象存储参数。
 
 services:
   mysql:
@@ -37,11 +37,11 @@ services:
     image: redis:7.4.1
     environment:
       TZ: Asia/Shanghai
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-ruoyi123}
+      REDIS_PASSWORD: ${V5NOTES_REDIS_PASSWORD:-ruoyi123}
     command:
       - redis-server
       - --requirepass
-      - ${REDIS_PASSWORD:-ruoyi123}
+      - ${V5NOTES_REDIS_PASSWORD:-ruoyi123}
       - --appendonly
       - "yes"
     volumes:
@@ -66,19 +66,28 @@ services:
     volumes:
       - ./uploadfile:/root/v5notes/upload
       - ./logs:/app/logs
+    # 自动透传 .env 中取消注释的 V5NOTES_* / VAULT_STORAGE_* 变量（.env 不存在时忽略）
+    env_file:
+      - path: .env
+        required: false
     environment:
       TZ: Asia/Shanghai
       SPRING_PROFILES_ACTIVE: prod
+      JAVA_OPTS: "${JAVA_OPTS:--Xms512m -Xmx512m}"
+      # 数据库方言与连接（容器内默认指向 mysql 服务，避免回落到 application-prod.yml 中的 localhost）
       V5NOTES_DB_DIALECT: ${V5NOTES_DB_DIALECT:-mysql}
-      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_URL: "${MASTER_DATASOURCE_URL:-jdbc:mysql://mysql:3306/v5notes2?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true}"
-      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_USERNAME: ${MASTER_DATASOURCE_USERNAME:-root}
-      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_PASSWORD: "${MASTER_DATASOURCE_PASSWORD:-root123#}"
-      SPRING_DATA_REDIS_HOST: ${REDIS_HOST:-redis}
-      SPRING_DATA_REDIS_PORT: ${REDIS_CONTAINER_PORT:-6379}
-      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-ruoyi123}
+      V5NOTES_DATASOURCE_MYSQL_URL: "${V5NOTES_DATASOURCE_MYSQL_URL:-jdbc:mysql://mysql:3306/v5notes2?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=Asia/Shanghai&autoReconnect=true&rewriteBatchedStatements=true&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true}"
+      V5NOTES_DATASOURCE_MYSQL_USERNAME: ${V5NOTES_DATASOURCE_MYSQL_USERNAME:-root}
+      V5NOTES_DATASOURCE_MYSQL_PASSWORD: "${V5NOTES_DATASOURCE_MYSQL_PASSWORD:-root123#}"
+      # Redis 连接（容器内默认指向 redis 服务）
+      V5NOTES_REDIS_HOST: ${V5NOTES_REDIS_HOST:-redis}
+      V5NOTES_REDIS_PORT: ${V5NOTES_REDIS_PORT:-6379}
+      V5NOTES_REDIS_DATABASE: ${V5NOTES_REDIS_DATABASE:-0}
+      V5NOTES_REDIS_PASSWORD: ${V5NOTES_REDIS_PASSWORD:-ruoyi123}
+      # JustAuth 第三方登录回调基址（管理端 / Cloud 客户端 / Vault 客户端）
       V5NOTES_JUSTAUTH_ADDRESS: ${V5NOTES_JUSTAUTH_ADDRESS:-http://localhost:80}
       V5NOTES_JUSTAUTH_CLIENT_ADDRESS: ${V5NOTES_JUSTAUTH_CLIENT_ADDRESS:-http://localhost:1420}
-      JAVA_OPTS: "${JAVA_OPTS:--Xms512m -Xmx512m}"
+      V5NOTES_JUSTAUTH_VAULT_CLIENT_ADDRESS: ${V5NOTES_JUSTAUTH_VAULT_CLIENT_ADDRESS:-http://localhost:1420}
     depends_on:
       mysql:
         condition: service_healthy

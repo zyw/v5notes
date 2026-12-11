@@ -62,20 +62,21 @@ MYSQL_DATABASE=v5notes2
 MYSQL_ROOT_PASSWORD="root123#"      # 生产请改强密码
 MYSQL_PORT=3306                      # 不需要从宿主机直连数据库时可注释掉
 
-REDIS_PASSWORD=ruoyi123              # 生产请改强密码
 REDIS_PORT=6379
-
 API_PORT=8080                        # 后端 API 对外端口
 ADMIN_PORT=8988                      # 管理后台对外端口
 JAVA_OPTS=-Xms512m -Xmx512m
 
 # 容器内服务名固定为 mysql、redis，不要改成 localhost
-MASTER_DATASOURCE_URL=jdbc:mysql://mysql:3306/v5notes2?...
-MASTER_DATASOURCE_USERNAME=root
-MASTER_DATASOURCE_PASSWORD="root123#"
-V5NOTES_DB_DIALECT=mysql             # 切换 PostgreSQL 时改为 postgresql 并改用 pg 驱动配置
+V5NOTES_DB_DIALECT=mysql             # 切换 PostgreSQL 时改为 postgresql 并配置 POSTGRESQL_* 参数
+V5NOTES_DATASOURCE_MYSQL_URL=jdbc:mysql://mysql:3306/v5notes2?...
+V5NOTES_DATASOURCE_MYSQL_USERNAME=root
+V5NOTES_DATASOURCE_MYSQL_PASSWORD="root123#"
+V5NOTES_REDIS_HOST=redis
+V5NOTES_REDIS_PASSWORD=ruoyi123      # 生产请改强密码
 
-# 第三方登录回调基址（见第 4 节）
+# 生产安全密钥、第三方登录（含 Vault 回调）、邮件通知与 Vault OSS 直传见 env.example
+# V5NOTES_JWT_SECRET=...
 # V5NOTES_JUSTAUTH_ADDRESS=https://admin.example.com
 # V5NOTES_JUSTAUTH_CLIENT_ADDRESS=https://oauth.example.com
 # V5NOTES_JUSTAUTH_VAULT_CLIENT_ADDRESS=https://oauth.example.com
@@ -116,7 +117,7 @@ Compose 一键拉起 4 个容器：
 Compose 默认使用 MySQL。切换 PostgreSQL：
 
 1. 将 Compose 中的 `mysql` 服务替换为 `postgres:15+`（或在已有 PostgreSQL 实例中创建空库 `v5notes2`）；
-2. `.env` 中设置 `V5NOTES_DB_DIALECT=postgresql`，并将 `MASTER_DATASOURCE_URL` 等改为 PostgreSQL 连接串与账户；
+2. `.env` 中设置 `V5NOTES_DB_DIALECT=postgresql`，并取消 `V5NOTES_DATASOURCE_POSTGRESQL_URL/USERNAME/PASSWORD` 注释填入 PostgreSQL 连接串与账户；
 3. 启动后端后，Flyway 自动执行 `db/migration/postgresql/` 目录下的全部方言脚本（**切勿将 MySQL 脚本导入 PostgreSQL**）。
 
 独立进程部署同理：方言开关 `V5NOTES_DB_DIALECT` 同时决定 Flyway 迁移目录与数据源取哪组连接参数，未被选中的方言不会建池、不会连接。

@@ -1,0 +1,34 @@
+# 仅包含 v5notes2-api 主服务（适用于外部已有 MySQL/PostgreSQL 与 Redis 的部署场景）。
+# 库表由 API 启动时的 Flyway 自动创建与升级，不要再手工导入 script/sql。
+#
+# 使用步骤：
+#   1. 构建后端制品：cd v5notes2 && mvn -DskipTests package
+#   2. 准备环境变量：cd v5notes2/docker && cp env.example .env
+#      将 .env 中的 V5NOTES_DATASOURCE_MYSQL_URL / V5NOTES_REDIS_HOST（或 PostgreSQL 配置）
+#      改为外部数据库与 Redis 地址（宿主机部署可用 host.docker.internal，不要写 localhost）
+#   3. 启动服务：docker compose -f docker-compose.api.yml up -d --build
+
+services:
+  v5notes2-api:
+    container_name: v5notes2-server
+    build:
+      context: ..
+      dockerfile: docker/server/Dockerfile
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - ./uploadfile:/root/v5notes/upload
+      - ./logs:/app/logs
+    # Linux 宿主机部署中间件时可通过 host.docker.internal 访问宿主机端口
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # 所有数据源、Redis、密钥、OAuth、邮件与 Vault OSS/CDN 配置均从 .env 注入
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: prod
+      JAVA_OPTS: "${JAVA_OPTS:--Xms512m -Xmx512m}"
+      V5NOTES_DB_DIALECT: ${V5NOTES_DB_DIALECT:-mysql}
+    restart: unless-stopped
