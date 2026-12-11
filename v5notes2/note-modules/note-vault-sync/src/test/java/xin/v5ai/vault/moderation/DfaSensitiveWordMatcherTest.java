@@ -119,13 +119,13 @@ class DfaSensitiveWordMatcherTest {
         };
 
         CompositeVaultContentModerationService reviewOnly = new CompositeVaultContentModerationService(
-            List.of(reviewProvider, failingProvider), null);
+            List.of(reviewProvider, failingProvider));
         ModerationResult r1 = reviewOnly.moderate(ModerationRequest.ofText("share", 1L, "t", "body"));
         assertTrue(r1.requiresReview());
         assertEquals("cloud-review", r1.provider());
 
         CompositeVaultContentModerationService withBlock = new CompositeVaultContentModerationService(
-            List.of(blockProvider, reviewProvider, failingProvider), null);
+            List.of(blockProvider, reviewProvider, failingProvider));
         ModerationResult r2 = withBlock.moderate(ModerationRequest.ofText("share", 1L, "t", "body"));
         assertTrue(r2.isBlocked());
         assertEquals("cloud-block", r2.provider());

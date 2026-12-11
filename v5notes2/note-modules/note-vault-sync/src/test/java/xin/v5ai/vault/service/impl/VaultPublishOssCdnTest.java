@@ -1,5 +1,9 @@
 package xin.v5ai.vault.service.impl;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -9,6 +13,7 @@ import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.VaultAssetUploadPending;
 import xin.v5ai.vault.domain.VaultPublishAsset;
+import xin.v5ai.vault.domain.VaultPublishDailyStat;
 import xin.v5ai.vault.domain.VaultPublishSite;
 import xin.v5ai.vault.domain.VaultShareNote;
 import xin.v5ai.vault.domain.bo.VaultPublishAssetCommitBo;
@@ -37,6 +42,15 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class VaultPublishOssCdnTest {
+
+    @BeforeAll
+    static void initTableInfo() {
+        MybatisConfiguration cfg = new MybatisConfiguration();
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultPublishAsset.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultPublishDailyStat.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultShareNote.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultAssetUploadPending.class);
+    }
 
     private static final Long USER_ID = 101L;
     private static final Long SITE_ID = 505L;
@@ -193,7 +207,7 @@ class VaultPublishOssCdnTest {
 
         VaultBusinessException ex = assertThrows(VaultBusinessException.class,
             () -> service.commitPublishAsset(USER_ID, commitBo));
-        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getBusinessCode());
         assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
         verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", expectedKey);
     }
@@ -441,7 +455,7 @@ class VaultPublishOssCdnTest {
 
         VaultBusinessException ex = assertThrows(VaultBusinessException.class,
             () -> service.patchShare(USER_ID, 710L, pwdBo));
-        assertEquals(VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE, ex.getBusinessCode());
         verify(publishAssetMapper, never()).update(isNull(), any());
         verify(assetStorage, never()).deleteFromBucket(any(), any(), any());
     }
@@ -486,7 +500,7 @@ class VaultPublishOssCdnTest {
 
         VaultBusinessException ex = assertThrows(VaultBusinessException.class,
             () -> service.commitPublishAsset(USER_ID, commitBo));
-        assertEquals(VaultErrorCodes.ASSET_MIME_NOT_ALLOWED, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.ASSET_MIME_NOT_ALLOWED, ex.getBusinessCode());
         assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
         verify(pendingMapper).updateById(pending);
         verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", expectedKey);

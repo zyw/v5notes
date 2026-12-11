@@ -23,7 +23,11 @@ public class CacheUtils {
      * @return 缓存值
      */
     public static <T> T get(String cacheNames, Object key) {
-        Cache.ValueWrapper wrapper = getRequiredCache(cacheNames).get(key);
+        Cache cache = getRequiredCache(cacheNames);
+        if (cache == null) {
+            return null;
+        }
+        Cache.ValueWrapper wrapper = cache.get(key);
         return wrapper != null ? (T) wrapper.get() : null;
     }
 
@@ -35,7 +39,11 @@ public class CacheUtils {
      * @param value      缓存值
      */
     public static void put(String cacheNames, Object key, Object value) {
-        getRequiredCache(cacheNames).put(key, value);
+        Cache cache = getRequiredCache(cacheNames);
+        if (cache == null) {
+            return;
+        }
+        cache.put(key, value);
     }
 
     /**
@@ -45,7 +53,11 @@ public class CacheUtils {
      * @param key        缓存key
      */
     public static void evict(String cacheNames, Object key) {
-        getRequiredCache(cacheNames).evict(key);
+        Cache cache = getRequiredCache(cacheNames);
+        if (cache == null) {
+            return;
+        }
+        cache.evict(key);
     }
 
     /**
@@ -54,17 +66,25 @@ public class CacheUtils {
      * @param cacheNames 缓存组名称
      */
     public static void clear(String cacheNames) {
-        getRequiredCache(cacheNames).clear();
+        Cache cache = getRequiredCache(cacheNames);
+        if (cache == null) {
+            return;
+        }
+        cache.clear();
     }
 
     /**
      * 获取必需存在的缓存实例。
      *
      * @param cacheNames 缓存组名称
-     * @return 缓存实例
+     * @return 缓存实例；无 Spring 容器（单元测试 / 极早启动阶段）时返回 null，调用方静默跳过
      */
     private static Cache getRequiredCache(String cacheNames) {
-        Cache cache = CacheManagerHolder.CACHE_MANAGER.getCache(cacheNames);
+        CacheManager cacheManager = CacheManagerHolder.CACHE_MANAGER;
+        if (cacheManager == null) {
+            return null;
+        }
+        Cache cache = cacheManager.getCache(cacheNames);
         if (cache == null) {
             throw new IllegalArgumentException("Cache '" + cacheNames + "' does not exist.");
         }
@@ -72,13 +92,21 @@ public class CacheUtils {
     }
 
     /**
-     * 延迟持有 Spring Cache 管理器。
+     * 延迟持有 Spring Cache 管理器；容器未就绪时保持 null，避免静态初始化炸掉整个类。
      */
     private static class CacheManagerHolder {
         /**
          * Spring Cache 管理器。
          */
-        private static final CacheManager CACHE_MANAGER = SpringUtils.getBean(CacheManager.class);
+        private static final CacheManager CACHE_MANAGER = resolveCacheManager();
+
+        private static CacheManager resolveCacheManager() {
+            try {
+                return SpringUtils.getBean(CacheManager.class);
+            } catch (Exception e) {
+                return null;
+            }
+        }
     }
 
 }

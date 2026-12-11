@@ -1,5 +1,9 @@
 package xin.v5ai.vault.service.impl;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -31,6 +35,14 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class VaultAssetDirectUploadTest {
+
+    @BeforeAll
+    static void initTableInfo() {
+        MybatisConfiguration cfg = new MybatisConfiguration();
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultAssetUploadPending.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultAssetRef.class);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(cfg, ""), VaultSpace.class);
+    }
 
     private static final Long USER_ID = 1001L;
     private static final Long VAULT_ID = 2002L;
@@ -165,8 +177,8 @@ class VaultAssetDirectUploadTest {
         when(storage.statObject(CONFIG_ID, "v5-sync-private", key))
             .thenReturn(new VaultAssetStorage.StoredObjectStat(true, 2048L, "\"etag-123\""));
         when(storage.registerDirectObject(USER_ID, VAULT_ID, CONFIG_ID, key, HASH, 2048L, "image/png", "photo.png"))
-            .thenReturn(new VaultStoredObject("777", key, CONFIG_ID, HASH, 2048L, "image/png"));
-        when(storage.capability()).thenReturn(VaultAssetCapability.s3());
+            .thenReturn(new VaultStoredObject("777", CONFIG_ID, key, HASH, 2048L, "image/png"));
+        when(storage.capability()).thenReturn(VaultAssetCapability.of(VaultAssetCapability.BACKEND_S3, 25L * 1024 * 1024));
 
         VaultAssetCommitBo commitBo = new VaultAssetCommitBo();
         commitBo.setUploadId(presignVo.getUploadId());
@@ -177,7 +189,7 @@ class VaultAssetDirectUploadTest {
         assertEquals("777", result.assetId());
         assertEquals(HASH, result.sha256());
         assertEquals(2048L, result.sizeBytes());
-        assertFalse(result.deduplicated());
+        assertFalse(result.deduped());
         assertEquals(VaultAssetUploadPending.STATUS_COMMITTED, pending.getStatus());
         verify(pendingMapper).update(isNull(), any());
     }
@@ -205,7 +217,7 @@ class VaultAssetDirectUploadTest {
 
         VaultBusinessException ex = assertThrows(VaultBusinessException.class,
             () -> service.commitDirectUpload(USER_ID, VAULT_ID, bo));
-        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getBusinessCode());
         assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
         verify(storage).deleteFromBucket(CONFIG_ID, "v5-sync-private", key);
     }
@@ -235,14 +247,14 @@ class VaultAssetDirectUploadTest {
         committedRef.setSizeBytes(2048L);
         committedRef.setMimeType("image/png");
         when(refMapper.selectOne(any())).thenReturn(committedRef);
-        when(storage.capability()).thenReturn(VaultAssetCapability.s3());
+        when(storage.capability()).thenReturn(VaultAssetCapability.of(VaultAssetCapability.BACKEND_S3, 25L * 1024 * 1024));
 
         VaultAssetCommitBo bo = new VaultAssetCommitBo();
         bo.setUploadId("u-race");
 
         IVaultAssetService.StoredResult result = service.commitDirectUpload(USER_ID, VAULT_ID, bo);
         assertEquals("999", result.assetId());
-        assertTrue(result.deduplicated());
+        assertTrue(result.deduped());
         verify(storage, never()).registerDirectObject(any(), any(), any(), any(), any(), anyLong(), any(), any());
     }
 
@@ -268,7 +280,7 @@ class VaultAssetDirectUploadTest {
 
         VaultBusinessException ex = assertThrows(VaultBusinessException.class,
             () -> service.commitDirectUpload(USER_ID, VAULT_ID, bo));
-        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.HASH_MISMATCH, ex.getBusinessCode());
         assertEquals(VaultAssetUploadPending.STATUS_ABORTED, pending.getStatus());
         verify(storage).deleteFromBucket(CONFIG_ID, "v5-sync-private", key);
     }
@@ -386,7 +398,7 @@ class VaultAssetDirectUploadTest {
         VaultBusinessException ex = assertThrows(VaultBusinessException.class,
             () -> service.presignUpload(USER_ID, VAULT_ID, bo));
         assertEquals(402, ex.getHttpStatus());
-        assertEquals(VaultErrorCodes.QUOTA_EXCEEDED, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.QUOTA_EXCEEDED, ex.getBusinessCode());
         verify(pendingMapper, never()).insert(any(VaultAssetUploadPending.class));
     }
 

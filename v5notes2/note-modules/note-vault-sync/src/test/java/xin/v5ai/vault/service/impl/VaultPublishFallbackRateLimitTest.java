@@ -67,7 +67,7 @@ class VaultPublishFallbackRateLimitTest {
             () -> service.enforceFallbackSlidingWindow("k1", 2, 1_000L, t0 + 900L, "too fast")
         );
         assertEquals(429, ex.getHttpStatus());
-        assertEquals(VaultErrorCodes.RATE_LIMITED, ex.getErrorCode());
+        assertEquals(VaultErrorCodes.RATE_LIMITED, ex.getBusinessCode());
 
         // Past the 1000ms window from t0, the oldest entry expires and the request succeeds.
         assertDoesNotThrow(() -> service.enforceFallbackSlidingWindow("k1", 2, 1_000L, t0 + 1_001L, "too fast"));

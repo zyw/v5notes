@@ -193,6 +193,13 @@ public class VaultPublicReadController {
                     HttpRange range = ranges.get(0);
                     long start = range.getRangeStart(totalLength);
                     long end = range.getRangeEnd(totalLength);
+                    // RFC 9110：起点超出资源长度属于不满足的范围，返回 416 而不是整文件 200。
+                    if (start >= totalLength) {
+                        return ResponseEntity.status(org.springframework.http.HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                            .header("X-Content-Type-Options", "nosniff")
+                            .header(HttpHeaders.CONTENT_RANGE, "bytes */" + totalLength)
+                            .build();
+                    }
                     if (start >= 0 && start <= end && end < totalLength) {
                         long sliceLength = end - start + 1;
                         StreamingResponseBody body = outputStream -> {
