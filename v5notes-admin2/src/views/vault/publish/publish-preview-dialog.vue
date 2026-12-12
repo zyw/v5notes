@@ -28,7 +28,7 @@
         <div v-else-if="meta.content" class="markdown-box" aria-readonly="true">
           <V5Editor
             :key="previewKey"
-            :model-value="meta.content"
+            :model-value="renderedContent"
             :locale="v5mdLocale"
             :theme="v5mdTheme"
             :editable="false"
@@ -108,6 +108,11 @@ const { proxy } = getCurrentInstance() as ComponentInternalInstance;
 const loading = ref(false);
 const reviewBusy = ref(false);
 const assets = ref<VaultAdminPublishAsset[]>([]);
+const renderedContent = ref('');
+const assetRev = ref(0);
+let activeObjectUrls: string[] = [];
+let loadSeq = 0;
+
 const meta = ref<{
   title: string;
   path: string;
@@ -134,8 +139,8 @@ const reviewLabel = (status?: string) => {
 
 const dialogTitle = computed(() => meta.value?.title || t('vault.publish.previewTitle'));
 const isMindMapContent = computed(() => isMindMapPath(meta.value?.path));
-const previewKey = computed(() =>
-  `${props.mode}:${props.shareId ?? ''}:${props.siteId ?? ''}:${props.pageId ?? ''}:${meta.value?.contentHash ?? ''}`
+const previewKey = computed(
+  () => `${props.mode}:${props.shareId ?? ''}:${props.siteId ?? ''}:${props.pageId ?? ''}:${meta.value?.contentHash ?? ''}:${assetRev.value}`
 );
 
 const formatBytes = (value?: number) => {
@@ -151,13 +156,162 @@ const formatBytes = (value?: number) => {
   return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[idx]}`;
 };
 
+const revokeActiveObjectUrls = () => {
+  for (const url of activeObjectUrls) {
+    URL.revokeObjectURL(url);
+  }
+  activeObjectUrls = [];
+};
+
+const safeDecodePath = (raw: string): string => {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+};
+
+const resolveRelativePath = (baseRelPath: string | undefined, target: string): string => {
+  const cleanTarget = safeDecodePath(target.split('#')[0].split('?')[0].trim()).replace(/\\/g, '/');
+  if (!cleanTarget) return '';
+  if (cleanTarget.startsWith('/')) return cleanTarget.replace(/^\/+/, '');
+  const dirParts = (baseRelPath || '').replace(/\\/g, '/').split('/').slice(0, -1);
+  const stack = [...dirParts];
+  for (const seg of cleanTarget.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (stack.length > 0) stack.pop();
+    } else {
+      stack.push(seg);
+    }
+  }
+  return stack.join('/');
+};
+
+const isExternalUrl = (raw: string): boolean => /^(?:https?:|data:|blob:|\/)/i.test(raw.trim());
+
+const findMatchingAsset = (
+  target: string,
+  baseRelPath: string | undefined,
+  candidateAssets: VaultAdminPublishAsset[]
+): VaultAdminPublishAsset | undefined => {
+  if (!target || isExternalUrl(target) || candidateAssets.length === 0) return undefined;
+  const decodedTarget = safeDecodePath(target.split('#')[0].split('?')[0].trim()).replace(/\\/g, '/');
+  if (!decodedTarget) return undefined;
+  const resolved = resolveRelativePath(baseRelPath, decodedTarget);
+  const fileName = resolved.split('/').pop() || decodedTarget;
+  return (
+    candidateAssets.find((a) => a.relPath === resolved) ||
+    candidateAssets.find((a) => a.relPath === decodedTarget) ||
+    candidateAssets.find((a) => a.relPath === target) ||
+    candidateAssets.find((a) => a.relPath.endsWith(`/${fileName}`) || a.relPath === fileName)
+  );
+};
+
+const splitImageTargetAndSuffix = (rawHref: string): { href: string; suffix: string } => {
+  const trimmed = rawHref.trim();
+  if (trimmed.startsWith('<') && trimmed.includes('>')) {
+    const closeIdx = trimmed.indexOf('>');
+    return {
+      href: trimmed.slice(1, closeIdx).trim(),
+      suffix: trimmed.slice(closeIdx + 1)
+    };
+  }
+  const suffixIdx = trimmed.search(/\s+(?:["']|=(?:\d+%?x\d*%?|\d*%?x\d+%?)(?:\s|$))/i);
+  if (suffixIdx > 0) {
+    return {
+      href: trimmed.slice(0, suffixIdx).trim(),
+      suffix: trimmed.slice(suffixIdx)
+    };
+  }
+  return { href: trimmed, suffix: '' };
+};
+
+const resolveMarkdownAssets = async (
+  rawMarkdown: string,
+  baseRelPath: string | undefined,
+  candidateAssets: VaultAdminPublishAsset[],
+  seq: number
+): Promise<string> => {
+  if (!rawMarkdown || candidateAssets.length === 0) {
+    return rawMarkdown;
+  }
+
+  const matchedAssets = new Map<string, VaultAdminPublishAsset>();
+  const collect = (rawTarget: string) => {
+    const hit = findMatchingAsset(rawTarget, baseRelPath, candidateAssets);
+    if (hit) {
+      matchedAssets.set(hit.assetId, hit);
+    }
+  };
+
+  for (const m of rawMarkdown.matchAll(/!\[[^\]]*\]\(([^)\n]+)\)/g)) {
+    const { href } = splitImageTargetAndSuffix(m[1]);
+    collect(href);
+  }
+  for (const m of rawMarkdown.matchAll(/!\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|[^\]]*)?\]\]/g)) {
+    collect(m[1].trim());
+  }
+
+  if (matchedAssets.size === 0) {
+    return rawMarkdown;
+  }
+
+  const blobUrlByAssetId = new Map<string, string>();
+  const createdUrls: string[] = [];
+  await Promise.allSettled(
+    Array.from(matchedAssets.values()).map(async (asset) => {
+      try {
+        const blob = (await downloadVaultPublishAssetBlob(asset.assetId)) as unknown as Blob;
+        const url = URL.createObjectURL(blob);
+        createdUrls.push(url);
+        blobUrlByAssetId.set(asset.assetId, url);
+      } catch {
+        // 单个附件拉取失败时不阻断正文预览
+      }
+    })
+  );
+
+  if (seq !== loadSeq) {
+    for (const url of createdUrls) {
+      URL.revokeObjectURL(url);
+    }
+    return rawMarkdown;
+  }
+
+  activeObjectUrls.push(...createdUrls);
+
+  let rewritten = rawMarkdown.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (full, alt: string, rawHref: string) => {
+    const { href, suffix } = splitImageTargetAndSuffix(rawHref);
+    const hit = findMatchingAsset(href, baseRelPath, candidateAssets);
+    const blobUrl = hit ? blobUrlByAssetId.get(hit.assetId) : undefined;
+    if (!blobUrl) return full;
+    return `![${alt}](${blobUrl}${suffix})`;
+  });
+
+  rewritten = rewritten.replace(/!\[\[([^\]|#\n]+)(?:#[^\]|\n]+)?(?:\|([^\]]*))?\]\]/g, (full, target: string, alias?: string) => {
+    const hit = findMatchingAsset(target.trim(), baseRelPath, candidateAssets);
+    const blobUrl = hit ? blobUrlByAssetId.get(hit.assetId) : undefined;
+    if (!blobUrl) return full;
+    const alt = (alias || target).trim();
+    return `![${alt}](${blobUrl})`;
+  });
+
+  return rewritten;
+};
+
 const load = async () => {
+  const seq = ++loadSeq;
+  revokeActiveObjectUrls();
   loading.value = true;
   meta.value = null;
   assets.value = [];
+  renderedContent.value = '';
   try {
+    let previewAssets: VaultAdminPublishAsset[] = [];
     if (props.mode === 'share' && props.shareId) {
       const res = await getVaultShareContent(props.shareId);
+      if (seq !== loadSeq) return;
       const data = res.data;
       meta.value = {
         title: data.title,
@@ -171,8 +325,10 @@ const load = async () => {
         reviewRemark: data.reviewRemark
       };
       assets.value = data.assets || [];
+      previewAssets = assets.value;
     } else if (props.mode === 'page' && props.siteId && props.pageId) {
       const res = await getVaultSitePageContent(props.siteId, props.pageId);
+      if (seq !== loadSeq) return;
       const data = res.data;
       meta.value = {
         title: data.title,
@@ -183,9 +339,18 @@ const load = async () => {
         contentHash: data.contentHash,
         content: data.content
       };
+      previewAssets = data.assets || [];
+    }
+    if (meta.value?.content && !isMindMapPath(meta.value.path)) {
+      renderedContent.value = await resolveMarkdownAssets(meta.value.content, meta.value.path, previewAssets, seq);
+      if (seq === loadSeq) {
+        assetRev.value += 1;
+      }
     }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 };
 
@@ -249,9 +414,19 @@ const downloadAsset = async (raw: any) => {
 watch(
   () => [props.modelValue, props.mode, props.shareId, props.siteId, props.pageId] as const,
   ([open]) => {
-    if (open) load();
+    if (open) {
+      load();
+    } else {
+      ++loadSeq;
+      revokeActiveObjectUrls();
+    }
   }
 );
+
+onBeforeUnmount(() => {
+  ++loadSeq;
+  revokeActiveObjectUrls();
+});
 </script>
 
 <style scoped lang="scss">

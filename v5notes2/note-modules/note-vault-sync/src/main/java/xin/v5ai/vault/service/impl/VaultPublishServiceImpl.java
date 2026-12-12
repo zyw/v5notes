@@ -2647,12 +2647,97 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
             int ttl = storageProperties.effectiveGetExpireSeconds();
             Optional<String> signed = assetStorage.presignGetInBucket(
                 asset.getConfigId(), bucket, asset.getStorageKey(), ttl);
-            return signed.map(url -> new PublicAssetRedirect(url, false));
+            return signed
+                .filter(VaultPublishServiceImpl::isBrowserReachableHttpsUrl)
+                .map(url -> new PublicAssetRedirect(url, false));
         } catch (Exception ex) {
             log.warn("生成公开附件预签名跳转 URL 失败 assetId={}, key={}: {}",
                 asset.getId(), asset.getStorageKey(), ex.getMessage());
             return Optional.empty();
         }
+    }
+
+    /**
+     * 仅当预签名 URL 为公网浏览器可直接访问的 HTTPS 地址时才返回 302 跳转；
+     * 若对象存储配置为内网 IP（如 192.168.x.x）、容器内部主机名或纯 HTTP，
+     * 浏览器会因不可达或 HTTPS Mixed Content 拦截图片，此时回退由后端流式代理输出。
+     */
+    static boolean isBrowserReachableHttpsUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return false;
+        }
+        java.net.URI uri;
+        try {
+            uri = java.net.URI.create(rawUrl.trim());
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            return false;
+        }
+        String host = uri.getHost();
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        String lower = host.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("[") && lower.endsWith("]")) {
+            lower = lower.substring(1, lower.length() - 1);
+        }
+        if ("localhost".equals(lower) || lower.endsWith(".local") || lower.endsWith(".internal")) {
+            return false;
+        }
+        if (isPrivateOrLocalIpLiteral(lower)) {
+            return false;
+        }
+        // 单段主机名（如 Docker 内部服务名 minio）无法被公网浏览器解析
+        return lower.indexOf('.') > 0;
+    }
+
+    private static boolean isPrivateOrLocalIpLiteral(String host) {
+        // IPv4 字面量检查（避免触发 DNS 解析）
+        if (host.matches("^\\d{1,3}(?:\\.\\d{1,3}){3}$")) {
+            String[] parts = host.split("\\.");
+            int a = Integer.parseInt(parts[0]);
+            int b = Integer.parseInt(parts[1]);
+            int c = Integer.parseInt(parts[2]);
+            int d = Integer.parseInt(parts[3]);
+            if (a > 255 || b > 255 || c > 255 || d > 255) {
+                return true;
+            }
+            if (a == 0 || a == 10 || a == 127) {
+                return true;
+            }
+            if (a == 169 && b == 254) {
+                return true;
+            }
+            if (a == 172 && b >= 16 && b <= 31) {
+                return true;
+            }
+            if (a == 192 && b == 168) {
+                return true;
+            }
+            if (a == 100 && b >= 64 && b <= 127) {
+                return true;
+            }
+            return false;
+        }
+        // IPv6 字面量检查
+        if (host.indexOf(':') >= 0) {
+            if ("::1".equals(host) || "::".equals(host)
+                || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
+                return true;
+            }
+            try {
+                java.net.InetAddress addr = java.net.InetAddress.getByName(host);
+                return addr.isAnyLocalAddress()
+                    || addr.isLoopbackAddress()
+                    || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress();
+            } catch (Exception ex) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

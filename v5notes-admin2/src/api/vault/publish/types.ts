@@ -166,6 +166,7 @@ export interface VaultAdminSitePageContent {
   contentHash: string;
   sizeBytes: number;
   content: string;
+  assets?: VaultAdminPublishAsset[];
 }
 
 export interface VaultAdminPublishAssetQuery {

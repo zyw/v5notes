@@ -213,6 +213,9 @@ export function searchPublicSite(
 }
 
 export function buildAssetUrl(urlPath: string, unlockToken?: string, accessKey?: string): string {
+  if (/^https?:\/\//i.test(urlPath)) {
+    return urlPath
+  }
   const baseUrl = `${API_BASE}${urlPath}`
   const params: string[] = []
   if (unlockToken) params.push(`unlock=${encodeURIComponent(unlockToken)}`)

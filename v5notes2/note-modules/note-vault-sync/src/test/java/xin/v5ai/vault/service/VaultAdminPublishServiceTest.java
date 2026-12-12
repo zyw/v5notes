@@ -16,10 +16,13 @@ import xin.v5ai.vault.domain.VaultPublishDailyStat;
 import xin.v5ai.vault.domain.VaultPublishPage;
 import xin.v5ai.vault.domain.VaultPublishSite;
 import xin.v5ai.vault.domain.VaultShareNote;
+import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.bo.admin.VaultAdminPublishConfigBo;
 import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminPublishConfigVo;
+import xin.v5ai.vault.domain.vo.admin.VaultAdminSitePageContentVo;
 import xin.v5ai.vault.domain.vo.admin.VaultAdminSiteVo;
+import xin.v5ai.vault.service.VaultAssetStorage;
 import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.VaultAdminMapper;
 import xin.v5ai.vault.mapper.VaultPublishAssetMapper;
@@ -31,6 +34,8 @@ import xin.v5ai.vault.mapper.VaultShareNoteMapper;
 import xin.v5ai.vault.service.impl.VaultAdminPublishServiceImpl;
 import xin.v5ai.vault.service.impl.VaultPublishServiceImpl;
 
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -279,5 +284,82 @@ class VaultAdminPublishServiceTest {
         assertEquals(7, stats.getDaily().size());
         assertEquals(today.toString(), stats.getDaily().get(6).getDate());
         assertEquals(5L, stats.getDaily().get(6).getViews());
+    }
+
+    @Test
+    void requirePublishAssetForAdminReadStreamsOssAssetsFromTargetBucket() throws Exception {
+        VaultAssetStorage assetStorage = mock(VaultAssetStorage.class);
+        VaultStorageProperties storageProperties = new VaultStorageProperties();
+        storageProperties.setPublishPublicBucket("v5-pub-public");
+        storageProperties.setPublishPrivateBucket("v5-pub-private");
+        VaultAdminPublishServiceImpl ossService = new VaultAdminPublishServiceImpl(
+            adminMapper, shareNoteMapper, publishSiteMapper, publishPageMapper,
+            publishAssetMapper, publishReleaseMapper, publishDailyStatMapper,
+            null, null, null, null, null, null, null,
+            assetStorage, storageProperties
+        );
+
+        VaultPublishAsset pubAsset = new VaultPublishAsset();
+        pubAsset.setId(801L);
+        pubAsset.setConfigId(7L);
+        pubAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        pubAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        pubAsset.setStorageKey("publish/share/1/aa/home4.png");
+        when(publishAssetMapper.selectById(801L)).thenReturn(pubAsset);
+        doAnswer(inv -> {
+            OutputStream out = inv.getArgument(5);
+            out.write("png-public-bytes".getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).when(assetStorage).streamFromBucket(eq(7L), eq("v5-pub-public"), eq("publish/share/1/aa/home4.png"), eq(0L), eq(-1L), any(OutputStream.class));
+
+        VaultPublishAsset loadedPublic = ossService.requirePublishAssetForAdminRead(801L);
+        assertArrayEquals("png-public-bytes".getBytes(StandardCharsets.UTF_8), loadedPublic.getContent());
+
+        VaultPublishAsset privAsset = new VaultPublishAsset();
+        privAsset.setId(802L);
+        privAsset.setConfigId(7L);
+        privAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        privAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PRIVATE);
+        privAsset.setStorageKey("publish/share/2/bb/secret.png");
+        when(publishAssetMapper.selectById(802L)).thenReturn(privAsset);
+        doAnswer(inv -> {
+            OutputStream out = inv.getArgument(5);
+            out.write("png-private-bytes".getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).when(assetStorage).streamFromBucket(eq(7L), eq("v5-pub-private"), eq("publish/share/2/bb/secret.png"), eq(0L), eq(-1L), any(OutputStream.class));
+
+        VaultPublishAsset loadedPrivate = ossService.requirePublishAssetForAdminRead(802L);
+        assertArrayEquals("png-private-bytes".getBytes(StandardCharsets.UTF_8), loadedPrivate.getContent());
+    }
+
+    @Test
+    void getSitePageContentReturnsSiteAssetsForPreview() {
+        VaultPublishSite site = new VaultPublishSite();
+        site.setId(901L);
+        when(publishSiteMapper.selectById(901L)).thenReturn(site);
+
+        VaultPublishPage page = new VaultPublishPage();
+        page.setId(902L);
+        page.setSiteId(901L);
+        page.setRelPath("docs/intro.md");
+        page.setTitle("Intro");
+        page.setSizeBytes(64L);
+        when(publishPageMapper.selectById(902L)).thenReturn(page);
+        when(publishPageMapper.selectContentById(902L)).thenReturn("![home4](attachments/home4.png)");
+
+        VaultPublishAsset asset = new VaultPublishAsset();
+        asset.setId(903L);
+        asset.setOwnerType("site");
+        asset.setOwnerId(901L);
+        asset.setRelPath("docs/attachments/home4.png");
+        asset.setMimeType("image/png");
+        asset.setSizeBytes(1234L);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(asset));
+
+        VaultAdminSitePageContentVo vo = service.getSitePageContent(901L, 902L);
+        assertNotNull(vo.getAssets());
+        assertEquals(1, vo.getAssets().size());
+        assertEquals("903", vo.getAssets().get(0).getAssetId());
+        assertEquals("docs/attachments/home4.png", vo.getAssets().get(0).getRelPath());
     }
 }

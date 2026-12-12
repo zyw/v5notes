@@ -2,6 +2,8 @@ package xin.v5ai.vault.domain.vo.admin;
 
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 管理端站点页面只读正文快照。
  */
@@ -23,4 +25,6 @@ public class VaultAdminSitePageContentVo {
     private long sizeBytes;
 
     private String content;
+
+    private List<VaultAdminPublishAssetVo> assets;
 }

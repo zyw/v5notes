@@ -1,4 +1,4 @@
-import type { PublicAsset, PublicPageMeta } from './api'
+import { buildAssetUrl, type PublicAsset, type PublicPageMeta } from './api'
 
 export interface OutlineItem {
   level: number
@@ -75,12 +75,7 @@ function findAssetUrl(target: string, options: RenderMarkdownOptions): string | 
     || assets.find(a => a.relPath === target)
     || assets.find(a => a.relPath.endsWith(`/${fileName}`) || a.relPath === fileName)
   if (!hit) return null
-  const params: string[] = []
-  if (options.unlockToken) params.push(`unlock=${encodeURIComponent(options.unlockToken)}`)
-  if (options.accessKey) params.push(`key=${encodeURIComponent(options.accessKey)}`)
-  if (params.length === 0) return hit.url
-  const sep = hit.url.includes('?') ? '&' : '?'
-  return `${hit.url}${sep}${params.join('&')}`
+  return buildAssetUrl(hit.url, options.unlockToken, options.accessKey)
 }
 
 function findPublishedPage(target: string, options: RenderMarkdownOptions): PublicPageMeta | null {

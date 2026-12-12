@@ -15,6 +15,7 @@ import xin.v5ai.common.core.domain.PageResult;
 import xin.v5ai.common.mybatis.core.page.PageQuery;
 import xin.v5ai.common.redis.utils.CacheUtils;
 import xin.v5ai.vault.VaultErrorCodes;
+import xin.v5ai.vault.config.VaultStorageProperties;
 import xin.v5ai.vault.domain.*;
 import xin.v5ai.vault.domain.bo.admin.VaultAdminPublishConfigBo;
 import xin.v5ai.vault.domain.vo.VaultPublishStatsVo;
@@ -23,7 +24,9 @@ import xin.v5ai.vault.exception.VaultBusinessException;
 import xin.v5ai.vault.mapper.*;
 import xin.v5ai.vault.moderation.VaultContentModerationService;
 import xin.v5ai.vault.service.IVaultAdminPublishService;
+import xin.v5ai.vault.service.VaultAssetStorage;
 
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -66,6 +69,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
     private final VaultSensitiveWordMapper sensitiveWordMapper;
     private final VaultContentModerationService moderationService;
     private final VaultPublishReviewNotifier reviewNotifier;
+    private final VaultAssetStorage assetStorage;
+    private final VaultStorageProperties storageProperties;
 
     @Autowired
     public VaultAdminPublishServiceImpl(
@@ -82,7 +87,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         ObjectProvider<VaultUserQuotaMapper> userQuotaMapperProvider,
         ObjectProvider<VaultSensitiveWordMapper> sensitiveWordMapperProvider,
         ObjectProvider<VaultContentModerationService> moderationServiceProvider,
-        ObjectProvider<VaultPublishReviewNotifier> reviewNotifierProvider
+        ObjectProvider<VaultPublishReviewNotifier> reviewNotifierProvider,
+        ObjectProvider<VaultAssetStorage> assetStorageProvider,
+        ObjectProvider<VaultStorageProperties> storagePropertiesProvider
     ) {
         this(
             adminMapper,
@@ -100,7 +107,9 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
             userQuotaMapperProvider != null ? userQuotaMapperProvider.getIfAvailable() : null,
             sensitiveWordMapperProvider != null ? sensitiveWordMapperProvider.getIfAvailable() : null,
             moderationServiceProvider != null ? moderationServiceProvider.getIfAvailable() : null,
-            reviewNotifierProvider != null ? reviewNotifierProvider.getIfAvailable() : null
+            reviewNotifierProvider != null ? reviewNotifierProvider.getIfAvailable() : null,
+            assetStorageProvider != null ? assetStorageProvider.getIfAvailable() : null,
+            storagePropertiesProvider != null ? storagePropertiesProvider.getIfAvailable() : null
         );
     }
 
@@ -264,6 +273,44 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultContentModerationService moderationService,
         VaultPublishReviewNotifier reviewNotifier
     ) {
+        this(
+            adminMapper,
+            shareNoteMapper,
+            publishSiteMapper,
+            publishPageMapper,
+            publishAssetMapper,
+            publishReleaseMapper,
+            publishDailyStatMapper,
+            jsonMapper,
+            reviewLogMapper,
+            reportMapper,
+            userQuotaMapper,
+            sensitiveWordMapper,
+            moderationService,
+            reviewNotifier,
+            null,
+            null
+        );
+    }
+
+    public VaultAdminPublishServiceImpl(
+        VaultAdminMapper adminMapper,
+        VaultShareNoteMapper shareNoteMapper,
+        VaultPublishSiteMapper publishSiteMapper,
+        VaultPublishPageMapper publishPageMapper,
+        VaultPublishAssetMapper publishAssetMapper,
+        VaultPublishReleaseMapper publishReleaseMapper,
+        VaultPublishDailyStatMapper publishDailyStatMapper,
+        JsonMapper jsonMapper,
+        VaultPublishReviewLogMapper reviewLogMapper,
+        VaultPublishReportMapper reportMapper,
+        VaultUserQuotaMapper userQuotaMapper,
+        VaultSensitiveWordMapper sensitiveWordMapper,
+        VaultContentModerationService moderationService,
+        VaultPublishReviewNotifier reviewNotifier,
+        VaultAssetStorage assetStorage,
+        VaultStorageProperties storageProperties
+    ) {
         this.adminMapper = adminMapper;
         this.shareNoteMapper = shareNoteMapper;
         this.publishSiteMapper = publishSiteMapper;
@@ -278,6 +325,8 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         this.sensitiveWordMapper = sensitiveWordMapper;
         this.moderationService = moderationService;
         this.reviewNotifier = reviewNotifier;
+        this.assetStorage = assetStorage;
+        this.storageProperties = storageProperties != null ? storageProperties : new VaultStorageProperties();
     }
 
     @Override
@@ -535,6 +584,11 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         if (body == null) {
             body = page.getContent();
         }
+        List<VaultPublishAsset> siteAssets = publishAssetMapper.selectList(new LambdaQueryWrapper<VaultPublishAsset>()
+            .eq(VaultPublishAsset::getOwnerType, OWNER_SITE)
+            .eq(VaultPublishAsset::getOwnerId, siteId)
+            .orderByAsc(VaultPublishAsset::getRelPath));
+
         VaultAdminSitePageContentVo vo = new VaultAdminSitePageContentVo();
         vo.setPageId(String.valueOf(page.getId()));
         vo.setSiteId(String.valueOf(page.getSiteId()));
@@ -544,6 +598,7 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         vo.setContentHash(page.getContentHash());
         vo.setSizeBytes(page.getSizeBytes() == null ? 0L : page.getSizeBytes());
         vo.setContent(body == null ? "" : body);
+        vo.setAssets(siteAssets == null ? List.of() : siteAssets.stream().map(VaultAdminPublishServiceImpl::toAssetVo).toList());
         return vo;
     }
 
@@ -725,6 +780,22 @@ public class VaultAdminPublishServiceImpl implements IVaultAdminPublishService {
         VaultPublishAsset asset = publishAssetMapper.selectById(assetId);
         if (asset == null) {
             throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.ASSET_NOT_FOUND, "发布附件不存在");
+        }
+        if (VaultPublishAsset.BACKEND_OSS.equals(asset.getStorageBackend())
+            && asset.getStorageKey() != null && !asset.getStorageKey().isBlank()
+            && assetStorage != null) {
+            try {
+                String bucket = VaultPublishAsset.BUCKET_PUBLIC.equals(asset.getVisibilityBucket())
+                    ? blankToNull(storageProperties.getPublishPublicBucket())
+                    : blankToNull(storageProperties.getPublishPrivateBucket());
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                assetStorage.streamFromBucket(asset.getConfigId(), bucket, asset.getStorageKey(), 0L, -1L, out);
+                asset.setContent(out.toByteArray());
+                return asset;
+            } catch (Exception ex) {
+                throw new VaultBusinessException(HttpStatus.ERROR, VaultErrorCodes.ASSET_STORAGE_UNAVAILABLE,
+                    "读取对象存储附件失败: " + ex.getMessage());
+            }
         }
         if (asset.getContent() == null) {
             asset.setContent(publishAssetMapper.selectContentById(asset.getId()));
