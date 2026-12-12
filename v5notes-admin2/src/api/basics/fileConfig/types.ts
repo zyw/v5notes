@@ -56,6 +56,11 @@ export interface FileClientConfig {
    * 桶权限类型(0private 1public 2custom)
    */
   accessPolicy?: string;
+
+  /**
+   * 是否启用 HTTPS（Y=是, N=否）
+   */
+  isHttps?: string;
 }
 
 /**

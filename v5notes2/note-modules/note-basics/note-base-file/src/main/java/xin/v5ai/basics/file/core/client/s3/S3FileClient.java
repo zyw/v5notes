@@ -47,15 +47,17 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
 
     @Override
     protected void doInit() {
+        String endpoint = resolveEndpoint(config);
+        boolean useHttps = resolveUseHttps(config);
         OssClientConfig clientConfig = OssClientConfig.builder()
-            .endpoint(config.getEndpoint())
+            .endpoint(endpoint)
             .domain(config.getDomain())
             .accessKey(config.getAccessKey())
             .secretKey(config.getAccessSecret())
             .bucket(config.getBucket())
             .region(buildRegion())
-            .useHttps("Y".equals(config.getIsHttps()))
-            .usePathStyleAccess(!isCloudEndpoint(config.getEndpoint()))
+            .useHttps(useHttps)
+            .usePathStyleAccess(!isCloudEndpoint(endpoint))
             .accessControlPolicyConfig(resolveAccessControlPolicy(config.getAccessPolicy()))
             .build();
         this.client = new DefaultOssClientImpl("basics-s3-" + getId(), clientConfig);
@@ -254,6 +256,58 @@ public class S3FileClient extends AbstractFileClient<S3FileClientConfig> {
             }
         }
         return fallbackLength == null ? 0L : fallbackLength;
+    }
+
+    static boolean resolveUseHttps(S3FileClientConfig config) {
+        if (config == null) {
+            return false;
+        }
+        if (StrUtil.isNotBlank(config.getIsHttps())) {
+            String value = config.getIsHttps().trim();
+            return "Y".equalsIgnoreCase(value) || "true".equalsIgnoreCase(value);
+        }
+        return StrUtil.startWithIgnoreCase(StrUtil.trim(config.getEndpoint()), "https://");
+    }
+
+    static String resolveEndpoint(S3FileClientConfig config) {
+        if (config == null || StrUtil.isBlank(config.getEndpoint())) {
+            return config == null ? null : config.getEndpoint();
+        }
+        String raw = config.getEndpoint().trim();
+        while (raw.endsWith("/")) {
+            raw = raw.substring(0, raw.length() - 1);
+        }
+        Integer port = config.getPort();
+        if (port == null || port <= 0) {
+            return raw;
+        }
+        String scheme = "";
+        String remainder = raw;
+        if (StrUtil.startWithIgnoreCase(raw, "https://")) {
+            scheme = raw.substring(0, "https://".length());
+            remainder = raw.substring("https://".length());
+        } else if (StrUtil.startWithIgnoreCase(raw, "http://")) {
+            scheme = raw.substring(0, "http://".length());
+            remainder = raw.substring("http://".length());
+        }
+        int slashIdx = remainder.indexOf('/');
+        String authority = slashIdx >= 0 ? remainder.substring(0, slashIdx) : remainder;
+        String path = slashIdx >= 0 ? remainder.substring(slashIdx) : "";
+        if (hasExplicitPort(authority)) {
+            return raw;
+        }
+        return scheme + authority + ":" + port + path;
+    }
+
+    private static boolean hasExplicitPort(String authority) {
+        if (StrUtil.isBlank(authority)) {
+            return false;
+        }
+        if (authority.startsWith("[")) {
+            int closeBracket = authority.indexOf(']');
+            return closeBracket >= 0 && authority.indexOf(':', closeBracket) > 0;
+        }
+        return authority.indexOf(':') > 0;
     }
 
     private static boolean isCloudEndpoint(String endpoint) {

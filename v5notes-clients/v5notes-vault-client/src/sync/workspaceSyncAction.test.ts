@@ -161,9 +161,27 @@ describe('workspaceSyncToastMessage', () => {
   it('guides unbound vaults to settings sync section', () => {
     expect(
       workspaceSyncToastMessage(
-        makeStatus({ status: 'error', message: '尚未绑定云端库', lastErrorCode: 'vault.not.found' }),
+        makeStatus({
+          status: 'error',
+          message: '尚未绑定云端库',
+          cloudVaultId: null,
+          lastErrorCode: 'vault.not.found',
+        }),
       ),
     ).toBe('当前库尚未绑定云端，请在设置 → 同步中完成首次绑定')
+  })
+
+  it('guides vaults whose bound cloud library is missing to rebind in settings', () => {
+    expect(
+      workspaceSyncToastMessage(
+        makeStatus({
+          status: 'error',
+          message: '云端库不存在',
+          cloudVaultId: '2129938604074487809',
+          lastErrorCode: 'vault.not.found',
+        }),
+      ),
+    ).toBe('原云端库已不存在，请在设置 → 同步中重新绑定')
   })
 
   it('returns status message or fallback text', () => {

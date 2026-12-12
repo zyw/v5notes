@@ -463,6 +463,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
     } catch (err) {
       if (err instanceof VaultSyncApiError && err.isQuota) {
         setStatus('over-quota', err.message || '同步副本数已达上限', err.businessCode)
+      } else {
+        const code = err instanceof VaultSyncApiError ? err.businessCode : null
+        const msg = err instanceof Error ? err.message : String(err)
+        setStatus('error', msg, code)
       }
       throw err
     }

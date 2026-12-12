@@ -34,6 +34,11 @@ public class S3FileClientConfig implements FileClientConfig {
     private String endpoint;
 
     /**
+     * 节点端口（可选；为空时使用 endpoint 自带端口或协议默认端口 80/443）
+     */
+    private Integer port;
+
+    /**
      * 自定义域名
      */
     @URL(message = "{file.domain.invalid}")

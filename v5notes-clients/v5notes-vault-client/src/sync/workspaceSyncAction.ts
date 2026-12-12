@@ -94,7 +94,9 @@ export function describeWorkspaceSyncButton(
 /** Map a completed manual sync result to a concise workspace toast message. */
 export function workspaceSyncToastMessage(status: SyncEngineStatus): string {
   if (status.lastErrorCode === 'vault.not.found') {
-    return '当前库尚未绑定云端，请在设置 → 同步中完成首次绑定'
+    return status.cloudVaultId
+      ? '原云端库已不存在，请在设置 → 同步中重新绑定'
+      : '当前库尚未绑定云端，请在设置 → 同步中完成首次绑定'
   }
   return status.message || '同步完成'
 }

@@ -505,6 +505,25 @@ async function confirmDeleteCloudVault() {
   try {
     await deleteCloudVault(account, target.vaultId)
     cloudVaults.value = cloudVaults.value.filter(v => v.vaultId !== target.vaultId)
+    const deletedId = target.vaultId
+    const activeEngine = sync.currentEngine()
+    const activeBoundId = sync.syncStatus.value?.cloudVaultId ?? sync.vault.value?.config.binding?.cloudVaultId
+    if (activeEngine && activeBoundId === deletedId) {
+      await sync.runExclusive(() => activeEngine.unbindLocal())
+    }
+    if (localCloudMap.value.has(deletedId)) {
+      const next = new Map(localCloudMap.value)
+      next.delete(deletedId)
+      localCloudMap.value = next
+    }
+    if (vault.value?.config.binding?.cloudVaultId === deletedId) {
+      vault.value.config.binding.cloudVaultId = null
+      vault.value.config.binding.lastCursor = null
+    }
+    if (settingsVault.value?.config.binding?.cloudVaultId === deletedId) {
+      settingsVault.value.config.binding.cloudVaultId = null
+      settingsVault.value.config.binding.lastCursor = null
+    }
     deleteCloudTarget.value = null
     void account.refreshProfileAndPlan()
     showAppToast(`已删除云端库「${target.name}」`)
@@ -736,7 +755,7 @@ async function openVaultSyncFromHub(rootPath: string) {
   }
 }
 
-function handleCloudVaultsChanged(payload?: { deletedCloudVaultId?: string; renamed?: VaultSpaceSummary }) {
+function handleCloudVaultsChanged(payload?: { deletedCloudVaultId?: string; unboundCloudVaultId?: string; renamed?: VaultSpaceSummary }) {
   if (payload?.renamed) {
     const updated = payload.renamed
     cloudVaults.value = cloudVaults.value.map(v =>
@@ -744,23 +763,29 @@ function handleCloudVaultsChanged(payload?: { deletedCloudVaultId?: string; rena
     )
     showAppToast(`云端库已重命名为「${updated.name}」`)
   }
-  if (payload?.deletedCloudVaultId) {
-    const deletedId = payload.deletedCloudVaultId
-    cloudVaults.value = cloudVaults.value.filter(v => v.vaultId !== deletedId)
-    if (localCloudMap.value.has(deletedId)) {
+  const clearedId = payload?.deletedCloudVaultId ?? payload?.unboundCloudVaultId
+  if (clearedId) {
+    if (payload?.deletedCloudVaultId) {
+      cloudVaults.value = cloudVaults.value.filter(v => v.vaultId !== clearedId)
+    }
+    if (localCloudMap.value.has(clearedId)) {
       const next = new Map(localCloudMap.value)
-      next.delete(deletedId)
+      next.delete(clearedId)
       localCloudMap.value = next
     }
-    if (vault.value?.config.binding?.cloudVaultId === deletedId) {
+    if (vault.value?.config.binding?.cloudVaultId === clearedId) {
       vault.value.config.binding.cloudVaultId = null
       vault.value.config.binding.lastCursor = null
     }
-    if (settingsVault.value?.config.binding?.cloudVaultId === deletedId) {
+    if (settingsVault.value?.config.binding?.cloudVaultId === clearedId) {
       settingsVault.value.config.binding.cloudVaultId = null
       settingsVault.value.config.binding.lastCursor = null
     }
-    showAppToast('已删除云端库并解除本地绑定，本地笔记已保留')
+    showAppToast(
+      payload?.deletedCloudVaultId
+        ? '已删除云端库并解除本地绑定，本地笔记已保留'
+        : '已解除失效的云端绑定，本地笔记已保留',
+    )
   }
   void refreshCloudVaults()
 }

@@ -267,12 +267,34 @@
             <template v-if="form.storage == 104">
               <el-col :span="12">
                 <el-form-item :label="$t('file.config.endpoint')" prop="config.endpoint">
-                  <el-input v-model="form.config.endpoint" :placeholder="$t('common.pleaseInput', { label: $t('file.config.endpoint') })" />
+                  <el-input
+                    v-model="form.config.endpoint"
+                    :placeholder="$t('common.pleaseInput', { label: $t('file.config.endpoint') })"
+                    @input="handleEndpointInput"
+                  />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item :label="$t('file.config.s3Port')">
+                  <el-input-number
+                    v-model="form.config.port"
+                    :min="1"
+                    :max="65535"
+                    :controls="false"
+                    :placeholder="$t('file.config.s3PortPlaceholder')"
+                    style="width: 100%"
+                  />
                 </el-form-item>
               </el-col>
               <el-col :span="12">
                 <el-form-item :label="$t('file.config.bucket')" prop="config.bucket">
                   <el-input v-model="form.config.bucket" :placeholder="$t('common.pleaseInput', { label: $t('file.config.bucket') })" />
+                </el-form-item>
+              </el-col>
+              <el-col :span="12">
+                <el-form-item :label="$t('file.config.isHttps')">
+                  <el-switch v-model="form.config.isHttps" active-value="Y" inactive-value="N" />
+                  <div class="form-tip">{{ $t('file.config.isHttpsTip') }}</div>
                 </el-form-item>
               </el-col>
               <el-col :span="12">
@@ -285,7 +307,7 @@
                   <el-input v-model="form.config.accessSecret" :placeholder="$t('common.pleaseInput', { label: 'accessSecret' })" />
                 </el-form-item>
               </el-col>
-              <el-col :span="24">
+              <el-col :span="12">
                 <el-form-item :label="$t('file.config.accessPolicy')" prop="config.accessPolicy">
                   <el-radio-group v-model="form.config.accessPolicy">
                     <el-radio value="0">private</el-radio>
@@ -459,6 +481,22 @@ const handleStorageChange = (storage: number) => {
     form.value.config.sslEnable = undefined;
     form.value.config.mode = undefined;
     form.value.config.charset = undefined;
+  } else if (storage === 104) {
+    form.value.config.isHttps = form.value.config.isHttps || 'N';
+    form.value.config.accessPolicy = form.value.config.accessPolicy || '0';
+  }
+};
+
+/** 输入带协议头的节点地址时自动联动 HTTPS 开关 */
+const handleEndpointInput = (value: string) => {
+  if (!form.value.config) {
+    return;
+  }
+  const trimmed = (value || '').trim();
+  if (/^https:\/\//i.test(trimmed)) {
+    form.value.config.isHttps = 'Y';
+  } else if (/^http:\/\//i.test(trimmed)) {
+    form.value.config.isHttps = 'N';
   }
 };
 
@@ -476,6 +514,9 @@ const handleUpdate = async (row?: FileConfigVO) => {
   const res = await getFileConfig(configId);
   Object.assign(form.value, res.data);
   form.value.purpose = form.value.purpose || 'GENERIC';
+  if (Number(form.value.storage) === 104 && form.value.config && !form.value.config.isHttps) {
+    form.value.config.isHttps = /^https:\/\//i.test((form.value.config.endpoint || '').trim()) ? 'Y' : 'N';
+  }
   dialog.visible = true;
   dialog.title = t('file.config.editTitle');
 };

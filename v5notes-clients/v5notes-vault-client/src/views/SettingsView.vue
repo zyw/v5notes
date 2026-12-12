@@ -129,7 +129,7 @@ const emit = defineEmits<{
   /** Opens a specific note from a share management row. */
   'open-note': [payload: { rootPath: string; path: string }]
   /** Notifies the shell that a cloud vault was created, renamed, or deleted. */
-  'cloud-vaults-changed': [payload?: { deletedCloudVaultId?: string; renamed?: VaultSpaceSummary }]
+  'cloud-vaults-changed': [payload?: { deletedCloudVaultId?: string; unboundCloudVaultId?: string; renamed?: VaultSpaceSummary }]
 }>()
 
 const prefs = ref<AppearancePrefs>(loadAppearancePrefs())

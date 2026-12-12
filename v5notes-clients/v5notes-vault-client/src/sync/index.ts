@@ -1,4 +1,4 @@
-export { createVaultSyncApi, VaultSyncApiError, type VaultSyncApi } from './api'
+export { createVaultSyncApi, isVaultNotFoundError, VaultSyncApiError, type VaultSyncApi } from './api'
 export { pullCloudVault, type PullCloudVaultParams } from './cloudPull'
 export {
   deleteCloudVault,

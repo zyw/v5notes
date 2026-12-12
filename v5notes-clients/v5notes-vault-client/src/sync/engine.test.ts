@@ -7,7 +7,7 @@
 
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createSyncEngine, type SyncEngineDeps } from './engine'
-import { VaultSyncApiError, type VaultSyncApi } from './api'
+import { isVaultNotFoundError, VaultSyncApiError, type VaultSyncApi } from './api'
 
 // The engine reads/writes vault.json / sync-state.json / retry-queue.json via
 // Tauri fs directly. Route those calls through the in-memory files map below.
@@ -1677,5 +1677,41 @@ describe('bootstrap pull on-disk identity index (P2-12)', () => {
     expect(files.get('attachments/cover.png')).toBe(remoteBytes)
     // Verify listTree was invoked with includeAttachments: true.
     expect(listTreeSpy.mock.calls.some(([, , opts]) => opts?.includeAttachments === true)).toBe(true)
+  })
+})
+
+describe('stale cloudVaultId / vault.not.found handling', () => {
+  it('transitions bind() out of binding to error status when server returns vault.not.found', async () => {
+    metaFiles.clear()
+    const { fs } = makeFs()
+    metaFiles.set(`${ROOT}/.v5notes/vault.json`, JSON.stringify(makeVaultJson()))
+
+    const api = makeApi({
+      onBind: () => {
+        throw new VaultSyncApiError('云端库不存在', 404, 'vault.not.found')
+      },
+    })
+
+    const engine = createSyncEngine(makeDeps(fs, api))
+    await expect(engine.bind()).rejects.toThrow('云端库不存在')
+
+    const snap = engine.getStatus()
+    expect(snap.status).toBe('error')
+    expect(snap.lastErrorCode).toBe('vault.not.found')
+    expect(snap.message).toBe('云端库不存在')
+  })
+
+  it('distinguishes vault.not.found from file-level 404 errors', () => {
+    const vaultMissing = new VaultSyncApiError('云端库不存在', 404, 'vault.not.found')
+    const vaultMissingFallback = new VaultSyncApiError('云端库不存在', 404, null)
+    const fileMissing = new VaultSyncApiError('文件不存在', 404, 'vault.file.not.found')
+    const networkErr = new VaultSyncApiError('网络错误', 0, null)
+
+    expect(isVaultNotFoundError(vaultMissing)).toBe(true)
+    expect(vaultMissing.isRetryable).toBe(false)
+    expect(isVaultNotFoundError(vaultMissingFallback)).toBe(true)
+    expect(isVaultNotFoundError(fileMissing)).toBe(false)
+    expect(isVaultNotFoundError(networkErr)).toBe(false)
+    expect(isVaultNotFoundError(new Error('云端库不存在'))).toBe(false)
   })
 })

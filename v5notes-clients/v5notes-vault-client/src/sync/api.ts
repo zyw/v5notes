@@ -81,13 +81,25 @@ export class VaultSyncApiError extends Error {
     return this.businessCode === VaultErrorCode.ASSET_REQUIRED
   }
 
+  /**
+   * Bound cloud vault no longer exists on the server (deleted remotely or owned by another account).
+   */
+  get isVaultNotFound(): boolean {
+    return this.businessCode === VaultErrorCode.NOT_FOUND
+      || (this.httpStatus === 404 && this.businessCode === null && /云端库不存在/.test(this.message))
+  }
+
   get isRetryable(): boolean {
     if (this.isQuota || this.isTooLarge || this.isConflict || this.isHashMismatch) return false
-    if (this.isAssetRequired) return false
+    if (this.isAssetRequired || this.isVaultNotFound) return false
     if (this.businessCode === VaultErrorCode.PATH_INVALID) return false
     if (this.httpStatus === 401) return false
     return this.httpStatus === 0 || this.httpStatus === 429 || this.httpStatus >= 500
   }
+}
+
+export function isVaultNotFoundError(err: unknown): boolean {
+  return err instanceof VaultSyncApiError && err.isVaultNotFound
 }
 
 export type NumericByteSize = number | string

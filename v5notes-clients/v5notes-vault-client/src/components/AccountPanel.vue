@@ -16,6 +16,7 @@ import {
   deleteCloudVault,
   describeDeviceLabel,
   formatReplicaDisplayName,
+  isVaultNotFoundError,
   listCloudVaults,
   kickBlockedLabel,
   kickBlockedReason,
@@ -57,7 +58,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  'cloud-vaults-changed': [payload?: { deletedCloudVaultId?: string; renamed?: VaultSpaceSummary }]
+  'cloud-vaults-changed': [payload?: { deletedCloudVaultId?: string; unboundCloudVaultId?: string; renamed?: VaultSpaceSummary }]
 }>()
 
 const serverBusy = ref(false)
@@ -87,6 +88,11 @@ const localReplicaId = ref<string | null>(null)
 /** Cloud library this local vault is bound to; null until 绑定并同步. */
 const cloudVaultId = ref<string | null>(null)
 const bound = computed(() => Boolean(cloudVaultId.value))
+/** True when the server confirmed the currently bound cloud vault no longer exists. */
+const cloudVaultMissing = ref(false)
+const isBoundCloudMissing = computed(() => (
+  bound.value && (cloudVaultMissing.value || syncStatus.value?.lastErrorCode === 'vault.not.found')
+))
 const boundCloudVault = computed<VaultSpaceSummary | null>(() => {
   const id = cloudVaultId.value
   if (!id) return null
@@ -367,6 +373,7 @@ async function refreshLocalReplicaId() {
 async function refreshReplicas() {
   replicasBusy.value = true
   replicasError.value = ''
+  cloudVaultMissing.value = false
   try {
     // Local identity first: it decides which row is this copy even when the
     // cloud list itself cannot be fetched.
@@ -378,7 +385,13 @@ async function refreshReplicas() {
     const engine = makeEngine()
     replicas.value = await engine.listReplicas()
   } catch (cause) {
-    replicasError.value = cause instanceof Error ? cause.message : '无法加载副本列表'
+    if (isVaultNotFoundError(cause)) {
+      cloudVaultMissing.value = true
+      replicas.value = []
+      replicasError.value = '当前本地库绑定的云端库已不存在（可能已被删除或属于其他账号），请解除绑定或重新点击「绑定并同步」。'
+    } else {
+      replicasError.value = cause instanceof Error ? cause.message : '无法加载副本列表'
+    }
   } finally {
     replicasBusy.value = false
   }
@@ -491,23 +504,66 @@ async function onConfirmRenameCloudVault(rawName: string) {
   }
 }
 
+async function clearStaleLocalBinding(reasonMessage: string) {
+  const staleId = cloudVaultId.value
+  const unbind = async () => {
+    const status = await makeEngine().unbindLocal()
+    reportCycle(status, reasonMessage)
+  }
+  await (props.sync?.runExclusive(unbind) ?? unbind())
+  cloudVaultId.value = null
+  cloudVaultMissing.value = false
+  replicas.value = []
+  replicasError.value = ''
+  setSyncMessage(reasonMessage)
+  if (staleId) {
+    emit('cloud-vaults-changed', { unboundCloudVaultId: staleId })
+  }
+}
+
+async function onUnbindStaleLocal() {
+  if (!canSync.value || syncBusy.value || cloudActionBusy.value) return
+  cloudActionBusy.value = true
+  try {
+    await clearStaleLocalBinding('已解除失效的云端绑定，本地笔记已保留')
+  } catch (cause) {
+    setSyncMessage(cause instanceof Error ? cause.message : '解除本地绑定失败')
+  } finally {
+    cloudActionBusy.value = false
+  }
+}
+
 async function onConfirmDeleteCloudVault() {
   const target = deleteCloudTarget.value
   if (!target || cloudActionBusy.value) return
   cloudActionBusy.value = true
   bindError.value = null
   try {
-    await deleteCloudVault(props.account, target.vaultId)
+    let alreadyMissing = false
+    try {
+      await deleteCloudVault(props.account, target.vaultId)
+    } catch (cause) {
+      if (isVaultNotFoundError(cause) && target.vaultId === cloudVaultId.value) {
+        alreadyMissing = true
+      } else {
+        throw cause
+      }
+    }
     bindCloudVaults.value = bindCloudVaults.value.filter(item => item.vaultId !== target.vaultId)
     if (target.vaultId === cloudVaultId.value) {
+      const notice = alreadyMissing
+        ? '原云端库已不存在，已解除本地绑定，本地笔记已保留'
+        : '已删除云端库并解除本地绑定，本地笔记已保留'
       const unbind = async () => {
         const status = await makeEngine().unbindLocal()
-        reportCycle(status, '已删除云端库并解除本地绑定，本地笔记已保留')
+        reportCycle(status, notice)
       }
       await (props.sync?.runExclusive(unbind) ?? unbind())
       cloudVaultId.value = null
+      cloudVaultMissing.value = false
       replicas.value = []
-      setSyncMessage('已删除云端库并解除本地绑定，本地笔记已保留')
+      replicasError.value = ''
+      setSyncMessage(notice)
     }
     deleteCloudTarget.value = null
     await props.account.refreshProfileAndPlan()
@@ -530,6 +586,20 @@ async function onBindAndSync() {
     void loadBindDialogData()
     return
   }
+  if (isBoundCloudMissing.value) {
+    syncBusyLocal.value = true
+    syncMessageLocal.value = ''
+    try {
+      await clearStaleLocalBinding('原云端库已不存在，已解除失效绑定，请重新选择或新建云端库')
+      bindDialogOpen.value = true
+      void loadBindDialogData()
+    } catch (cause) {
+      setSyncMessage(cause instanceof Error ? cause.message : '解除失效绑定失败')
+    } finally {
+      syncBusyLocal.value = false
+    }
+    return
+  }
   syncBusyLocal.value = true
   syncMessageLocal.value = ''
   try {
@@ -540,9 +610,20 @@ async function onBindAndSync() {
       reportCycle(status, `${bootstrapModeLabel(plan.mode)} · ${status.message}`)
     }
     await (props.sync?.runExclusive(cycle) ?? cycle())
+    cloudVaultMissing.value = false
     await refreshReplicas()
     await props.account.refreshProfileAndPlan()
   } catch (cause) {
+    if (isVaultNotFoundError(cause)) {
+      try {
+        await clearStaleLocalBinding('原云端库已不存在，已解除失效绑定，请重新选择或新建云端库')
+        bindDialogOpen.value = true
+        void loadBindDialogData()
+      } catch (unbindErr) {
+        setSyncMessage(unbindErr instanceof Error ? unbindErr.message : '解除失效绑定失败')
+      }
+      return
+    }
     const msg = cause instanceof Error ? cause.message : '同步失败'
     setSyncMessage(msg)
   } finally {
@@ -835,26 +916,37 @@ onBeforeUnmount(() => {
             </span>
             <div class="bound-cloud-copy">
               <strong>{{ boundCloudVault.name }}</strong>
-              <span>云端 ID · {{ boundCloudVault.vaultId.slice(-6) }}</span>
+              <span>云端 ID · {{ boundCloudVault.vaultId.slice(-6) }}{{ isBoundCloudMissing ? ' · 云端库不存在' : '' }}</span>
             </div>
           </div>
           <div class="bound-cloud-actions">
             <button
-              type="button"
-              class="bound-cloud-btn"
-              :disabled="syncBusy || cloudActionBusy"
-              @click="onRequestRenameCloudVault(boundCloudVault)"
-            >
-              重命名云端库
-            </button>
-            <button
+              v-if="isBoundCloudMissing"
               type="button"
               class="bound-cloud-btn is-danger"
               :disabled="syncBusy || cloudActionBusy"
-              @click="deleteCloudTarget = boundCloudVault"
+              @click="onUnbindStaleLocal"
             >
-              仅删除云端库
+              解除本地绑定
             </button>
+            <template v-else>
+              <button
+                type="button"
+                class="bound-cloud-btn"
+                :disabled="syncBusy || cloudActionBusy"
+                @click="onRequestRenameCloudVault(boundCloudVault)"
+              >
+                重命名云端库
+              </button>
+              <button
+                type="button"
+                class="bound-cloud-btn is-danger"
+                :disabled="syncBusy || cloudActionBusy"
+                @click="deleteCloudTarget = boundCloudVault"
+              >
+                仅删除云端库
+              </button>
+            </template>
           </div>
         </div>
         <div class="login-actions">
@@ -970,7 +1062,7 @@ onBeforeUnmount(() => {
           <li class="device-row is-skeleton"><span class="device-skel-bar short"></span></li>
         </ul>
 
-        <p v-else-if="bound" class="device-empty">云端还没有登记任何副本。</p>
+        <p v-else-if="bound && !replicasError" class="device-empty">云端还没有登记任何副本。</p>
         <p v-else-if="canSync" class="device-empty">这台库还没有绑定到云端。</p>
         <details
           v-if="replicas.length && !replicas.some(d => describeDeviceLabel(d.clientInfo).platform)"
