@@ -14,6 +14,8 @@ export interface CloudQuotaBucket {
 export interface VaultSyncQuotaBucket {
   /** false 表示后端尚未下发 Vault 同步额度。 */
   available: boolean
+  /** false 表示无配额限制（例如管理端添加的用户）。 */
+  limited: boolean
   usedBytes: number
   quotaBytes: number
   vaultLimit: number
@@ -36,6 +38,7 @@ export interface AccountPlan {
 export function emptyVaultSyncQuota(): VaultSyncQuotaBucket {
   return {
     available: false,
+    limited: true,
     usedBytes: 0,
     quotaBytes: 0,
     vaultLimit: 0,
@@ -51,6 +54,7 @@ export function emptyVaultSyncQuota(): VaultSyncQuotaBucket {
 
 export function mapVaultQuota(raw: {
   available?: boolean
+  limited?: boolean
   usedBytes?: number
   quotaBytes?: number
   vaultLimit?: number
@@ -64,19 +68,27 @@ export function mapVaultQuota(raw: {
   maxFileBytes?: number
 } | null | undefined): VaultSyncQuotaBucket {
   if (!raw) return emptyVaultSyncQuota()
+  const quotaBytes = raw.quotaBytes ?? 0
+  const vaultLimit = raw.vaultLimit ?? 0
+  const noteLimit = raw.noteLimit ?? 0
+  const maxFileBytes = raw.maxFileBytes
+  const limited = raw.limited !== undefined
+    ? Boolean(raw.limited)
+    : (quotaBytes > 0 || vaultLimit > 0 || noteLimit > 0 || (maxFileBytes ?? 0) > 0)
   return {
     available: raw.available !== false,
+    limited,
     usedBytes: raw.usedBytes ?? 0,
-    quotaBytes: raw.quotaBytes ?? 0,
-    vaultLimit: raw.vaultLimit ?? 0,
+    quotaBytes,
+    vaultLimit,
     vaultUsed: raw.vaultUsed ?? 0,
-    noteLimit: raw.noteLimit ?? 0,
+    noteLimit,
     noteUsed: raw.noteUsed ?? 0,
     replicaLimit: raw.replicaLimit ?? 0,
     replicaUsed: raw.replicaUsed ?? 0,
     planName: raw.planName ?? null,
     overQuota: Boolean(raw.overQuota),
-    maxFileBytes: raw.maxFileBytes,
+    maxFileBytes,
   }
 }
 

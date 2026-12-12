@@ -885,6 +885,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         ResolvedVaultQuota resolvedQuota = resolveQuota(userId);
         VaultQuotaVo vo = new VaultQuotaVo();
         vo.setAvailable(true);
+        vo.setLimited(resolvedQuota.limited());
         vo.setUsedBytes(used);
         vo.setQuotaBytes(resolvedQuota.quotaBytes());
         vo.setVaultLimit(resolvedQuota.vaultLimit());
@@ -895,7 +896,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         vo.setReplicaUsed(replicas);
         vo.setDeviceUsed(devices);
         vo.setPlanName(resolvedQuota.planName());
-        vo.setOverQuota(used >= resolvedQuota.quotaBytes());
+        vo.setOverQuota(resolvedQuota.quotaBytes() > 0 && used >= resolvedQuota.quotaBytes());
         vo.setMaxFileBytes(resolvedQuota.maxFileBytes());
         // Capability tells clients whether downloads are direct or proxied (design §5.3).
         // An unconfigured backend leaves it null instead of failing /quota, so the client can

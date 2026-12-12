@@ -10,7 +10,7 @@
         <span class="title-name">{{ space.name }}</span>
         <el-tag size="small" type="info">{{ space.nickName || space.userName || space.userId }}</el-tag>
         <el-tag size="small" :type="space.overQuota ? 'danger' : 'success'">
-          {{ formatBytes(space.usedBytes) }} / {{ formatBytes(space.quotaBytes) }}
+          {{ formatBytes(space.usedBytes) }} / {{ space.quotaBytes > 0 ? formatBytes(space.quotaBytes) : $t('vault.quota.unlimited') }}
         </el-tag>
       </div>
     </template>

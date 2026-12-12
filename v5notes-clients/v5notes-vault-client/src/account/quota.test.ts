@@ -31,11 +31,34 @@ describe('account plan shape B', () => {
       planName: 'vault-default',
     }))
     expect(plan.vaultSync.available).toBe(true)
+    expect(plan.vaultSync.limited).toBe(true)
     expect(plan.vaultSync.vaultLimit).toBe(2)
     expect(plan.vaultSync.vaultUsed).toBe(1)
     expect(plan.vaultSync.noteLimit).toBe(5)
     expect(plan.vaultSync.noteUsed).toBe(3)
     expect(plan.vaultSync.planName).toBe('vault-default')
+  })
+
+  it('maps unrestricted admin-added vault quota with limited=false', () => {
+    const bucket = mapVaultQuota({
+      available: true,
+      limited: false,
+      usedBytes: 512,
+      quotaBytes: 0,
+      vaultLimit: 0,
+      vaultUsed: 3,
+      noteLimit: 0,
+      noteUsed: 12,
+      replicaLimit: 0,
+      replicaUsed: 2,
+      overQuota: false,
+      maxFileBytes: 0,
+      planName: 'vault-unlimited',
+    })
+    expect(bucket.available).toBe(true)
+    expect(bucket.limited).toBe(false)
+    expect(bucket.quotaBytes).toBe(0)
+    expect(bucket.planName).toBe('vault-unlimited')
   })
 
   it('formats bytes', () => {

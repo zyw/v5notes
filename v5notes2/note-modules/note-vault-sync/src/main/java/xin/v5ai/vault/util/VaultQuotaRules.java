@@ -23,7 +23,7 @@ public final class VaultQuotaRules {
 
     public static boolean wouldExceedCapacity(long usedBytes, long incomingDelta, long quotaBytes) {
         if (quotaBytes <= 0) {
-            return true;
+            return false;
         }
         long next = usedBytes + Math.max(0, incomingDelta);
         return next > quotaBytes;
@@ -46,6 +46,9 @@ public final class VaultQuotaRules {
     }
 
     public static boolean tooLarge(long sizeBytes, long maxFileBytes) {
+        if (maxFileBytes <= 0) {
+            return false;
+        }
         return sizeBytes > maxFileBytes;
     }
 }

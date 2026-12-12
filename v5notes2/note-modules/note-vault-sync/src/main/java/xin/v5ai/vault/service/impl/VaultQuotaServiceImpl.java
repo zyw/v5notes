@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.unit.DataSize;
 import xin.v5ai.common.core.constant.HttpStatus;
 import xin.v5ai.common.core.domain.PageResult;
+import xin.v5ai.common.core.enums.UserSource;
 import xin.v5ai.common.core.utils.StringUtils;
 import xin.v5ai.common.mybatis.core.page.PageQuery;
 import xin.v5ai.vault.VaultErrorCodes;
@@ -106,23 +107,32 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
     @Override
     public ResolvedVaultQuota resolveForUser(Long userId) {
         VaultQuotaPolicyVo policy = getPolicy();
+        String userSource = userId == null ? null : adminMapper.selectUserSourceById(userId);
+        boolean clientSelfServe = UserSource.isClientSelfServe(userSource);
+        long baseQuota = clientSelfServe ? policy.getDefaultQuotaBytes() : 0L;
+        int baseVaults = clientSelfServe ? policy.getDefaultVaultLimit() : 0;
+        int baseNotes = clientSelfServe ? policy.getDefaultNoteLimit() : 0;
+        long baseMaxFile = clientSelfServe ? policy.getDefaultMaxFileBytes() : 0L;
+
         VaultUserQuota override = userId == null ? null : userQuotaMapper.selectById(userId);
         if (override == null || isExpired(override.getExpireTime())) {
             return new ResolvedVaultQuota(
-                policy.getDefaultQuotaBytes(),
-                policy.getDefaultVaultLimit(),
-                policy.getDefaultNoteLimit(),
-                policy.getDefaultMaxFileBytes(),
-                "vault-default",
-                false
+                baseQuota,
+                baseVaults,
+                baseNotes,
+                baseMaxFile,
+                clientSelfServe ? "vault-default" : "vault-unlimited",
+                false,
+                clientSelfServe
             );
         }
-        long quota = override.getQuotaBytes() != null ? override.getQuotaBytes() : policy.getDefaultQuotaBytes();
-        int vaults = override.getVaultLimit() != null ? override.getVaultLimit() : policy.getDefaultVaultLimit();
-        int notes = override.getNoteLimit() != null ? override.getNoteLimit() : policy.getDefaultNoteLimit();
-        long maxFile = override.getMaxFileBytes() != null ? override.getMaxFileBytes() : policy.getDefaultMaxFileBytes();
+        long quota = override.getQuotaBytes() != null ? override.getQuotaBytes() : baseQuota;
+        int vaults = override.getVaultLimit() != null ? override.getVaultLimit() : baseVaults;
+        int notes = override.getNoteLimit() != null ? override.getNoteLimit() : baseNotes;
+        long maxFile = override.getMaxFileBytes() != null ? override.getMaxFileBytes() : baseMaxFile;
         String planName = StringUtils.isNotBlank(override.getPlanName()) ? override.getPlanName().trim() : "vault-custom";
-        return new ResolvedVaultQuota(quota, vaults, notes, maxFile, planName, true);
+        boolean limited = quota > 0 || vaults > 0 || notes > 0 || maxFile > 0;
+        return new ResolvedVaultQuota(quota, vaults, notes, maxFile, planName, true, limited);
     }
 
     @Override

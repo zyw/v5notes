@@ -9,6 +9,25 @@ public record ResolvedVaultQuota(
     int noteLimit,
     long maxFileBytes,
     String planName,
-    boolean overridden
+    boolean overridden,
+    boolean limited
 ) {
+    public ResolvedVaultQuota(
+        long quotaBytes,
+        int vaultLimit,
+        int noteLimit,
+        long maxFileBytes,
+        String planName,
+        boolean overridden
+    ) {
+        this(
+            quotaBytes,
+            vaultLimit,
+            noteLimit,
+            maxFileBytes,
+            planName,
+            overridden,
+            quotaBytes > 0 || vaultLimit > 0 || noteLimit > 0 || maxFileBytes > 0
+        );
+    }
 }

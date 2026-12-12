@@ -400,11 +400,13 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       const usedBytes = toNumericBytes(raw.usedBytes)
       const maxFile = toNumericBytes(raw.maxFileBytes ?? undefined)
       overQuota = Boolean(raw.overQuota || (quotaBytes > 0 && usedBytes >= quotaBytes))
-      if (maxFile > 0) {
+      if (raw.limited === false && maxFile <= 0) {
+        maxFileBytes = 0
+      } else if (maxFile > 0) {
         maxFileBytes = maxFile
       }
       // Hand the UI numeric sizes so display never sees stringified numbers.
-      return { ...raw, usedBytes, quotaBytes, maxFileBytes: maxFile || undefined }
+      return { ...raw, usedBytes, quotaBytes, maxFileBytes: maxFile > 0 ? maxFile : (raw.limited === false ? 0 : undefined) }
     } catch {
       return null
     }
@@ -457,7 +459,11 @@ export function createSyncEngine(deps: SyncEngineDeps) {
       })
       overQuota = Boolean(bindResult.quota?.overQuota)
       const bindMaxFile = toNumericBytes(bindResult.quota?.maxFileBytes)
-      if (bindMaxFile > 0) maxFileBytes = bindMaxFile
+      if (bindResult.quota?.limited === false && bindMaxFile <= 0) {
+        maxFileBytes = 0
+      } else if (bindMaxFile > 0) {
+        maxFileBytes = bindMaxFile
+      }
       setStatus('idle', `已绑定 · ${plan.mode}`)
       return plan
     } catch (err) {

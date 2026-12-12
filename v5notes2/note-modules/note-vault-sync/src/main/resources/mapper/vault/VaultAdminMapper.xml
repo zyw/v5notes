@@ -41,12 +41,17 @@
              FROM (
                  SELECT s.user_id
                  FROM vault_space s
+                 LEFT JOIN sys_user u ON u.user_id = s.user_id
                  LEFT JOIN vault_user_quota q ON q.user_id = s.user_id
                  WHERE s.del_flag = '0'
-                 GROUP BY s.user_id, q.quota_bytes, q.expire_time
-                 HAVING COALESCE(SUM(s.used_bytes), 0) >= COALESCE(
+                 GROUP BY s.user_id, u.user_source, q.quota_bytes, q.expire_time
+                 HAVING COALESCE(
                      CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                     #{defaultQuotaBytes}
+                     CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+                 ) > 0
+                 AND COALESCE(SUM(s.used_bytes), 0) >= COALESCE(
+                     CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
+                     CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
                  )
              ) oq) AS overQuotaUsers
     </select>
@@ -76,17 +81,20 @@
             COALESCE(SUM(s.used_bytes), 0) AS usedBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) AS quotaBytes,
-            CASE WHEN COALESCE(SUM(s.used_bytes), 0) >= COALESCE(
+            CASE WHEN COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+            ) > 0 AND COALESCE(SUM(s.used_bytes), 0) >= COALESCE(
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) THEN 1 ELSE 0 END AS overQuota
         FROM vault_space s
         LEFT JOIN sys_user u ON u.user_id = s.user_id
         LEFT JOIN vault_user_quota q ON q.user_id = s.user_id
         WHERE s.del_flag = '0'
-        GROUP BY s.user_id, u.user_name, u.nick_name, q.quota_bytes, q.expire_time
+        GROUP BY s.user_id, u.user_name, u.nick_name, u.user_source, q.quota_bytes, q.expire_time
         ORDER BY usedBytes DESC, spaceCount DESC
     </select>
 
@@ -101,11 +109,14 @@
             COALESCE(ut.user_used_bytes, 0) AS userUsedBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) AS quotaBytes,
-            CASE WHEN COALESCE(ut.user_used_bytes, 0) >= COALESCE(
+            CASE WHEN COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+            ) > 0 AND COALESCE(ut.user_used_bytes, 0) >= COALESCE(
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) THEN 1 ELSE 0 END AS overQuota,
             (SELECT COUNT(*) FROM vault_file f WHERE f.vault_id = s.id AND f.deleted = 0) AS fileCount,
             (SELECT COUNT(*) FROM vault_replica r WHERE r.vault_id = s.id) AS replicaCount,
@@ -130,16 +141,24 @@
             AND s.name LIKE CONCAT('%', #{name}, '%')
         </if>
         <if test="status == 'over_quota'">
+            AND COALESCE(
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+            ) > 0
             AND COALESCE(ut.user_used_bytes, 0) >= COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             )
         </if>
         <if test="status == 'normal'">
-            AND COALESCE(ut.user_used_bytes, 0) &lt; COALESCE(
+            AND (COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
-            )
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+            ) &lt;= 0
+            OR COALESCE(ut.user_used_bytes, 0) &lt; COALESCE(
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+            ))
         </if>
         ORDER BY s.update_time DESC, s.id DESC
     </select>
@@ -155,11 +174,14 @@
             COALESCE(ut.user_used_bytes, 0) AS userUsedBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) AS quotaBytes,
-            CASE WHEN COALESCE(ut.user_used_bytes, 0) >= COALESCE(
+            CASE WHEN COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
+            ) > 0 AND COALESCE(ut.user_used_bytes, 0) >= COALESCE(
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) THEN 1 ELSE 0 END AS overQuota,
             (SELECT COUNT(*) FROM vault_file f WHERE f.vault_id = s.id AND f.deleted = 0) AS fileCount,
             (SELECT COUNT(*) FROM vault_replica r WHERE r.vault_id = s.id) AS replicaCount,
@@ -284,6 +306,13 @@
         WHERE user_id = #{userId} AND del_flag = '0'
     </select>
 
+    <select id="selectUserSourceById" resultType="java.lang.String">
+        SELECT user_source
+        FROM sys_user
+        WHERE user_id = #{userId} AND del_flag = '0'
+        LIMIT 1
+    </select>
+
     <select id="selectUserQuotaPage" resultType="xin.v5ai.vault.domain.vo.admin.VaultAdminUserQuotaVo">
         SELECT
             q.user_id AS userId,
@@ -295,19 +324,19 @@
             q.max_file_bytes AS maxFileBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
-                #{defaultQuotaBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultQuotaBytes} ELSE 0 END
             ) AS effectiveQuotaBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.vault_limit ELSE NULL END,
-                #{defaultVaultLimit}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultVaultLimit} ELSE 0 END
             ) AS effectiveVaultLimit,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.note_limit ELSE NULL END,
-                #{defaultNoteLimit}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultNoteLimit} ELSE 0 END
             ) AS effectiveNoteLimit,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.max_file_bytes ELSE NULL END,
-                #{defaultMaxFileBytes}
+                CASE WHEN u.user_source IN ('client_register', 'client_social') THEN #{defaultMaxFileBytes} ELSE 0 END
             ) AS effectiveMaxFileBytes,
             q.plan_name AS planName,
             COALESCE(ut.used_bytes, 0) AS usedBytes,

@@ -17,6 +17,7 @@ export function vaultSyncQuotaHelp(): string {
 }
 
 export function formatVaultQuotaLine(quota: {
+  limited?: boolean
   usedBytes: NumericByteSize
   quotaBytes: NumericByteSize
   vaultUsed?: number
@@ -26,7 +27,10 @@ export function formatVaultQuotaLine(quota: {
   overQuota?: boolean
   maxFileBytes?: NumericByteSize
 }): string {
-  const capacity = `${formatBytes(toNumericBytes(quota.usedBytes))} / ${formatBytes(toNumericBytes(quota.quotaBytes))}`
+  const quotaBytes = toNumericBytes(quota.quotaBytes)
+  const capacity = quotaBytes > 0
+    ? `${formatBytes(toNumericBytes(quota.usedBytes))} / ${formatBytes(quotaBytes)}`
+    : `${formatBytes(toNumericBytes(quota.usedBytes))} / 不限`
   const vaultUsed = quota.vaultUsed ?? 0
   const vaultLimit = quota.vaultLimit ?? 0
   const vaults = vaultLimit > 0
@@ -37,9 +41,12 @@ export function formatVaultQuotaLine(quota: {
   const notes = noteLimit > 0
     ? `笔记 ${noteUsed}/${noteLimit}`
     : `笔记 ${noteUsed}`
-  const maxFile = formatBytes(toNumericBytes(quota.maxFileBytes) || VaultQuotaRules.DEFAULT_MAX_FILE_BYTES)
+  const rawMaxFile = toNumericBytes(quota.maxFileBytes)
+  const maxFileText = quota.limited === false && rawMaxFile <= 0
+    ? '单文件不限'
+    : `单文件上限 ${formatBytes(rawMaxFile || VaultQuotaRules.DEFAULT_MAX_FILE_BYTES)}`
   const over = quota.overQuota ? ' · 已超额（push 拒绝，pull 只读，本地可继续编辑）' : ''
-  return `${capacity} · ${vaults} · ${notes} · 单文件上限 ${maxFile}${over}`
+  return `${capacity} · ${vaults} · ${notes} · ${maxFileText}${over}`
 }
 
 export function overQuotaPushMessage(): string {

@@ -102,12 +102,12 @@
               <template #default="{ row }">
                 <div class="storage-cell">
                   <div class="storage-nums">
-                    <span :class="{ 'is-danger': row.usedBytes >= row.effectiveQuotaBytes }">{{ formatBytes(row.usedBytes) }}</span>
-                    <span class="sub-account"> / {{ formatBytes(row.effectiveQuotaBytes) }}</span>
+                    <span :class="{ 'is-danger': row.effectiveQuotaBytes > 0 && row.usedBytes >= row.effectiveQuotaBytes }">{{ formatBytes(row.usedBytes) }}</span>
+                    <span class="sub-account"> / {{ row.effectiveQuotaBytes > 0 ? formatBytes(row.effectiveQuotaBytes) : $t('vault.quota.unlimited') }}</span>
                   </div>
                   <el-progress
                     :percentage="quotaPercent(row)"
-                    :status="row.usedBytes >= row.effectiveQuotaBytes ? 'exception' : undefined"
+                    :status="row.effectiveQuotaBytes > 0 && row.usedBytes >= row.effectiveQuotaBytes ? 'exception' : undefined"
                     :show-text="false"
                     :stroke-width="5"
                   />
@@ -128,7 +128,7 @@
             </el-table-column>
             <el-table-column :label="$t('vault.quota.maxFileMb')" width="130" align="center">
               <template #default="{ row }">
-                <span>{{ formatBytes(row.effectiveMaxFileBytes) }}</span>
+                <span>{{ row.effectiveMaxFileBytes > 0 ? formatBytes(row.effectiveMaxFileBytes) : $t('vault.quota.unlimited') }}</span>
               </template>
             </el-table-column>
             <el-table-column :label="$t('vault.quota.status')" width="100" align="center">

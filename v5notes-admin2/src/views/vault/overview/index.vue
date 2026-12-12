@@ -187,7 +187,7 @@
                 </span>
                 <span class="rank-size">
                   <b>{{ formatBytes(row.usedBytes) }}</b>
-                  <span class="quota-sep"> / {{ formatBytes(row.quotaBytes) }}</span>
+                  <span class="quota-sep"> / {{ row.quotaBytes > 0 ? formatBytes(row.quotaBytes) : $t('vault.quota.unlimited') }}</span>
                 </span>
               </div>
               <div class="usage-track" aria-hidden="true">

@@ -84,6 +84,7 @@ export interface VaultFileContent {
 
 export interface VaultQuota {
   available: boolean
+  limited?: boolean
   usedBytes: NumericByteSize
   quotaBytes: NumericByteSize
   vaultLimit?: number

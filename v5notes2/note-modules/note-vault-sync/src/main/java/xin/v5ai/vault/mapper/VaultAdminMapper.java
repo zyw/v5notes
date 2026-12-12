@@ -53,6 +53,8 @@ public interface VaultAdminMapper {
 
     long existsUserById(@Param("userId") Long userId);
 
+    String selectUserSourceById(@Param("userId") Long userId);
+
     Page<VaultAdminUserQuotaVo> selectUserQuotaPage(Page<VaultAdminUserQuotaVo> page,
                                                     @Param("keyword") String keyword,
                                                     @Param("defaultQuotaBytes") long defaultQuotaBytes,

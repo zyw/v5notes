@@ -51,4 +51,20 @@ describe('quota copy', () => {
     expect(line).toContain('笔记 12')
     expect(line).not.toContain('12/0')
   })
+
+  it('formats unrestricted admin-added account cleanly', () => {
+    const line = formatVaultQuotaLine({
+      limited: false,
+      usedBytes: 4096,
+      quotaBytes: 0,
+      vaultUsed: 2,
+      vaultLimit: 0,
+      noteUsed: 20,
+      noteLimit: 0,
+      maxFileBytes: 0,
+    })
+    expect(line).toContain('4.0 KB / 不限')
+    expect(line).toContain('单文件不限')
+    expect(line).not.toContain('0 B')
+  })
 })

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.util.unit.DataSize;
+import xin.v5ai.common.core.enums.UserSource;
 import xin.v5ai.vault.VaultErrorCodes;
 import xin.v5ai.vault.domain.VaultUserQuota;
 import xin.v5ai.vault.domain.bo.admin.VaultQuotaPolicyBo;
@@ -73,8 +74,10 @@ class VaultQuotaServiceTest {
     }
 
     @Test
-    void resolveForUserAppliesActiveOverrideAndFallsBackWhenExpired() {
+    void resolveForClientRegisteredUserAppliesActiveOverrideAndFallsBackWhenExpired() {
         when(adminMapper.selectSysConfigsByPrefix(VaultQuotaServiceImpl.CONFIG_PREFIX)).thenReturn(List.of());
+        when(adminMapper.selectUserSourceById(10L)).thenReturn(UserSource.CLIENT_REGISTER.getCode());
+        when(adminMapper.selectUserSourceById(11L)).thenReturn(UserSource.CLIENT_SOCIAL.getCode());
 
         VaultUserQuota active = new VaultUserQuota();
         active.setUserId(10L);
@@ -88,6 +91,7 @@ class VaultQuotaServiceTest {
 
         ResolvedVaultQuota resolved = service.resolveForUser(10L);
         assertTrue(resolved.overridden());
+        assertTrue(resolved.limited());
         assertEquals(5L * 1024 * 1024 * 1024, resolved.quotaBytes());
         assertEquals(VaultQuotaRules.DEFAULT_VAULT_LIMIT, resolved.vaultLimit());
         assertEquals(100, resolved.noteLimit());
@@ -103,9 +107,28 @@ class VaultQuotaServiceTest {
 
         ResolvedVaultQuota fallback = service.resolveForUser(11L);
         assertFalse(fallback.overridden());
+        assertTrue(fallback.limited());
         assertEquals(VaultQuotaRules.DEFAULT_QUOTA_BYTES, fallback.quotaBytes());
+        assertEquals(VaultQuotaRules.DEFAULT_VAULT_LIMIT, fallback.vaultLimit());
         assertEquals(VaultQuotaRules.DEFAULT_NOTE_LIMIT, fallback.noteLimit());
+        assertEquals(VaultQuotaRules.DEFAULT_MAX_FILE_BYTES, fallback.maxFileBytes());
         assertEquals("vault-default", fallback.planName());
+    }
+
+    @Test
+    void resolveForAdminAddedUserIsUnlimitedByDefault() {
+        when(adminMapper.selectSysConfigsByPrefix(VaultQuotaServiceImpl.CONFIG_PREFIX)).thenReturn(List.of());
+        when(adminMapper.selectUserSourceById(20L)).thenReturn(UserSource.SYS_ADD.getCode());
+        when(userQuotaMapper.selectById(20L)).thenReturn(null);
+
+        ResolvedVaultQuota unlimited = service.resolveForUser(20L);
+        assertFalse(unlimited.overridden());
+        assertFalse(unlimited.limited());
+        assertEquals(0L, unlimited.quotaBytes());
+        assertEquals(0, unlimited.vaultLimit());
+        assertEquals(0, unlimited.noteLimit());
+        assertEquals(0L, unlimited.maxFileBytes());
+        assertEquals("vault-unlimited", unlimited.planName());
     }
 
     @Test

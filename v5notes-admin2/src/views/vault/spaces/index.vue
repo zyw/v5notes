@@ -74,7 +74,7 @@
             <div class="storage-cell">
               <div class="storage-nums">
                 <span :class="{ 'is-danger': row.overQuota }">{{ formatBytes(row.usedBytes) }}</span>
-                <span class="sub-account"> / {{ formatBytes(row.quotaBytes) }}</span>
+                <span class="sub-account"> / {{ row.quotaBytes > 0 ? formatBytes(row.quotaBytes) : $t('vault.quota.unlimited') }}</span>
               </div>
               <el-progress
                 :percentage="quotaPercent(row)"

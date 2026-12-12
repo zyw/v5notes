@@ -9,6 +9,9 @@ public class VaultQuotaVo {
     /** Always true once Phase 4 API is live. */
     private boolean available = true;
 
+    /** False for unrestricted accounts (e.g. admin-added users without a custom quota override). */
+    private boolean limited = true;
+
     private long usedBytes;
 
     private long quotaBytes;

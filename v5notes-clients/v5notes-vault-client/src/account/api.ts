@@ -181,6 +181,7 @@ export function createAccountApi(
       try {
         vaultSync = mapVaultQuota(await call<{
           available?: boolean
+          limited?: boolean
           usedBytes?: number
           quotaBytes?: number
           vaultLimit?: number

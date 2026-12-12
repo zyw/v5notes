@@ -160,7 +160,7 @@ const vaultPercent = computed(() => {
 
 const vaultBarWidth = computed(() => {
   const q = vaultSync.value
-  if (!q?.available || q.usedBytes <= 0) return '0%'
+  if (!q?.available || q.quotaBytes <= 0 || q.usedBytes <= 0) return '0%'
   return `${Math.max(vaultPercent.value, 3)}%`
 })
 
@@ -847,7 +847,7 @@ onBeforeUnmount(() => {
               </span>
               <span v-if="vaultSync?.available" class="quota-reading">
                 {{ account.formatBytes(vaultSync.usedBytes) }}
-                <span class="quota-reading-total"> / {{ account.formatBytes(vaultSync.quotaBytes) }}</span>
+                <span class="quota-reading-total"> / {{ vaultSync.quotaBytes > 0 ? account.formatBytes(vaultSync.quotaBytes) : '不限' }}</span>
               </span>
               <span v-else class="quota-reading-total">暂未获取</span>
             </div>
@@ -873,8 +873,11 @@ onBeforeUnmount(() => {
                 <span class="quota-chip" :class="{ warn: noteCountOver }">
                   {{ vaultSync.noteLimit > 0 ? `笔记 ${vaultSync.noteUsed} / ${vaultSync.noteLimit}` : `笔记 ${vaultSync.noteUsed}` }}
                 </span>
-                <span v-if="vaultSync.maxFileBytes" class="quota-chip">
+                <span v-if="vaultSync.maxFileBytes && vaultSync.maxFileBytes > 0" class="quota-chip">
                   单文件 ≤ {{ account.formatBytes(vaultSync.maxFileBytes) }}
+                </span>
+                <span v-else-if="vaultSync.limited === false" class="quota-chip">
+                  无限制
                 </span>
               </template>
               <span v-else class="quota-chip">本地编辑不受限</span>

@@ -67,6 +67,7 @@ export function isAttachmentTooLarge(
   sizeBytes: number,
   maxFileBytes: number = VaultQuotaRules.DEFAULT_MAX_FILE_BYTES,
 ): boolean {
+  if (maxFileBytes <= 0) return false
   return sizeBytes > maxFileBytes
 }
 
