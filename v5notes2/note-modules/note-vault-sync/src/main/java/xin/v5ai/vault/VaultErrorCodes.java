@@ -10,6 +10,8 @@ public final class VaultErrorCodes {
     public static final String QUOTA_EXCEEDED = "vault.quota.exceeded";
     /** Cloud vault count exceeded on createVault; distinct from capacity so clients can branch UI. */
     public static final String QUOTA_VAULTS_EXCEEDED = "vault.quota.vaults-exceeded";
+    /** Cloud note count exceeded on putFile; distinct from capacity so clients can branch UI. */
+    public static final String QUOTA_NOTES_EXCEEDED = "vault.quota.notes-exceeded";
     /** Legacy device-count exceeded code kept for backward compatibility. */
     public static final String QUOTA_DEVICES_EXCEEDED = "vault.quota.devices-exceeded";
     public static final String NOT_FOUND = "vault.not.found";

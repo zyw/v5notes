@@ -15,6 +15,8 @@ export const VaultErrorCode = {
   HASH_MISMATCH: 'vault.hash.mismatch',
   /** Cloud vault count exceeded on createVault (capacity quota keeps QUOTA_EXCEEDED). */
   QUOTA_VAULTS_EXCEEDED: 'vault.quota.vaults-exceeded',
+  /** Live cloud note count exceeded on creating a new note. */
+  QUOTA_NOTES_EXCEEDED: 'vault.quota.notes-exceeded',
   /** Legacy device-count exceeded code kept for backward compatibility. */
   QUOTA_DEVICES_EXCEEDED: 'vault.quota.devices-exceeded',
   FILE_TOO_LARGE: 'vault.file.too.large',
@@ -51,6 +53,7 @@ export const VaultErrorHttpStatus: Record<VaultErrorCode, number> = {
   [VaultErrorCode.AUTH_UNAUTHORIZED]: 401,
   [VaultErrorCode.QUOTA_EXCEEDED]: 402,
   [VaultErrorCode.QUOTA_VAULTS_EXCEEDED]: 403,
+  [VaultErrorCode.QUOTA_NOTES_EXCEEDED]: 402,
   [VaultErrorCode.QUOTA_DEVICES_EXCEEDED]: 403,
   [VaultErrorCode.NOT_FOUND]: 404,
   [VaultErrorCode.FILE_NOT_FOUND]: 404,

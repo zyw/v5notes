@@ -482,6 +482,14 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             throw new VaultBusinessException(402, VaultErrorCodes.QUOTA_EXCEEDED,
                 "同步容量已超额；仍可 pull，本地编辑不受影响");
         }
+        boolean createsNewNote = "note".equals(type) && (byFileId == null || !"note".equals(byFileId.getFileType()));
+        if (createsNewNote && resolvedQuota.noteLimit() > 0) {
+            long noteUsed = countUserLiveNotes(lockedSpaces.spaceIds());
+            if (VaultQuotaRules.wouldExceedNotes(noteUsed, resolvedQuota.noteLimit())) {
+                throw new VaultBusinessException(402, VaultErrorCodes.QUOTA_NOTES_EXCEEDED,
+                    "笔记数量已达上限（" + resolvedQuota.noteLimit() + " 篇），请删除闲置笔记或升级套餐");
+            }
+        }
 
         boolean wasAsset = byFileId != null && "asset".equals(byFileId.getFileType());
         Date now = new Date();
@@ -859,9 +867,11 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         // machine count is reported alongside it for display only.
         int replicas = 0;
         int devices = 0;
+        long noteUsed = 0L;
         if (!spaces.isEmpty()) {
-            List<Long> spaceIds = spaces.stream().map(VaultSpace::getId).toList();
-            List<VaultReplica> bound = replicaMapper.selectList(new LambdaQueryWrapper<VaultReplica>()
+            List<Long> spaceIds = spaces.stream().map(VaultSpace::getId).filter(Objects::nonNull).toList();
+            noteUsed = countUserLiveNotes(spaceIds);
+            List<VaultReplica> bound = spaceIds.isEmpty() ? List.of() : replicaMapper.selectList(new LambdaQueryWrapper<VaultReplica>()
                 .in(VaultReplica::getVaultId, spaceIds));
             if (bound != null) {
                 replicas = bound.size();
@@ -879,6 +889,8 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         vo.setQuotaBytes(resolvedQuota.quotaBytes());
         vo.setVaultLimit(resolvedQuota.vaultLimit());
         vo.setVaultUsed(spaces.size());
+        vo.setNoteLimit(resolvedQuota.noteLimit());
+        vo.setNoteUsed((int) Math.min(Integer.MAX_VALUE, noteUsed));
         vo.setReplicaLimit(0);
         vo.setReplicaUsed(replicas);
         vo.setDeviceUsed(devices);
@@ -969,7 +981,18 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
      * concurrent file writes/deletes/renames serialize {@code used_bytes} updates and quota checks.
      * Falls back to {@link #requireOwnedVault} when the lock query is unstubbed in unit tests.
      */
-    private record LockedUserSpaces(VaultSpace target, long totalUsedBytes) {
+    private record LockedUserSpaces(VaultSpace target, long totalUsedBytes, List<Long> spaceIds) {
+    }
+
+    private long countUserLiveNotes(List<Long> spaceIds) {
+        if (spaceIds == null || spaceIds.isEmpty()) {
+            return 0L;
+        }
+        Long count = fileMapper.selectCount(new LambdaQueryWrapper<VaultFile>()
+            .in(VaultFile::getVaultId, spaceIds)
+            .eq(VaultFile::getDeleted, 0)
+            .eq(VaultFile::getFileType, "note"));
+        return count == null ? 0L : count;
     }
 
     /**
@@ -985,9 +1008,13 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         if (userSpaces != null && !userSpaces.isEmpty()) {
             VaultSpace target = null;
             long totalUsed = 0L;
+            List<Long> spaceIds = new ArrayList<>(userSpaces.size());
             for (VaultSpace s : userSpaces) {
                 if (s == null) continue;
                 totalUsed += nullToZero(s.getUsedBytes());
+                if (s.getId() != null) {
+                    spaceIds.add(s.getId());
+                }
                 if (Objects.equals(s.getId(), vaultId)) {
                     target = s;
                 }
@@ -995,10 +1022,11 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
             if (target == null) {
                 throw new VaultBusinessException(HttpStatus.NOT_FOUND, VaultErrorCodes.NOT_FOUND, "云端库不存在");
             }
-            return new LockedUserSpaces(target, totalUsed);
+            return new LockedUserSpaces(target, totalUsed, spaceIds);
         }
         VaultSpace fallback = lockOwnedVault(userId, vaultId);
-        return new LockedUserSpaces(fallback, nullToZero(fallback.getUsedBytes()));
+        List<Long> fallbackIds = fallback.getId() == null ? List.of() : List.of(fallback.getId());
+        return new LockedUserSpaces(fallback, nullToZero(fallback.getUsedBytes()), fallbackIds);
     }
 
     private VaultSpace lockOwnedVault(Long userId, Long vaultId) {
@@ -1165,6 +1193,7 @@ public class VaultSyncServiceImpl implements IVaultSyncService {
         return new ResolvedVaultQuota(
             VaultQuotaRules.DEFAULT_QUOTA_BYTES,
             VaultQuotaRules.DEFAULT_VAULT_LIMIT,
+            VaultQuotaRules.DEFAULT_NOTE_LIMIT,
             VaultQuotaRules.DEFAULT_MAX_FILE_BYTES,
             "vault-default",
             false

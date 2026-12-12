@@ -40,6 +40,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
     public static final String CONFIG_PREFIX = "vault.sync.";
     public static final String KEY_DEFAULT_QUOTA_BYTES = "vault.sync.defaultQuotaBytes";
     public static final String KEY_DEFAULT_VAULT_LIMIT = "vault.sync.defaultVaultLimit";
+    public static final String KEY_DEFAULT_NOTE_LIMIT = "vault.sync.defaultNoteLimit";
     public static final String KEY_DEFAULT_MAX_FILE_BYTES = "vault.sync.defaultMaxFileBytes";
     public static final String KEY_TOMBSTONE_RETENTION_DAYS = "vault.sync.tombstoneRetentionDays";
     public static final String KEY_ORPHAN_ASSET_GRACE_DAYS = "vault.sync.orphanAssetGraceDays";
@@ -94,6 +95,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
         }
         adminMapper.updateSysConfigValue(KEY_DEFAULT_QUOTA_BYTES, String.valueOf(bo.getDefaultQuotaBytes()));
         adminMapper.updateSysConfigValue(KEY_DEFAULT_VAULT_LIMIT, String.valueOf(bo.getDefaultVaultLimit()));
+        adminMapper.updateSysConfigValue(KEY_DEFAULT_NOTE_LIMIT, String.valueOf(bo.getDefaultNoteLimit()));
         adminMapper.updateSysConfigValue(KEY_DEFAULT_MAX_FILE_BYTES, String.valueOf(bo.getDefaultMaxFileBytes()));
         adminMapper.updateSysConfigValue(KEY_TOMBSTONE_RETENTION_DAYS, String.valueOf(bo.getTombstoneRetentionDays()));
         adminMapper.updateSysConfigValue(KEY_ORPHAN_ASSET_GRACE_DAYS, String.valueOf(bo.getOrphanAssetGraceDays()));
@@ -109,6 +111,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
             return new ResolvedVaultQuota(
                 policy.getDefaultQuotaBytes(),
                 policy.getDefaultVaultLimit(),
+                policy.getDefaultNoteLimit(),
                 policy.getDefaultMaxFileBytes(),
                 "vault-default",
                 false
@@ -116,9 +119,10 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
         }
         long quota = override.getQuotaBytes() != null ? override.getQuotaBytes() : policy.getDefaultQuotaBytes();
         int vaults = override.getVaultLimit() != null ? override.getVaultLimit() : policy.getDefaultVaultLimit();
+        int notes = override.getNoteLimit() != null ? override.getNoteLimit() : policy.getDefaultNoteLimit();
         long maxFile = override.getMaxFileBytes() != null ? override.getMaxFileBytes() : policy.getDefaultMaxFileBytes();
         String planName = StringUtils.isNotBlank(override.getPlanName()) ? override.getPlanName().trim() : "vault-custom";
-        return new ResolvedVaultQuota(quota, vaults, maxFile, planName, true);
+        return new ResolvedVaultQuota(quota, vaults, notes, maxFile, planName, true);
     }
 
     @Override
@@ -129,6 +133,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
             StringUtils.isBlank(keyword) ? null : keyword.trim(),
             policy.getDefaultQuotaBytes(),
             policy.getDefaultVaultLimit(),
+            policy.getDefaultNoteLimit(),
             policy.getDefaultMaxFileBytes()
         );
         return PageResult.build(page.getRecords(), page.getTotal());
@@ -146,6 +151,9 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
         if (bo.getVaultLimit() != null && (bo.getVaultLimit() < 0 || bo.getVaultLimit() > 100)) {
             throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "云端库数上限需在 0~100 之间（0 表示不限）");
         }
+        if (bo.getNoteLimit() != null && (bo.getNoteLimit() < 0 || bo.getNoteLimit() > 1_000_000)) {
+            throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "笔记数量上限需在 0~1000000 之间（0 表示不限）");
+        }
         if (bo.getMaxFileBytes() != null) {
             if (bo.getMaxFileBytes() < MIN_FILE_BYTES) {
                 throw new VaultBusinessException(HttpStatus.BAD_REQUEST, VaultErrorCodes.PATH_INVALID, "单文件上限不能低于 1MB");
@@ -161,6 +169,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
         entity.setUserId(userId);
         entity.setQuotaBytes(bo.getQuotaBytes());
         entity.setVaultLimit(bo.getVaultLimit());
+        entity.setNoteLimit(bo.getNoteLimit());
         entity.setMaxFileBytes(bo.getMaxFileBytes());
         entity.setPlanName(StringUtils.isBlank(bo.getPlanName()) ? null : bo.getPlanName().trim());
         entity.setExpireTime(bo.getExpireTime());
@@ -198,6 +207,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
         VaultQuotaPolicyVo vo = new VaultQuotaPolicyVo();
         vo.setDefaultQuotaBytes(parsePositiveLong(byKey.get(KEY_DEFAULT_QUOTA_BYTES), VaultQuotaRules.DEFAULT_QUOTA_BYTES));
         vo.setDefaultVaultLimit(parseNonNegativeInt(byKey.get(KEY_DEFAULT_VAULT_LIMIT), VaultQuotaRules.DEFAULT_VAULT_LIMIT));
+        vo.setDefaultNoteLimit(parseNonNegativeInt(byKey.get(KEY_DEFAULT_NOTE_LIMIT), VaultQuotaRules.DEFAULT_NOTE_LIMIT));
         vo.setDefaultMaxFileBytes(parsePositiveLong(byKey.get(KEY_DEFAULT_MAX_FILE_BYTES), VaultQuotaRules.DEFAULT_MAX_FILE_BYTES));
         vo.setTombstoneRetentionDays((int) parsePositiveLong(byKey.get(KEY_TOMBSTONE_RETENTION_DAYS), DEFAULT_TOMBSTONE_RETENTION_DAYS));
         vo.setOrphanAssetGraceDays((int) parsePositiveLong(byKey.get(KEY_ORPHAN_ASSET_GRACE_DAYS), DEFAULT_ORPHAN_ASSET_GRACE_DAYS));
@@ -209,6 +219,7 @@ public class VaultQuotaServiceImpl implements IVaultQuotaService {
         VaultQuotaPolicyVo copy = new VaultQuotaPolicyVo();
         copy.setDefaultQuotaBytes(src.getDefaultQuotaBytes());
         copy.setDefaultVaultLimit(src.getDefaultVaultLimit());
+        copy.setDefaultNoteLimit(src.getDefaultNoteLimit());
         copy.setDefaultMaxFileBytes(src.getDefaultMaxFileBytes());
         copy.setTombstoneRetentionDays(src.getTombstoneRetentionDays());
         copy.setOrphanAssetGraceDays(src.getOrphanAssetGraceDays());

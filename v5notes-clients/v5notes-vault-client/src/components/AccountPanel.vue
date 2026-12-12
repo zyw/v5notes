@@ -169,6 +169,11 @@ const vaultCountOver = computed(() => {
   return Boolean(q?.available && q.vaultLimit > 0 && q.vaultUsed >= q.vaultLimit)
 })
 
+const noteCountOver = computed(() => {
+  const q = vaultSync.value
+  return Boolean(q?.available && q.noteLimit > 0 && q.noteUsed >= q.noteLimit)
+})
+
 const cloudPercent = computed(() => {
   const c = cloudQuota.value
   if (!c) return 0
@@ -864,6 +869,9 @@ onBeforeUnmount(() => {
               <template v-if="vaultSync?.available">
                 <span class="quota-chip" :class="{ warn: vaultCountOver }">
                   {{ vaultSync.vaultLimit > 0 ? `云端库 ${vaultSync.vaultUsed} / ${vaultSync.vaultLimit}` : `云端库 ${vaultSync.vaultUsed}` }}
+                </span>
+                <span class="quota-chip" :class="{ warn: noteCountOver }">
+                  {{ vaultSync.noteLimit > 0 ? `笔记 ${vaultSync.noteUsed} / ${vaultSync.noteLimit}` : `笔记 ${vaultSync.noteUsed}` }}
                 </span>
                 <span v-if="vaultSync.maxFileBytes" class="quota-chip">
                   单文件 ≤ {{ account.formatBytes(vaultSync.maxFileBytes) }}

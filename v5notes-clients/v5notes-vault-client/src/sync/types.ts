@@ -88,6 +88,8 @@ export interface VaultQuota {
   quotaBytes: NumericByteSize
   vaultLimit?: number
   vaultUsed?: number
+  noteLimit?: number
+  noteUsed?: number
   replicaLimit: number
   replicaUsed: number
   planName?: string | null

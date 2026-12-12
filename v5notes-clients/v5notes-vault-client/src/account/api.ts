@@ -185,6 +185,8 @@ export function createAccountApi(
           quotaBytes?: number
           vaultLimit?: number
           vaultUsed?: number
+          noteLimit?: number
+          noteUsed?: number
           replicaLimit?: number
           replicaUsed?: number
           planName?: string | null

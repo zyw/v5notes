@@ -13,7 +13,7 @@ export function cloudQuotaHelp(): string {
 }
 
 export function vaultSyncQuotaHelp(): string {
-  return 'Vault 同步额度仅统计云端库数、同步总容量与单文件上限；本地编辑不消耗、也不受此额度阻断。'
+  return 'Vault 同步额度仅统计云端库数、笔记数量、同步总容量与单文件上限；本地编辑不消耗、也不受此额度阻断。'
 }
 
 export function formatVaultQuotaLine(quota: {
@@ -21,6 +21,8 @@ export function formatVaultQuotaLine(quota: {
   quotaBytes: NumericByteSize
   vaultUsed?: number
   vaultLimit?: number
+  noteUsed?: number
+  noteLimit?: number
   overQuota?: boolean
   maxFileBytes?: NumericByteSize
 }): string {
@@ -30,9 +32,14 @@ export function formatVaultQuotaLine(quota: {
   const vaults = vaultLimit > 0
     ? `云端库 ${vaultUsed}/${vaultLimit}`
     : `云端库 ${vaultUsed}`
+  const noteUsed = quota.noteUsed ?? 0
+  const noteLimit = quota.noteLimit ?? 0
+  const notes = noteLimit > 0
+    ? `笔记 ${noteUsed}/${noteLimit}`
+    : `笔记 ${noteUsed}`
   const maxFile = formatBytes(toNumericBytes(quota.maxFileBytes) || VaultQuotaRules.DEFAULT_MAX_FILE_BYTES)
   const over = quota.overQuota ? ' · 已超额（push 拒绝，pull 只读，本地可继续编辑）' : ''
-  return `${capacity} · ${vaults} · 单文件上限 ${maxFile}${over}`
+  return `${capacity} · ${vaults} · ${notes} · 单文件上限 ${maxFile}${over}`
 }
 
 export function overQuotaPushMessage(): string {
@@ -41,6 +48,10 @@ export function overQuotaPushMessage(): string {
 
 export function vaultLimitMessage(): string {
   return '云端库数已达上限。可绑定已有云端库、删除闲置云端库或升级套餐。'
+}
+
+export function noteLimitMessage(): string {
+  return '笔记数量已达上限。可删除闲置笔记或升级套餐，已有笔记的编辑与 pull 不受影响。'
 }
 
 export function summarizeQuotaForStatus(quota: VaultQuota | null | undefined): string | null {

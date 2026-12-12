@@ -30,7 +30,7 @@ import { bindLabelForVault, rememberLocalDeviceName } from './localDeviceNames'
 import { applySyncIgnore, parseSyncIgnore } from './exclude'
 import { normalizeContentHash, sha256Hex } from './hash'
 import { VaultQuotaRules } from './limits'
-import { overQuotaPushMessage } from './quotaCopy'
+import { noteLimitMessage, overQuotaPushMessage } from './quotaCopy'
 import {
   createRetryQueue,
   isRetryableError,
@@ -1252,6 +1252,8 @@ export function createSyncEngine(deps: SyncEngineDeps) {
         dirtyItems.push({ file, entry })
       }
 
+      let noteLimitErrorMessage: string | null = null
+
       const pushSingleItem = async ({ file, entry }: DirtyPushItem): Promise<'ok' | 'quota'> => {
         try {
           state.files[file.displayPath] = await pushOne(vaultId, file, entry)
@@ -1259,6 +1261,10 @@ export function createSyncEngine(deps: SyncEngineDeps) {
           return 'ok'
         } catch (err) {
           if (err instanceof VaultSyncApiError && err.isQuota) {
+            if (err.businessCode === VaultErrorCode.QUOTA_NOTES_EXCEEDED) {
+              noteLimitErrorMessage = err.message || noteLimitMessage()
+              return 'ok'
+            }
             overQuota = true
             setStatus('over-quota', err.message || overQuotaPushMessage(), err.businessCode)
             return 'quota'
@@ -1346,12 +1352,12 @@ export function createSyncEngine(deps: SyncEngineDeps) {
             batchHandled = true
           }
         } catch (err) {
-          if (err instanceof VaultSyncApiError && err.isQuota) {
+          if (err instanceof VaultSyncApiError && err.isQuota && err.businessCode !== VaultErrorCode.QUOTA_NOTES_EXCEEDED) {
             overQuota = true
             setStatus('over-quota', err.message || overQuotaPushMessage(), err.businessCode)
             break
           }
-          // Fall back to per-file pushOne so conflicts, oversized items, or unmocked batch endpoints degrade cleanly.
+          // Fall back to per-file pushOne so conflicts, oversized items, note-limit splits, or unmocked batch endpoints degrade cleanly.
         }
 
         if (!batchHandled) {
@@ -1375,6 +1381,8 @@ export function createSyncEngine(deps: SyncEngineDeps) {
 
       if (conflictPaths.length) {
         setStatus('conflict', `同步完成，有 ${conflictPaths.length} 个冲突副本`, 'vault.conflict.rev')
+      } else if (noteLimitErrorMessage && !overQuota) {
+        setStatus('over-quota', noteLimitErrorMessage, VaultErrorCode.QUOTA_NOTES_EXCEEDED)
       } else if (skippedTooLarge.length && !overQuota) {
         setStatus('idle', `同步完成（${skippedTooLarge.length} 个附件超限已跳过）`)
       } else if (retryQueue.pendingCount() > 0 && !overQuota) {

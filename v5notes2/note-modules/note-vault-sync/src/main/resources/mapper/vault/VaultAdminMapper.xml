@@ -291,6 +291,7 @@
             u.nick_name AS nickName,
             q.quota_bytes AS quotaBytes,
             q.vault_limit AS vaultLimit,
+            q.note_limit AS noteLimit,
             q.max_file_bytes AS maxFileBytes,
             COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.quota_bytes ELSE NULL END,
@@ -301,12 +302,20 @@
                 #{defaultVaultLimit}
             ) AS effectiveVaultLimit,
             COALESCE(
+                CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.note_limit ELSE NULL END,
+                #{defaultNoteLimit}
+            ) AS effectiveNoteLimit,
+            COALESCE(
                 CASE WHEN q.expire_time IS NULL OR q.expire_time > CURRENT_TIMESTAMP THEN q.max_file_bytes ELSE NULL END,
                 #{defaultMaxFileBytes}
             ) AS effectiveMaxFileBytes,
             q.plan_name AS planName,
             COALESCE(ut.used_bytes, 0) AS usedBytes,
             COALESCE(ut.space_count, 0) AS spaceCount,
+            (SELECT COUNT(*)
+             FROM vault_file f
+             INNER JOIN vault_space s3 ON s3.id = f.vault_id AND s3.del_flag = '0'
+             WHERE s3.user_id = q.user_id AND f.deleted = 0 AND f.file_type = 'note') AS noteCount,
             (SELECT COUNT(*)
              FROM vault_replica r
              INNER JOIN vault_space s2 ON s2.id = r.vault_id AND s2.del_flag = '0'

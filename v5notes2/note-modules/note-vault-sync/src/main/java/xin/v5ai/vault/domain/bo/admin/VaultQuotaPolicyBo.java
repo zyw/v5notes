@@ -22,6 +22,12 @@ public class VaultQuotaPolicyBo {
     @Max(value = 100, message = "默认云端库数上限不能超过 100")
     private Integer defaultVaultLimit;
 
+    /** 默认单用户云端笔记数上限（0 表示不限，最大 1000000）。 */
+    @NotNull(message = "默认笔记数量上限不能为空")
+    @Min(value = 0, message = "默认笔记数量上限不能小于 0")
+    @Max(value = 1_000_000, message = "默认笔记数量上限不能超过 1000000")
+    private Integer defaultNoteLimit;
+
     /** 默认单文件上限（字节，最低 1MB，且不超过 spring.servlet.multipart.max-file-size）。 */
     @NotNull(message = "默认单文件上限不能为空")
     @Min(value = 1024L * 1024, message = "默认单文件上限不能低于 1MB")

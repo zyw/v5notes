@@ -37,6 +37,8 @@ public class VaultAdminOverviewVo {
 
     private int defaultVaultLimit;
 
+    private int defaultNoteLimit;
+
     private long defaultMaxFileBytes;
 
     private VaultAssetCapability assetStorage;

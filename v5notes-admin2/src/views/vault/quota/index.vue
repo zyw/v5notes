@@ -29,6 +29,12 @@
                 <span class="limit-tag">{{ $t('vault.quota.zeroUnlimitedTip') }}</span>
               </div>
             </el-form-item>
+            <el-form-item :label="$t('vault.quota.defaultNoteLimit')">
+              <div class="inline-field">
+                <el-input-number v-model="policyForm.defaultNoteLimit" :min="0" :max="1000000" controls-position="right" />
+                <span class="limit-tag">{{ $t('vault.quota.zeroUnlimitedTip') }}</span>
+              </div>
+            </el-form-item>
             <el-form-item :label="$t('vault.quota.defaultMaxFileMb')">
               <div class="inline-field">
                 <el-input-number
@@ -112,6 +118,12 @@
               <template #default="{ row }">
                 <span>{{ row.spaceCount }} / {{ row.effectiveVaultLimit > 0 ? row.effectiveVaultLimit : $t('vault.quota.unlimited') }}</span>
                 <el-tag v-if="row.vaultLimit == null" size="small" type="info" class="ml-1">{{ $t('vault.quota.inheritTag') }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column :label="$t('vault.quota.noteLimit')" width="150" align="center">
+              <template #default="{ row }">
+                <span>{{ row.noteCount }} / {{ row.effectiveNoteLimit > 0 ? row.effectiveNoteLimit : $t('vault.quota.unlimited') }}</span>
+                <el-tag v-if="row.noteLimit == null" size="small" type="info" class="ml-1">{{ $t('vault.quota.inheritTag') }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column :label="$t('vault.quota.maxFileMb')" width="130" align="center">
@@ -280,9 +292,10 @@ const policySaving = ref(false);
 const multipartMaxFileBytes = ref(25 * 1024 * 1024);
 const policyFormRef = ref<ElFormInstance>();
 const policyForm = ref({
-  defaultQuotaMb: 1024,
-  defaultVaultLimit: 5,
-  defaultMaxFileMb: 25,
+  defaultQuotaMb: 512,
+  defaultVaultLimit: 2,
+  defaultNoteLimit: 5,
+  defaultMaxFileMb: 10,
   tombstoneRetentionDays: 90,
   orphanAssetGraceDays: 7
 });
@@ -335,6 +348,7 @@ const loadPolicy = async () => {
     policyForm.value = {
       defaultQuotaMb: Math.round(d.defaultQuotaBytes / (1024 * 1024)),
       defaultVaultLimit: d.defaultVaultLimit,
+      defaultNoteLimit: d.defaultNoteLimit,
       defaultMaxFileMb: Math.round(d.defaultMaxFileBytes / (1024 * 1024)),
       tombstoneRetentionDays: d.tombstoneRetentionDays,
       orphanAssetGraceDays: d.orphanAssetGraceDays
@@ -350,6 +364,7 @@ const savePolicy = async () => {
     await updateVaultQuotaPolicy({
       defaultQuotaBytes: Math.round(policyForm.value.defaultQuotaMb * 1024 * 1024),
       defaultVaultLimit: policyForm.value.defaultVaultLimit,
+      defaultNoteLimit: policyForm.value.defaultNoteLimit,
       defaultMaxFileBytes: Math.round(policyForm.value.defaultMaxFileMb * 1024 * 1024),
       tombstoneRetentionDays: policyForm.value.tombstoneRetentionDays,
       orphanAssetGraceDays: policyForm.value.orphanAssetGraceDays

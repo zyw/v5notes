@@ -20,11 +20,15 @@ public class VaultAdminUserQuotaVo {
 
     private Integer vaultLimit;
 
+    private Integer noteLimit;
+
     private Long maxFileBytes;
 
     private long effectiveQuotaBytes;
 
     private int effectiveVaultLimit;
+
+    private int effectiveNoteLimit;
 
     private long effectiveMaxFileBytes;
 
@@ -33,6 +37,8 @@ public class VaultAdminUserQuotaVo {
     private long usedBytes;
 
     private long spaceCount;
+
+    private long noteCount;
 
     private long replicaCount;
 

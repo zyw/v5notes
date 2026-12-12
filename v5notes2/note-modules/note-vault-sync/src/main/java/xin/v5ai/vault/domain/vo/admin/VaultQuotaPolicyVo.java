@@ -12,6 +12,8 @@ public class VaultQuotaPolicyVo {
 
     private int defaultVaultLimit;
 
+    private int defaultNoteLimit;
+
     private long defaultMaxFileBytes;
 
     private int tombstoneRetentionDays;

@@ -6,14 +6,17 @@ package xin.v5ai.vault.util;
  */
 public final class VaultQuotaRules {
 
-    /** Default sync capacity when no plan row exists. */
-    public static final long DEFAULT_QUOTA_BYTES = 1L * 1024 * 1024 * 1024;
+    /** Default sync capacity when no plan row exists (512 MB). */
+    public static final long DEFAULT_QUOTA_BYTES = 512L * 1024 * 1024;
 
     /** Default max cloud vaults per user (0 means unlimited). */
-    public static final int DEFAULT_VAULT_LIMIT = 5;
+    public static final int DEFAULT_VAULT_LIMIT = 2;
 
-    /** Single-file soft limit (Phase 4 PUT path). */
-    public static final long DEFAULT_MAX_FILE_BYTES = 25L * 1024 * 1024;
+    /** Default max cloud notes per user (0 means unlimited). */
+    public static final int DEFAULT_NOTE_LIMIT = 5;
+
+    /** Single-file soft limit (10 MB). */
+    public static final long DEFAULT_MAX_FILE_BYTES = 10L * 1024 * 1024;
 
     private VaultQuotaRules() {
     }
@@ -32,6 +35,14 @@ public final class VaultQuotaRules {
             return false;
         }
         return vaultUsed >= vaultLimit;
+    }
+
+    /** Returns true when creating another cloud note would exceed the user's note limit (0 = unlimited). */
+    public static boolean wouldExceedNotes(long noteUsed, int noteLimit) {
+        if (noteLimit <= 0) {
+            return false;
+        }
+        return noteUsed >= noteLimit;
     }
 
     public static boolean tooLarge(long sizeBytes, long maxFileBytes) {

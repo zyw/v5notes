@@ -99,6 +99,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
         vo.setOverQuotaUsers(toLong(counts, "overQuotaUsers"));
         vo.setDefaultQuotaBytes(policy.getDefaultQuotaBytes());
         vo.setDefaultVaultLimit(policy.getDefaultVaultLimit());
+        vo.setDefaultNoteLimit(policy.getDefaultNoteLimit());
         vo.setDefaultMaxFileBytes(policy.getDefaultMaxFileBytes());
         try {
             vo.setAssetStorage(assetService.capability());
@@ -488,6 +489,7 @@ public class VaultAdminServiceImpl implements IVaultAdminService {
         VaultQuotaPolicyVo fallback = new VaultQuotaPolicyVo();
         fallback.setDefaultQuotaBytes(VaultQuotaRules.DEFAULT_QUOTA_BYTES);
         fallback.setDefaultVaultLimit(VaultQuotaRules.DEFAULT_VAULT_LIMIT);
+        fallback.setDefaultNoteLimit(VaultQuotaRules.DEFAULT_NOTE_LIMIT);
         fallback.setDefaultMaxFileBytes(VaultQuotaRules.DEFAULT_MAX_FILE_BYTES);
         fallback.setTombstoneRetentionDays(VaultQuotaServiceImpl.DEFAULT_TOMBSTONE_RETENTION_DAYS);
         fallback.setOrphanAssetGraceDays(VaultQuotaServiceImpl.DEFAULT_ORPHAN_ASSET_GRACE_DAYS);

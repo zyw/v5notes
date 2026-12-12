@@ -57,6 +57,7 @@ public interface VaultAdminMapper {
                                                     @Param("keyword") String keyword,
                                                     @Param("defaultQuotaBytes") long defaultQuotaBytes,
                                                     @Param("defaultVaultLimit") int defaultVaultLimit,
+                                                    @Param("defaultNoteLimit") int defaultNoteLimit,
                                                     @Param("defaultMaxFileBytes") long defaultMaxFileBytes);
 
     long selectExpiredTombstoneCount(@Param("cutoff") Date cutoff);

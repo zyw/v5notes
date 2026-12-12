@@ -20,6 +20,10 @@ public class VaultUserQuotaBo {
     @Max(value = 100, message = "云端库数上限不能超过 100")
     private Integer vaultLimit;
 
+    @Min(value = 0, message = "笔记数量上限不能小于 0")
+    @Max(value = 1_000_000, message = "笔记数量上限不能超过 1000000")
+    private Integer noteLimit;
+
     @Min(value = 1024L * 1024, message = "单文件上限不能低于 1MB")
     private Long maxFileBytes;
 

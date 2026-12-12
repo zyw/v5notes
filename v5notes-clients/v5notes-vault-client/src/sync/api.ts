@@ -59,6 +59,7 @@ export class VaultSyncApiError extends Error {
       || this.businessCode === VaultErrorCode.QUOTA_EXCEEDED
       || this.businessCode === VaultErrorCode.QUOTA_DEVICES_EXCEEDED
       || this.businessCode === VaultErrorCode.QUOTA_VAULTS_EXCEEDED
+      || this.businessCode === VaultErrorCode.QUOTA_NOTES_EXCEEDED
   }
 
   get isTooLarge(): boolean {

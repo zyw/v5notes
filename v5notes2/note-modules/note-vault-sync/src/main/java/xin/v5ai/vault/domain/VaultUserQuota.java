@@ -26,6 +26,8 @@ public class VaultUserQuota implements Serializable {
 
     private Integer vaultLimit;
 
+    private Integer noteLimit;
+
     private Long maxFileBytes;
 
     private String planName;

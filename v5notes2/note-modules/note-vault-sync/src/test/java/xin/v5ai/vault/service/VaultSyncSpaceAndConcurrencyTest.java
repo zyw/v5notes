@@ -355,4 +355,43 @@ class VaultSyncSpaceAndConcurrencyTest {
         assertEquals(VaultErrorCodes.QUOTA_EXCEEDED, ex.getBusinessCode());
         verify(fileMapper, never()).insert(any(VaultFile.class));
     }
+
+    @Test
+    void putFileRejectsNewNoteWhenNoteLimitReachedButAllowsUpdatingExistingNote() {
+        VaultSpace s1 = ownedSpace(1L, 7L, "Main", 100L);
+        when(spaceMapper.selectList(any())).thenReturn(List.of(s1));
+        when(fileMapper.selectOne(any())).thenReturn(null);
+        when(fileMapper.selectCount(any())).thenReturn((long) xin.v5ai.vault.util.VaultQuotaRules.DEFAULT_NOTE_LIMIT);
+
+        VaultFilePutBo newNote = new VaultFilePutBo();
+        newNote.setPath("sixth.md");
+        newNote.setBody("# new");
+        newNote.setHash(VaultContentHash.ofText("# new"));
+
+        VaultBusinessException ex = assertThrows(VaultBusinessException.class,
+            () -> service().putFile(7L, 1L, newNote));
+        assertEquals(402, ex.getHttpStatus());
+        assertEquals(VaultErrorCodes.QUOTA_NOTES_EXCEEDED, ex.getBusinessCode());
+        verify(fileMapper, never()).insert(any(VaultFile.class));
+
+        VaultFile existingNote = new VaultFile();
+        existingNote.setId(88L);
+        existingNote.setVaultId(1L);
+        existingNote.setPath("first.md");
+        existingNote.setFileType("note");
+        existingNote.setRev(1L);
+        existingNote.setDeleted(0);
+        existingNote.setSizeBytes(10L);
+        when(fileMapper.selectOne(any())).thenReturn(existingNote);
+        when(fileMapper.update(isNull(), any())).thenReturn(1);
+
+        VaultFilePutBo editExisting = new VaultFilePutBo();
+        editExisting.setPath("first.md");
+        editExisting.setBaseRev(1L);
+        editExisting.setBody("# edited");
+        editExisting.setHash(VaultContentHash.ofText("# edited"));
+
+        service().putFile(7L, 1L, editExisting);
+        verify(fileMapper, times(1)).update(isNull(), any());
+    }
 }

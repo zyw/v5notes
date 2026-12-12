@@ -6,6 +6,7 @@ package xin.v5ai.vault.service.model;
 public record ResolvedVaultQuota(
     long quotaBytes,
     int vaultLimit,
+    int noteLimit,
     long maxFileBytes,
     String planName,
     boolean overridden

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cloudQuotaHelp,
+  noteLimitMessage,
   vaultLimitMessage,
   formatVaultQuotaLine,
   overQuotaPushMessage,
@@ -12,33 +13,42 @@ describe('quota copy', () => {
     expect(cloudQuotaHelp()).toContain('Cloud')
     expect(cloudQuotaHelp()).toContain('Vault')
     expect(vaultSyncQuotaHelp()).toContain('Vault')
+    expect(vaultSyncQuotaHelp()).toContain('笔记数量')
     expect(vaultSyncQuotaHelp()).toContain('本地编辑')
   })
 
-  it('formats vault line with vault count and over-quota policy', () => {
+  it('formats vault line with vault count, note count, and over-quota policy', () => {
     const line = formatVaultQuotaLine({
       usedBytes: 1024,
       quotaBytes: 2048,
       vaultUsed: 2,
-      vaultLimit: 5,
+      vaultLimit: 2,
+      noteUsed: 3,
+      noteLimit: 5,
       overQuota: true,
-      maxFileBytes: 25 * 1024 * 1024,
+      maxFileBytes: 10 * 1024 * 1024,
     })
-    expect(line).toContain('云端库 2/5')
+    expect(line).toContain('云端库 2/2')
+    expect(line).toContain('笔记 3/5')
     expect(line).toContain('push 拒绝')
     expect(overQuotaPushMessage()).toContain('pull')
     expect(vaultLimitMessage()).toContain('云端库')
+    expect(noteLimitMessage()).toContain('笔记数量')
   })
 
-  it('formats unlimited vault count without denominator', () => {
+  it('formats unlimited vault and note counts without denominator', () => {
     const line = formatVaultQuotaLine({
       usedBytes: 1024,
       quotaBytes: 2048,
       vaultUsed: 3,
       vaultLimit: 0,
-      maxFileBytes: 25 * 1024 * 1024,
+      noteUsed: 12,
+      noteLimit: 0,
+      maxFileBytes: 10 * 1024 * 1024,
     })
     expect(line).toContain('云端库 3')
     expect(line).not.toContain('3/0')
+    expect(line).toContain('笔记 12')
+    expect(line).not.toContain('12/0')
   })
 })

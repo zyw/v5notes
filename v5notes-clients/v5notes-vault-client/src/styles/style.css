@@ -4942,6 +4942,23 @@ button.dock-save:hover:not(:disabled) {
   color: var(--ink);
   font: inherit;
   font-family: var(--font-ui);
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.custom-server input::placeholder,
+.login-form input::placeholder {
+  color: var(--muted);
+  opacity: 0.78;
+}
+
+.custom-server input:focus,
+.custom-server input:focus-visible,
+.login-form input:focus,
+.login-form input:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 68%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .login-form {
@@ -8294,10 +8311,11 @@ button.dock-save:hover:not(:disabled) {
 
 /* Cloud Pull & Cloud Bind Dialogs */
 .modal-card.cloud-dialog-card {
-  width: min(504px, 100%);
-  padding: 20px 22px;
+  width: min(468px, 100%);
+  padding: 18px 20px 20px;
+  border-radius: 14px;
   display: grid;
-  gap: 16px;
+  gap: 14px;
   font-family: var(--font-ui);
 }
 
@@ -8306,13 +8324,17 @@ button.dock-save:hover:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
 }
 
 .cloud-dialog-head h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.08rem;
+  font-size: 1rem;
+  font-weight: 600;
   letter-spacing: -0.01em;
+  color: var(--ink);
 }
 
 .cloud-dialog-head-actions {
@@ -8326,6 +8348,8 @@ button.dock-save:hover:not(:disabled) {
   gap: 14px;
   max-height: min(68vh, 540px);
   overflow-y: auto;
+  margin: -4px;
+  padding: 4px;
 }
 
 .cloud-label {
@@ -8622,6 +8646,7 @@ button.dock-save:hover:not(:disabled) {
 }
 
 .cloud-dialog-body .account-panel {
+  margin: 0;
   border: 0;
   padding: 0;
   background: transparent;
@@ -8630,6 +8655,214 @@ button.dock-save:hover:not(:disabled) {
 
 .cloud-dialog-body .account-panel > h2 {
   display: none;
+}
+
+.cloud-dialog-body .account-panel .server-row {
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.cloud-dialog-body .account-panel .choice.server-choice {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  border-color: color-mix(in srgb, var(--line) 92%, transparent);
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.cloud-dialog-body .account-panel .choice.server-choice strong {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.cloud-dialog-body .account-panel .choice.server-choice.active {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+
+.cloud-dialog-body .account-panel .choice.server-choice.active strong {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.cloud-dialog-body .account-panel .btn-ico svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cloud-dialog-body .account-panel .custom-server input,
+.cloud-dialog-body .account-panel .login-form input {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: color-mix(in srgb, var(--bg) 45%, var(--panel));
+}
+
+.cloud-dialog-body .account-panel .custom-server input:focus,
+.cloud-dialog-body .account-panel .custom-server input:focus-visible,
+.cloud-dialog-body .account-panel .login-form input:focus,
+.cloud-dialog-body .account-panel .login-form input:focus-visible {
+  outline: none;
+  background: var(--panel);
+  border-color: color-mix(in srgb, var(--accent) 68%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.cloud-dialog-body .account-panel .server-custom-btn {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink);
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.cloud-dialog-body .account-panel .server-custom-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+
+.cloud-dialog-body .account-panel .server-retry-btn {
+  min-height: 36px;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.cloud-dialog-body .account-panel .auth-panel {
+  gap: 12px;
+}
+
+.cloud-dialog-body .account-panel .auth-tabs {
+  padding: 3px;
+  border-radius: 8px;
+}
+
+.cloud-dialog-body .account-panel .auth-tab {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.cloud-dialog-body .account-panel .auth-tab[aria-selected='true'] {
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.cloud-dialog-body .account-panel .login-form {
+  gap: 12px;
+}
+
+.cloud-dialog-body .account-panel .login-form label {
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.cloud-dialog-body .account-panel .password-field input {
+  padding-right: 36px;
+}
+
+.cloud-dialog-body .account-panel .password-toggle {
+  width: 26px;
+  height: 26px;
+  right: 5px;
+}
+
+.cloud-dialog-body .account-panel .code-send-btn {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  margin-top: 20px;
+}
+
+.cloud-dialog-body .account-panel .login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.cloud-dialog-body .account-panel .primary.login-primary {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  box-shadow: none;
+  transition: filter 0.14s ease, opacity 0.14s ease;
+}
+
+.cloud-dialog-body .account-panel .primary.login-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.cloud-dialog-body .account-panel .login-actions .auth-sep {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cloud-dialog-body .account-panel .login-actions .auth-sep::before,
+.cloud-dialog-body .account-panel .login-actions .auth-sep::after {
+  display: none;
+}
+
+.cloud-dialog-body .account-panel .login-actions .social-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cloud-dialog-body .account-panel .social-btn {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  gap: 6px;
+  color: var(--ink);
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.cloud-dialog-body .account-panel .social-btn.social-gitee:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #c71d23 42%, var(--line));
+  background: color-mix(in srgb, #c71d23 5%, var(--panel));
+}
+
+.cloud-dialog-body .account-panel .social-btn.social-github:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ink) 32%, var(--line));
+  background: color-mix(in srgb, var(--ink) 4%, var(--panel));
+}
+
+.cloud-dialog-body .account-panel button:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 68%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 /* Publish & Share UI */

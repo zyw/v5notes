@@ -51,6 +51,17 @@
         />
       </el-form-item>
 
+      <el-form-item :label="$t('vault.quota.noteLimit')">
+        <el-input-number
+          v-model="form.noteLimit"
+          :min="0"
+          :max="1000000"
+          controls-position="right"
+          :placeholder="$t('vault.quota.noteLimitPh')"
+          style="width: 100%"
+        />
+      </el-form-item>
+
       <el-form-item :label="$t('vault.quota.maxFileMb')">
         <el-input-number
           v-model="form.maxFileMb"
@@ -119,6 +130,7 @@ const form = ref<{
   userId: string;
   quotaMb: number | undefined;
   vaultLimit: number | undefined;
+  noteLimit: number | undefined;
   maxFileMb: number | undefined;
   planName: string;
   expireTime: string | null;
@@ -127,6 +139,7 @@ const form = ref<{
   userId: '',
   quotaMb: undefined,
   vaultLimit: undefined,
+  noteLimit: undefined,
   maxFileMb: undefined,
   planName: '',
   expireTime: null,
@@ -173,6 +186,7 @@ const submit = async () => {
     await saveVaultUserQuota(form.value.userId, {
       quotaBytes: form.value.quotaMb != null ? Math.round(form.value.quotaMb * 1024 * 1024) : null,
       vaultLimit: form.value.vaultLimit ?? null,
+      noteLimit: form.value.noteLimit ?? null,
       maxFileBytes: form.value.maxFileMb != null ? Math.round(form.value.maxFileMb * 1024 * 1024) : null,
       planName: form.value.planName.trim() || null,
       expireTime: form.value.expireTime || null,
@@ -195,6 +209,7 @@ watch(
         userId: props.editing.userId,
         quotaMb: props.editing.quotaBytes != null ? Math.round(props.editing.quotaBytes / (1024 * 1024)) : undefined,
         vaultLimit: props.editing.vaultLimit ?? undefined,
+        noteLimit: props.editing.noteLimit ?? undefined,
         maxFileMb: props.editing.maxFileBytes != null ? Math.round(props.editing.maxFileBytes / (1024 * 1024)) : undefined,
         planName: props.editing.planName || '',
         expireTime: props.editing.expireTime || null,
@@ -205,6 +220,7 @@ watch(
         userId: '',
         quotaMb: undefined,
         vaultLimit: undefined,
+        noteLimit: undefined,
         maxFileMb: undefined,
         planName: '',
         expireTime: null,

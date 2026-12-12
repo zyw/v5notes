@@ -21,16 +21,20 @@ describe('account plan shape B', () => {
       available: true,
       usedBytes: 100,
       quotaBytes: 1024,
-      vaultLimit: 5,
-      vaultUsed: 2,
+      vaultLimit: 2,
+      vaultUsed: 1,
+      noteLimit: 5,
+      noteUsed: 3,
       replicaLimit: 0,
       replicaUsed: 1,
       overQuota: false,
       planName: 'vault-default',
     }))
     expect(plan.vaultSync.available).toBe(true)
-    expect(plan.vaultSync.vaultLimit).toBe(5)
-    expect(plan.vaultSync.vaultUsed).toBe(2)
+    expect(plan.vaultSync.vaultLimit).toBe(2)
+    expect(plan.vaultSync.vaultUsed).toBe(1)
+    expect(plan.vaultSync.noteLimit).toBe(5)
+    expect(plan.vaultSync.noteUsed).toBe(3)
     expect(plan.vaultSync.planName).toBe('vault-default')
   })
 

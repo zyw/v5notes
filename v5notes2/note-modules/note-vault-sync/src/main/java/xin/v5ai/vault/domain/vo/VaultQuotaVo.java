@@ -19,6 +19,12 @@ public class VaultQuotaVo {
     /** Current number of active cloud vaults owned by the user. */
     private int vaultUsed;
 
+    /** Max cloud notes per user (0 means unlimited). */
+    private int noteLimit;
+
+    /** Current number of active cloud notes owned by the user. */
+    private int noteUsed;
+
     /** Legacy replica limit; always 0 (unlimited) under the vault-count quota model. */
     private int replicaLimit;
 
