@@ -66,6 +66,16 @@ public class SysMessageServiceImpl implements ISysMessageService, MessageService
     private final SysMessageMapper messageMapper;
 
     /**
+     * 仅管理端可见的 Vault 发布/分享治理消息业务前缀
+     */
+    private static final String VAULT_PUBLISH_BIZ_PREFIX = "vault_publish_";
+
+    /**
+     * 仅管理端可见的 Vault 发布/分享治理跳转路径前缀
+     */
+    private static final String VAULT_PUBLISH_PATH_PREFIX = "/vault/publish";
+
+    /**
      * 查询当前用户消息盒子数据
      * 按系统消息、通知公告、工作流消息分类返回
      *
@@ -74,10 +84,22 @@ public class SysMessageServiceImpl implements ISysMessageService, MessageService
      */
     @Override
     public SysMessageBoxVo queryMessageBox(Long userId) {
+        return queryMessageBox(userId, true);
+    }
+
+    /**
+     * 查询当前用户消息盒子数据，客户端会话自动过滤仅管理端可见的 Vault 发布审批类系统消息。
+     *
+     * @param userId    用户ID
+     * @param adminUser 当前会话是否为管理端用户（sys_user）
+     * @return 分类消息盒子数据
+     */
+    @Override
+    public SysMessageBoxVo queryMessageBox(Long userId, boolean adminUser) {
         SysMessageBoxVo box = new SysMessageBoxVo();
-        box.setSystemList(selectMessageList(CATEGORY_SYSTEM, userId));
-        box.setNoticeList(selectMessageList(CATEGORY_NOTICE, userId));
-        box.setWorkflowList(selectMessageList(CATEGORY_WORKFLOW, userId));
+        box.setSystemList(selectMessageList(CATEGORY_SYSTEM, userId, adminUser));
+        box.setNoticeList(selectMessageList(CATEGORY_NOTICE, userId, adminUser));
+        box.setWorkflowList(selectMessageList(CATEGORY_WORKFLOW, userId, adminUser));
         return box;
     }
 
@@ -199,11 +221,12 @@ public class SysMessageServiceImpl implements ISysMessageService, MessageService
      * 根据分类和用户ID查询消息列表
      * 仅查询30天内、最多100条、按时间倒序
      *
-     * @param category 消息分类
-     * @param userId   用户ID
+     * @param category  消息分类
+     * @param userId    用户ID
+     * @param adminUser 当前会话是否为管理端用户
      * @return 消息VO列表
      */
-    private List<SysMessageVo> selectMessageList(String category, Long userId) {
+    private List<SysMessageVo> selectMessageList(String category, Long userId, boolean adminUser) {
         List<SysMessage> list = messageMapper.lambda()
             .eq(SysMessage::getCategory, category)
             // 仅查询30天内消息
@@ -217,7 +240,31 @@ public class SysMessageServiceImpl implements ISysMessageService, MessageService
             .orderByDesc(SysMessage::getCreateTime, SysMessage::getMessageId)
             // 分页查询（只查第一页，最多100条）
             .list(new Page<>(1, BOX_LIMIT, false));
-        return list.stream().map(this::buildVo).toList();
+        return list.stream()
+            .map(this::buildVo)
+            .filter(vo -> adminUser || !isAdminOnlyVaultPublishMessage(vo))
+            .toList();
+    }
+
+    /**
+     * 判断是否为仅管理端（v5notes-admin2）可见的 Vault 发布/分享审批治理消息。
+     */
+    public static boolean isAdminOnlyVaultPublishMessage(SysMessageVo vo) {
+        if (vo == null) {
+            return false;
+        }
+        String path = vo.getPath();
+        if (StringUtils.isNotBlank(path) && path.startsWith(VAULT_PUBLISH_PATH_PREFIX)) {
+            return true;
+        }
+        Object data = vo.getData();
+        if (data instanceof Map<?, ?> map) {
+            String bizType = Convert.toStr(map.get("bizType"));
+            if (StringUtils.isNotBlank(bizType) && bizType.startsWith(VAULT_PUBLISH_BIZ_PREFIX)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

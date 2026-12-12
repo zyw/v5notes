@@ -2,6 +2,7 @@ package xin.v5ai.system.controller.system;
 
 import lombok.RequiredArgsConstructor;
 import xin.v5ai.common.core.domain.R;
+import xin.v5ai.common.core.enums.UserType;
 import xin.v5ai.common.satoken.utils.LoginHelper;
 import xin.v5ai.common.web.core.BaseController;
 import xin.v5ai.system.domain.vo.SysMessageBoxVo;
@@ -29,6 +30,12 @@ public class SysMessageController extends BaseController {
      */
     @GetMapping("/box")
     public R<SysMessageBoxVo> getBox() {
-        return R.ok(messageService.queryMessageBox(LoginHelper.getUserId()));
+        boolean adminUser = false;
+        try {
+            adminUser = UserType.SYS_USER == LoginHelper.getUserType();
+        } catch (Exception ignored) {
+            adminUser = false;
+        }
+        return R.ok(messageService.queryMessageBox(LoginHelper.getUserId(), adminUser));
     }
 }

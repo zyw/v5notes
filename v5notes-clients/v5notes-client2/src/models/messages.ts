@@ -58,6 +58,15 @@ export function isInboxPush(type?: string): boolean {
   return type === 'message' || type === 'notice' || !type
 }
 
+/** 仅管理端（v5notes-admin2）可见的 Vault 发布/分享审批治理消息，云笔记客户端应忽略。 */
+export function isAdminOnlyVaultPublishMessage(data?: Record<string, unknown> | null, path?: string): boolean {
+  const bizType = asText(data?.bizType)
+  if (bizType.startsWith('vault_publish_')) return true
+  const normalizedPath = asText(path)
+  if (normalizedPath.startsWith('/vault/publish')) return true
+  return false
+}
+
 export function readIdsKey(userId: string): string {
   return `${READ_KEY_PREFIX}${userId}`
 }
@@ -83,7 +92,7 @@ export function markReadIds(userId: string, messageIds: string[], storage?: Stor
   return next
 }
 
-export function parsePushPayload(raw: string): { type?: string; source?: string; messageId?: string; message?: string; data?: Record<string, unknown> | null; timestamp?: number } {
+export function parsePushPayload(raw: string): { type?: string; source?: string; messageId?: string; message?: string; data?: Record<string, unknown> | null; path?: string; timestamp?: number } {
   try {
     const payload = JSON.parse(raw) as Record<string, unknown>
     return {
@@ -92,6 +101,7 @@ export function parsePushPayload(raw: string): { type?: string; source?: string;
       messageId: payload.messageId === undefined || payload.messageId === null ? undefined : asText(payload.messageId),
       message: asText(payload.message),
       data: payload.data && typeof payload.data === 'object' ? payload.data as Record<string, unknown> : null,
+      path: payload.path === undefined || payload.path === null ? undefined : asText(payload.path),
       timestamp: asTimestamp(payload.timestamp),
     }
   } catch {
@@ -109,8 +119,9 @@ export function toMessageRecord(
   const type = asText(item.type) || 'message'
   const source = asText(item.source) || 'backend'
   if (!isInboxPush(type)) return null
-  const category = resolveMessageCategory(type, source, fallbackCategory || asText(item.category))
   const data = item.data && typeof item.data === 'object' ? item.data as Record<string, unknown> : null
+  if (isAdminOnlyVaultPublishMessage(data, asText(item.path))) return null
+  const category = resolveMessageCategory(type, source, fallbackCategory || asText(item.category))
   const content = asText(item.content) || asText(data?.noticeContent)
   return {
     messageId,

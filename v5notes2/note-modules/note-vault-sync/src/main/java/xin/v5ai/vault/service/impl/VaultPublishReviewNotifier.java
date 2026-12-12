@@ -287,49 +287,9 @@ public class VaultPublishReviewNotifier {
             case "takedown" -> "因举报被下架";
             default -> "审核未通过";
         };
-        String message = typeLabel + "《" + title + "》" + statusLabel
-            + (StringUtils.isNotBlank(reason) && !"approve".equals(action) ? "：" + reason : "");
 
-        // 1. 站内系统消息推送给作者
-        if (messageService != null) {
-            try {
-                String refLabel = "share".equals(payload.ownerType()) ? "笔记路径" : "站点路径";
-                StringBuilder detail = new StringBuilder();
-                detail.append(refLabel).append("：")
-                    .append(escapeHtml(StringUtils.blankToDefault(payload.targetRef(), "-")));
-                if (StringUtils.isNotBlank(reason) && !"approve".equals(action)) {
-                    detail.append(" · 原因：").append(escapeHtml(reason));
-                }
-
-                Map<String, Object> data = new LinkedHashMap<>();
-                data.put("bizType", "vault_publish_review_result");
-                data.put("ownerType", payload.ownerType());
-                data.put("ownerId", String.valueOf(payload.ownerId()));
-                data.put("action", action);
-                data.put("title", title);
-                data.put("targetRef", payload.targetRef());
-                if (StringUtils.isNotBlank(reason)) {
-                    data.put("reason", reason);
-                }
-                data.put("noticeContent", detail.toString());
-
-                PushPayloadDTO pushPayload = PushPayloadDTO.of(
-                    PushTypeEnum.MESSAGE,
-                    PushSourceEnum.BACKEND,
-                    message,
-                    data,
-                    "/vault/publish"
-                );
-                messageService.publishMessage(List.of(payload.authorUserId()), pushPayload);
-                log.info("发布审核结果站内通知已推送 authorUserId={}, ownerType={}, ownerId={}, action={}",
-                    payload.authorUserId(), payload.ownerType(), payload.ownerId(), action);
-            } catch (Exception ex) {
-                log.warn("发布审核结果站内通知发送失败 authorUserId={}, ownerType={}, ownerId={}, err={}",
-                    payload.authorUserId(), payload.ownerType(), payload.ownerId(), ex.getMessage(), ex);
-            }
-        }
-
-        // 2. 邮件通知作者（若开启邮件服务且作者已绑定邮箱）
+        // 仅通过邮件通知作者（若开启邮件服务且作者已绑定邮箱）；
+        // 不向 cli_user 发送站内系统消息，避免与 V5Notes Cloud 客户端消息盒子串端。
         sendAuthorReviewResultMail(payload, typeLabel, title, action, statusLabel, reason);
     }
 
@@ -340,53 +300,8 @@ public class VaultPublishReviewNotifier {
         }
         String reason = StringUtils.trim(payload.reason());
         String untilStr = payload.banUntil() == null ? "永久" : TIME_FMT.format(payload.banUntil().toInstant());
-        String message = payload.banned()
-            ? "你的发布与分享权限已被管理员禁用（期限：" + untilStr + "）"
-                + (StringUtils.isNotBlank(reason) ? "：" + reason : "")
-            : "你的发布与分享权限已恢复正常";
 
-        if (messageService != null) {
-            try {
-                StringBuilder detail = new StringBuilder();
-                if (payload.banned()) {
-                    detail.append("封禁期限：").append(escapeHtml(untilStr));
-                    if (StringUtils.isNotBlank(reason)) {
-                        detail.append(" · 原因：").append(escapeHtml(reason));
-                    }
-                    if (payload.takedownExisting()) {
-                        detail.append(" · 已同步下架存量公开内容");
-                    }
-                } else {
-                    detail.append("你现在可以正常使用单篇分享与站点发布功能");
-                }
-
-                Map<String, Object> data = new LinkedHashMap<>();
-                data.put("bizType", "vault_publish_ban");
-                data.put("banned", payload.banned());
-                if (StringUtils.isNotBlank(reason)) {
-                    data.put("reason", reason);
-                }
-                if (payload.banUntil() != null) {
-                    data.put("banUntil", payload.banUntil().getTime());
-                }
-                data.put("noticeContent", detail.toString());
-
-                PushPayloadDTO pushPayload = PushPayloadDTO.of(
-                    PushTypeEnum.MESSAGE,
-                    PushSourceEnum.BACKEND,
-                    message,
-                    data,
-                    "/vault/publish"
-                );
-                messageService.publishMessage(List.of(payload.authorUserId()), pushPayload);
-                log.info("发布权限变更站内通知已推送 authorUserId={}, banned={}",
-                    payload.authorUserId(), payload.banned());
-            } catch (Exception ex) {
-                log.warn("发布权限变更站内通知发送失败 authorUserId={}, banned={}, err={}",
-                    payload.authorUserId(), payload.banned(), ex.getMessage(), ex);
-            }
-        }
-
+        // 仅通过邮件通知作者，不向 cli_user 发送站内系统消息，避免串入 V5Notes Cloud 客户端。
         sendAuthorBanMail(payload, reason, untilStr);
     }
 

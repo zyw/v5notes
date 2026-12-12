@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
+  isAdminOnlyVaultPublishMessage,
   isInboxPush,
   markReadIds,
   mergeMessageBox,
@@ -73,6 +74,7 @@ export function usePushMessages(options: {
         }
         const payload = parsePushPayload(raw)
         if (!isInboxPush(payload.type)) return
+        if (isAdminOnlyVaultPublishMessage(payload.data, payload.path)) return
         const userId = options.getUserId()
         const category = resolveMessageCategory(payload.type, payload.source)
         const content = payload.data ? String(payload.data.noticeContent ?? '') : ''
@@ -83,6 +85,8 @@ export function usePushMessages(options: {
           title: resolveMessageTitle(category),
           message: payload.message ?? '',
           content: content || undefined,
+          data: payload.data,
+          path: payload.path,
           timestamp: payload.timestamp,
           category,
         }, userId, category)

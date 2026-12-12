@@ -22,6 +22,17 @@ public interface ISysMessageService {
     SysMessageBoxVo queryMessageBox(Long userId);
 
     /**
+     * 查询当前用户消息盒子数据，按调用端身份过滤仅管理端可见的系统消息。
+     *
+     * @param userId    用户ID
+     * @param adminUser 当前会话是否为管理端用户（sys_user）
+     * @return 消息盒子数据
+     */
+    default SysMessageBoxVo queryMessageBox(Long userId, boolean adminUser) {
+        return queryMessageBox(userId);
+    }
+
+    /**
      * 发送指定用户文本消息
      *
      * @param userId  目标用户ID

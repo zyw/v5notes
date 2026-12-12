@@ -50,4 +50,46 @@ describe('messages', () => {
     })
     expect(parsePushPayload('plain')).toMatchObject({ type: 'message', message: 'plain' })
   })
+
+  it('filters out admin-only vault publish governance messages from message box', () => {
+    const list = mergeMessageBox({
+      systemList: [
+        {
+          messageId: '101',
+          type: 'message',
+          source: 'backend',
+          message: '单篇分享《测试笔记》已通过审核',
+          path: '/vault/publish',
+          data: { bizType: 'vault_publish_review_result', ownerType: 'share' },
+          createTime: '2026-12-12T16:41:34Z',
+        },
+        {
+          messageId: '102',
+          type: 'message',
+          source: 'backend',
+          message: '待审批单篇分享：《测试笔记》',
+          path: '/vault/publish?tab=reviews',
+          data: { bizType: 'vault_publish_review' },
+          createTime: '2026-12-12T16:40:00Z',
+        },
+        {
+          messageId: '103',
+          type: 'message',
+          source: 'backend',
+          message: '普通系统消息',
+          createTime: '2026-12-12T16:30:00Z',
+        },
+      ],
+      noticeList: [
+        {
+          messageId: '201',
+          type: 'notice',
+          source: 'notice',
+          message: '[公告] 系统维护通知',
+          createTime: '2026-12-12T16:35:00Z',
+        },
+      ],
+    }, '')
+    expect(list.map(item => item.messageId)).toEqual(['201', '103'])
+  })
 })
