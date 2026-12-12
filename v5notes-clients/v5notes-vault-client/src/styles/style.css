@@ -10,9 +10,9 @@
 
   /* One scrollbar look for every scroll container (shell, tree, editor, settings, dialogs). */
   --scrollbar-size: 8px;
-  --scrollbar-thumb: color-mix(in srgb, var(--ink) 16%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 34%, transparent);
-  --scrollbar-thumb-active: color-mix(in srgb, var(--accent) 55%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--ink) 12%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--ink) 28%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--accent) 52%, transparent);
 }
 
 * { box-sizing: border-box; }

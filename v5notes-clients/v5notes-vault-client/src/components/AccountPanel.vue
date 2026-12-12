@@ -174,15 +174,17 @@ const noteCountOver = computed(() => {
   return Boolean(q?.available && q.noteLimit > 0 && q.noteUsed >= q.noteLimit)
 })
 
+const cloudLimited = computed(() => Boolean(cloudQuota.value && cloudQuota.value.limited && cloudQuota.value.quotaBytes > 0))
+
 const cloudPercent = computed(() => {
   const c = cloudQuota.value
-  if (!c) return 0
+  if (!c || !cloudLimited.value) return 0
   return usagePercent(c.usedBytes, c.quotaBytes)
 })
 
 const cloudBarWidth = computed(() => {
   const c = cloudQuota.value
-  if (!c || c.usedBytes <= 0) return '0%'
+  if (!c || !cloudLimited.value || c.usedBytes <= 0) return '0%'
   return `${Math.max(cloudPercent.value, 3)}%`
 })
 
@@ -892,7 +894,7 @@ onBeforeUnmount(() => {
               </span>
               <span v-if="cloudQuota" class="quota-reading">
                 {{ account.formatBytes(cloudQuota.usedBytes) }}
-                <span class="quota-reading-total"> / {{ account.formatBytes(cloudQuota.quotaBytes) }}</span>
+                <span class="quota-reading-total"> / {{ cloudLimited ? account.formatBytes(cloudQuota.quotaBytes) : '不限' }}</span>
               </span>
               <span v-else class="quota-reading-total">暂无数据</span>
             </div>
@@ -906,12 +908,13 @@ onBeforeUnmount(() => {
             >
               <div
                 class="quota-fill"
-                :class="{ warn: Boolean(cloudQuota?.expired) || cloudPercent >= 95 }"
+                :class="{ warn: Boolean(cloudQuota?.expired) || (cloudLimited && cloudPercent >= 95) }"
                 :style="{ width: cloudBarWidth }"
               ></div>
             </div>
             <div class="quota-chips">
-              <span v-if="cloudQuota" class="quota-chip">已用 {{ cloudPercent }}%</span>
+              <span v-if="cloudQuota && cloudLimited" class="quota-chip">已用 {{ cloudPercent }}%</span>
+              <span v-else-if="cloudQuota" class="quota-chip">无限制</span>
               <span v-if="cloudQuota?.expired" class="quota-chip warn">已过期</span>
               <span v-if="!cloudQuota" class="quota-chip">未连接云端配额</span>
             </div>

@@ -3532,13 +3532,6 @@ a.side-nav-item:visited { color: var(--muted); }
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 30px 40px 64px;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 42%, transparent) transparent;
-}
-.settings-main::-webkit-scrollbar { width: 6px; }
-.settings-main::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--muted) 42%, transparent);
-  border-radius: 3px;
 }
 .settings-inner { width: min(860px, 100%); margin: 0 auto; }
 .global-page { display: grid; gap: 20px; }

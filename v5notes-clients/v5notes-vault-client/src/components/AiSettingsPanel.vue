@@ -2133,6 +2133,41 @@ function handleClearHistory() {
   transform: translateX(15px);
 }
 
+.ai-combobox-list::-webkit-scrollbar,
+.ai-provider-list::-webkit-scrollbar,
+.ai-model-list::-webkit-scrollbar {
+  width: 8px;
+}
+.ai-combobox-list::-webkit-scrollbar-track,
+.ai-provider-list::-webkit-scrollbar-track,
+.ai-model-list::-webkit-scrollbar-track {
+  margin: 6px 0;
+  background: transparent;
+}
+.ai-combobox-list::-webkit-scrollbar-thumb,
+.ai-provider-list::-webkit-scrollbar-thumb,
+.ai-model-list::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--ink, #111827) 10%, transparent);
+  background-clip: content-box;
+}
+.ai-combobox-list:hover::-webkit-scrollbar-thumb,
+.ai-provider-list:hover::-webkit-scrollbar-thumb,
+.ai-model-list:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ink, #111827) 22%, transparent);
+}
+.ai-combobox-list::-webkit-scrollbar-thumb:hover,
+.ai-provider-list::-webkit-scrollbar-thumb:hover,
+.ai-model-list::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--ink, #111827) 38%, transparent);
+}
+.ai-combobox-list::-webkit-scrollbar-thumb:active,
+.ai-provider-list::-webkit-scrollbar-thumb:active,
+.ai-model-list::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--accent, #2563eb) 52%, transparent);
+}
+
 @media (max-width: 720px) {
   .ai-workbench {
     grid-template-columns: 1fr;
