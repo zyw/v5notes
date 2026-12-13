@@ -40,8 +40,8 @@
         <div v-else-if="isMindMapContent" class="empty-state">{{ $t('vault.files.emptyBody') }}</div>
         <div v-else-if="isMarkdownContent && content.body" class="markdown-box" aria-readonly="true">
           <V5Editor
-            :key="`${content.vaultId}:${content.fileId}:${content.rev}`"
-            :model-value="content.body"
+            :key="`${content.vaultId}:${content.fileId}:${content.rev}:${assetRev}`"
+            :model-value="renderedBody"
             :locale="v5mdLocale"
             :theme="v5mdTheme"
             :editable="false"
@@ -64,10 +64,11 @@ import { computed } from 'vue';
 import { V5Editor } from '@v5md/vue';
 import CodePreview from '@/components/CodePreview/index.vue';
 import MindMapPreview from '@/components/MindMapPreview/index.vue';
-import { downloadVaultAssetBlob, getVaultFileContent } from '@/api/vault/spaces';
+import { downloadVaultAssetBlob, getVaultFileContent, listVaultAssets } from '@/api/vault/spaces';
 import type { VaultAdminFileContent } from '@/api/vault/spaces/types';
 import { useV5md } from '@/composables/useV5md';
 import { resolveCodeLanguage } from '@/utils/codeHighlight';
+import { hasLocalMarkdownImageRef, resolveMarkdownImageAssets } from '@/utils/markdownAssetPreview';
 import { isMindMapPath } from '@/utils/mindMap';
 
 const { v5mdLocale, v5mdTheme, v5mdPlugins } = useV5md();
@@ -84,6 +85,10 @@ const emit = defineEmits<{
 
 const loading = ref(false);
 const content = ref<VaultAdminFileContent | null>(null);
+const renderedBody = ref('');
+const assetRev = ref(0);
+let activeObjectUrls: string[] = [];
+let loadSeq = 0;
 const isMindMapContent = computed(() => {
   if (!content.value) return false;
   return isMindMapPath(content.value.path);
@@ -110,15 +115,57 @@ const formatBytes = (value?: number) => {
   return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[idx]}`;
 };
 
+const revokeActiveObjectUrls = () => {
+  for (const url of activeObjectUrls) {
+    URL.revokeObjectURL(url);
+  }
+  activeObjectUrls = [];
+};
+
 const load = async () => {
   if (!props.vaultId || !props.fileId) return;
+  const seq = ++loadSeq;
+  revokeActiveObjectUrls();
   loading.value = true;
   content.value = null;
+  renderedBody.value = '';
   try {
     const res = await getVaultFileContent(props.vaultId, props.fileId);
+    if (seq !== loadSeq) return;
     content.value = res.data;
+    const rawBody = res.data?.body || '';
+    renderedBody.value = rawBody;
+    const isMd = !res.data?.deleted && !isMindMapPath(res.data?.path) && (res.data?.fileType === 'note' || /\.(md|markdown)$/i.test(res.data?.path || ''));
+    if (isMd && rawBody && hasLocalMarkdownImageRef(rawBody)) {
+      try {
+        const assetsRes = await listVaultAssets(props.vaultId, { pageNum: 1, pageSize: 500 });
+        if (seq !== loadSeq) return;
+        const candidates = (assetsRes.data?.rows || []).map((a) => ({
+          id: a.assetId,
+          relPath: a.samplePath,
+          fileName: a.fileName
+        }));
+        const { markdown, createdUrls } = await resolveMarkdownImageAssets(
+          rawBody,
+          res.data.path,
+          candidates,
+          async (assetId) => (await downloadVaultAssetBlob(props.vaultId, assetId)) as unknown as Blob
+        );
+        if (seq !== loadSeq) {
+          for (const url of createdUrls) URL.revokeObjectURL(url);
+          return;
+        }
+        activeObjectUrls.push(...createdUrls);
+        renderedBody.value = markdown;
+        assetRev.value += 1;
+      } catch {
+        // 附件列表拉取失败时保留原始正文展示
+      }
+    }
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+    }
   }
 };
 
@@ -137,9 +184,19 @@ const downloadAsset = async () => {
 watch(
   () => [props.modelValue, props.vaultId, props.fileId] as const,
   ([open]) => {
-    if (open) load();
+    if (open) {
+      load();
+    } else {
+      ++loadSeq;
+      revokeActiveObjectUrls();
+    }
   }
 );
+
+onBeforeUnmount(() => {
+  ++loadSeq;
+  revokeActiveObjectUrls();
+});
 </script>
 
 <style scoped lang="scss">

@@ -535,10 +535,16 @@ public class VaultAssetServiceImpl implements IVaultAssetService {
         VaultStorageProperties props = storageProperties();
         String syncBucket = props == null ? null : props.getSyncBucket();
         if (syncBucket != null && !syncBucket.isBlank()) {
-            requireStorage().streamFromBucket(ref.getConfigId(), syncBucket, ref.getStorageKey(), offset, length, out);
-        } else {
-            requireStorage().streamTo(ref.getConfigId(), ref.getStorageKey(), offset, length, out);
+            try {
+                requireStorage().streamFromBucket(ref.getConfigId(), syncBucket, ref.getStorageKey(), offset, length, out);
+                return;
+            } catch (Exception ex) {
+                // 兼容开启 sync-bucket 之前上传到默认桶的历史同步附件
+                log.debug("[streamTo][syncBucket 读取失败，回退默认桶][bucket({}) key({})] {}",
+                    syncBucket, ref.getStorageKey(), ex.getMessage());
+            }
         }
+        requireStorage().streamTo(ref.getConfigId(), ref.getStorageKey(), offset, length, out);
     }
 
     @Override
