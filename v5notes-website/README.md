@@ -5,10 +5,12 @@ Vite 单页官网，双主题：浅色「白」（原研哉 / 安静）与深色
 ## 开发与构建
 
     pnpm install
-    pnpm dev       # http://127.0.0.1:5176
-    pnpm build     # 产物在 dist/
-    pnpm preview   # http://127.0.0.1:4175
-    pnpm check     # node --check src/main.js
+    pnpm sync:docs     # 同步 ../v5notes-docs 到 public/docs
+    pnpm dev           # 同步文档并启动开发服 http://127.0.0.1:5176
+    pnpm buildwebsite  # 同步文档并构建官网，产物在 dist/
+    pnpm build         # 同 buildwebsite，产物在 dist/
+    pnpm preview       # http://127.0.0.1:4175
+    pnpm check         # node --check src/main.js && node --check scripts/sync-docs.mjs
 
 要求 Node ≥ 22.12，pnpm 10。`package.json` 按给定配置：Vite 8.0.12、dev 5176、preview 4175、`check`、engines 与 pnpm 10.24；包名用 `v5notes-website`（给定模板里是 `baize-website`，要保留原名改一行即可）。
 
