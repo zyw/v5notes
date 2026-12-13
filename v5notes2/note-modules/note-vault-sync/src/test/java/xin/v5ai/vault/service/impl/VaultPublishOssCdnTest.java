@@ -506,4 +506,45 @@ class VaultPublishOssCdnTest {
         verify(assetStorage).deleteFromBucket(CONFIG_ID, "v5-pub-public", expectedKey);
         verify(publishAssetMapper, never()).insert(any(VaultPublishAsset.class));
     }
+
+    @Test
+    void patchShare_dualBucketPublicAssetRefreshesCdnUrlWhenDomainConfiguredOrCleared() throws Exception {
+        VaultShareNote share = new VaultShareNote();
+        share.setId(711L);
+        share.setUserId(USER_ID);
+        share.setStatus("1");
+        share.setPasswordHash(null);
+        share.setExpiresAt(null);
+        when(shareNoteMapper.selectById(711L)).thenReturn(share);
+
+        String key = "publish/share/711/cc/" + HEX + ".png";
+        VaultPublishAsset publicOssAsset = new VaultPublishAsset();
+        publicOssAsset.setId(913L);
+        publicOssAsset.setOwnerType("share");
+        publicOssAsset.setOwnerId(711L);
+        publicOssAsset.setMimeType("image/png");
+        publicOssAsset.setConfigId(CONFIG_ID);
+        publicOssAsset.setStorageBackend(VaultPublishAsset.BACKEND_OSS);
+        publicOssAsset.setVisibilityBucket(VaultPublishAsset.BUCKET_PUBLIC);
+        publicOssAsset.setStorageKey(key);
+        publicOssAsset.setCdnUrl(null);
+        when(publishAssetMapper.selectList(any())).thenReturn(List.of(publicOssAsset));
+
+        VaultSharePatchBo bo = new VaultSharePatchBo();
+        bo.setExpiresIn("never");
+        service.patchShare(USER_ID, 711L, bo);
+
+        verify(assetStorage, never()).copyBetweenBuckets(any(), any(), any(), any(), any());
+        verify(assetStorage, never()).deleteFromBucket(any(), any(), any());
+        verify(publishAssetMapper, times(1)).update(isNull(), any());
+
+        // 清空 CDN 域名时应同步清空已存在的 cdn_url
+        publicOssAsset.setCdnUrl("https://cdn.v5notes.example/" + key);
+        storageProperties.setPublishCdnDomain(null);
+        service.patchShare(USER_ID, 711L, bo);
+
+        verify(assetStorage, never()).copyBetweenBuckets(any(), any(), any(), any(), any());
+        verify(assetStorage, never()).deleteFromBucket(any(), any(), any());
+        verify(publishAssetMapper, times(2)).update(isNull(), any());
+    }
 }

@@ -15,6 +15,8 @@ export type ShortcutActionId =
   | 'file.save'
   | 'file.new'
   | 'file.newChooser'
+  | 'file.share'
+  | 'file.history'
   | 'mode.edit'
   | 'mode.source'
   | 'mode.preview'
@@ -67,6 +69,8 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { id: 'file.save', group: 'file', label: '保存笔记', defaultChord: 'Mod+S' },
   { id: 'file.new', group: 'file', label: '新建笔记', defaultChord: 'Mod+N' },
   { id: 'file.newChooser', group: 'file', label: '选择类型新建', defaultChord: 'Mod+Shift+N' },
+  { id: 'file.share', group: 'file', label: '分享笔记', defaultChord: 'Mod+Shift+L' },
+  { id: 'file.history', group: 'file', label: '版本历史', defaultChord: 'Mod+Shift+H' },
   { id: 'mode.edit', group: 'mode', label: '进入编辑', defaultChord: 'Mod+E' },
   { id: 'mode.source', group: 'mode', label: '源码模式', defaultChord: 'Mod+2' },
   { id: 'mode.preview', group: 'mode', label: '预览模式', defaultChord: 'Mod+R' },

@@ -325,4 +325,30 @@ describe('vault shortcuts & cross-platform behavior', () => {
     expect(matchesShortcut(winAi, getShortcutChord('view.ai'), 'mac')).toBe(false)
     expect(matchesShortcut(macAi, getShortcutChord('view.ai'), 'win')).toBe(false)
   })
+
+  it('registers share note and version history on Mod+Shift+L and Mod+Shift+H across macOS and Windows', () => {
+    expect(getShortcutChord('file.share')).toBe('Mod+Shift+L')
+    expect(getFormattedShortcut('file.share', 'mac')).toBe('⌘⇧L')
+    expect(getFormattedShortcut('file.share', 'win')).toBe('Ctrl+Shift+L')
+    expect(findShortcutConflict('Mod+Shift+L', 'file.share')).toBeNull()
+
+    expect(getShortcutChord('file.history')).toBe('Mod+Shift+H')
+    expect(getFormattedShortcut('file.history', 'mac')).toBe('⌘⇧H')
+    expect(getFormattedShortcut('file.history', 'win')).toBe('Ctrl+Shift+H')
+    expect(findShortcutConflict('Mod+Shift+H', 'file.history')).toBeNull()
+
+    const macShare = keyEvent({ key: 'L', code: 'KeyL', metaKey: true, shiftKey: true })
+    const winShare = keyEvent({ key: 'L', code: 'KeyL', ctrlKey: true, shiftKey: true })
+    expect(matchesShortcut(macShare, getShortcutChord('file.share'), 'mac')).toBe(true)
+    expect(matchesShortcut(winShare, getShortcutChord('file.share'), 'win')).toBe(true)
+    expect(matchesShortcut(winShare, getShortcutChord('file.share'), 'mac')).toBe(false)
+    expect(matchesShortcut(macShare, getShortcutChord('file.share'), 'win')).toBe(false)
+
+    const macHistory = keyEvent({ key: 'H', code: 'KeyH', metaKey: true, shiftKey: true })
+    const winHistory = keyEvent({ key: 'H', code: 'KeyH', ctrlKey: true, shiftKey: true })
+    expect(matchesShortcut(macHistory, getShortcutChord('file.history'), 'mac')).toBe(true)
+    expect(matchesShortcut(winHistory, getShortcutChord('file.history'), 'win')).toBe(true)
+    expect(matchesShortcut(winHistory, getShortcutChord('file.history'), 'mac')).toBe(false)
+    expect(matchesShortcut(macHistory, getShortcutChord('file.history'), 'win')).toBe(false)
+  })
 })

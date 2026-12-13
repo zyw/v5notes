@@ -2919,9 +2919,8 @@ public class VaultPublishServiceImpl implements IVaultPublishService {
                 String newCdnUrl = storageProperties.hasPublishCdn()
                     ? storageProperties.buildPublicCdnUrl(asset.getStorageKey())
                     : null;
-                if (needsBucketMove
-                    || (sameBucket && storageProperties.hasPublishCdn()
-                        && (wasPrivate || !Objects.equals(asset.getCdnUrl(), newCdnUrl)))) {
+                boolean cdnChanged = !wasPrivate && !Objects.equals(asset.getCdnUrl(), newCdnUrl);
+                if (needsBucketMove || (sameBucket && wasPrivate) || cdnChanged) {
                     publishAssetMapper.update(null, new LambdaUpdateWrapper<VaultPublishAsset>()
                         .eq(VaultPublishAsset::getId, asset.getId())
                         .set(VaultPublishAsset::getVisibilityBucket, VaultPublishAsset.BUCKET_PUBLIC)

@@ -32,6 +32,8 @@ function actions(): CommandActions {
     changeFontSize: vi.fn(),
     exportNote: vi.fn(),
     copyMarkdown: vi.fn(),
+    openShare: vi.fn(),
+    openHistory: vi.fn(),
     syncVault: vi.fn(),
     openSettings: vi.fn(),
   }
@@ -221,10 +223,14 @@ describe('custom shortcuts in editor commands', () => {
     expect(macCmds.find(c => c.id === 'view.find')?.shortcut).toBeUndefined()
     expect(macCmds.find(c => c.id === 'view.ai')?.shortcut).toBe('⌘J')
     expect(macCmds.find(c => c.id === 'app.sync')?.shortcut).toBe('⌘⇧S')
+    expect(macCmds.find(c => c.id === 'file.share')?.shortcut).toBe('⌘⇧L')
+    expect(macCmds.find(c => c.id === 'file.history')?.shortcut).toBe('⌘⇧H')
 
     const winCmds = buildEditorCommands(actions(), 'win')
     expect(winCmds.find(c => c.id === 'file.save')?.shortcut).toBe('Ctrl+Alt+S')
     expect(winCmds.find(c => c.id === 'view.ai')?.shortcut).toBe('Ctrl+J')
     expect(winCmds.find(c => c.id === 'app.sync')?.shortcut).toBe('Ctrl+Shift+S')
+    expect(winCmds.find(c => c.id === 'file.share')?.shortcut).toBe('Ctrl+Shift+L')
+    expect(winCmds.find(c => c.id === 'file.history')?.shortcut).toBe('Ctrl+Shift+H')
   })
 })

@@ -32,6 +32,7 @@ export interface CommandContext {
   syncAvailable?: boolean
   syncing?: boolean
   syncBadge?: string
+  shareAvailable?: boolean
 }
 
 export interface CommandActions {
@@ -48,6 +49,8 @@ export interface CommandActions {
   changeFontSize: (delta: number) => void
   exportNote: (format: ExportFormat) => void
   copyMarkdown: () => void
+  openShare?: () => void
+  openHistory?: () => void
   syncVault?: () => void
   openSettings: () => void
 }
@@ -160,6 +163,26 @@ export function buildEditorCommands(
       badge: context => (context.dirty ? '未保存' : '已保存'),
       available: context => context.hasNote && context.dirty && !context.busy,
       run: () => actions.saveNote(),
+    },
+    {
+      id: 'file.share',
+      group: 'view',
+      label: '分享笔记',
+      hint: '生成在线分享链接或更新分享快照',
+      shortcut: hintFor('file.share'),
+      keywords: '分享 链接 发布 share link publish',
+      available: context => context.hasNote && Boolean(context.shareAvailable && actions.openShare),
+      run: () => actions.openShare?.(),
+    },
+    {
+      id: 'file.history',
+      group: 'view',
+      label: '版本历史',
+      hint: '查看与恢复当前笔记的云端历史版本',
+      shortcut: hintFor('file.history'),
+      keywords: '版本 历史 快照 恢复 history version snapshot',
+      available: context => context.hasNote && Boolean(context.syncAvailable && actions.openHistory),
+      run: () => actions.openHistory?.(),
     },
     {
       id: 'view.sidebar',

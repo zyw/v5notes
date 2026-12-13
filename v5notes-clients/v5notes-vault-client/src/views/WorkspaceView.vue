@@ -536,6 +536,8 @@ function applyFontSize(size: number): void {
 const syncShortcut = computed(() => getFormattedShortcut('app.sync'))
 const globalSearchShortcut = computed(() => getFormattedShortcut('app.globalSearch'))
 const newShortcut = computed(() => getFormattedShortcut('file.new'))
+const shareShortcut = computed(() => getFormattedShortcut('file.share'))
+const historyShortcut = computed(() => getFormattedShortcut('file.history'))
 const paletteShortcut = computed(() => getFormattedShortcut('palette.open'))
 const sidebarShortcut = computed(() => getFormattedShortcut('view.sidebar'))
 const outlineShortcut = computed(() => getFormattedShortcut('view.outline'))
@@ -567,6 +569,7 @@ const commandContext = computed<CommandContext>(() => ({
   syncAvailable: Boolean(props.sync),
   syncing: Boolean(props.sync?.syncing.value),
   syncBadge: syncButtonState.value.badge,
+  shareAvailable: Boolean(props.publish?.features.value.shareEnabled),
 }))
 
 const commandActions: CommandActions = {
@@ -583,6 +586,8 @@ const commandActions: CommandActions = {
   changeFontSize: delta => applyFontSize(fontSize.value + delta),
   exportNote: format => { void exportNote(format) },
   copyMarkdown: () => { void copyNoteMarkdown() },
+  openShare: () => { if (props.publish?.features.value.shareEnabled && selectedPath.value) shareDialogOpen.value = true },
+  openHistory: () => { if (props.sync && selectedPath.value) versionHistoryOpen.value = true },
   syncVault: () => { void triggerSync() },
   openSettings: () => emit('settings'),
 }
@@ -2210,6 +2215,16 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
   if (selectedPath.value && !modalBlocking) {
+    if (props.publish?.features.value.shareEnabled && matchesShortcut(event, getShortcutChord('file.share'))) {
+      event.preventDefault()
+      shareDialogOpen.value = true
+      return
+    }
+    if (props.sync && matchesShortcut(event, getShortcutChord('file.history'))) {
+      event.preventDefault()
+      versionHistoryOpen.value = true
+      return
+    }
     if (matchesShortcut(event, getShortcutChord('mode.edit'))) {
       event.preventDefault()
       void enterEdit()
@@ -3039,8 +3054,8 @@ defineExpose({
               v-if="props.publish?.features.value.shareEnabled && selectedPath"
               type="button"
               class="toolbar-icon share-btn"
-              :aria-label="currentNotePublished ? '分享笔记（已分享）' : '分享笔记'"
-              :title="currentNotePublished ? '分享笔记（已在线分享或发布）' : '分享笔记'"
+              :aria-label="(currentNotePublished ? '分享笔记（已分享）' : '分享笔记') + (shareShortcut ? `（${shareShortcut}）` : '')"
+              :title="(currentNotePublished ? '分享笔记（已在线分享或发布）' : '分享笔记') + (shareShortcut ? `（${shareShortcut}）` : '')"
               @click="shareDialogOpen = true"
             >
               <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -3054,8 +3069,8 @@ defineExpose({
               v-if="props.sync && selectedPath"
               type="button"
               class="toolbar-icon history-btn"
-              aria-label="版本历史"
-              title="查看云端版本历史"
+              :aria-label="historyShortcut ? `版本历史（${historyShortcut}）` : '版本历史'"
+              :title="historyShortcut ? `查看云端版本历史（${historyShortcut}）` : '查看云端版本历史'"
               @click="versionHistoryOpen = true"
             >
               <svg viewBox="0 0 20 20" aria-hidden="true">
