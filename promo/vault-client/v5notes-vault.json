@@ -1,0 +1,176 @@
+{
+  "slug": "v5notes-vault",
+  "brand": {
+    "name": "V5Notes Vault",
+    "cnName": "本地优先知识库",
+    "version": "v3.0",
+    "tagline": "知识留在本地，云端由你掌控",
+    "badge": "本地优先 · 轻量桌面端",
+    "url": "",
+    "platforms": "macOS · Windows · Linux",
+    "logo": "assets/brand-icon.png"
+  },
+  "cover": {
+    "style": "xhs-viral",
+    "layout": "auto",
+    "kicker": "实测推荐 · 本地知识库神器",
+    "badge": "本地优先 · 全流程闭环",
+    "titleLandscape": "本地笔记 + <span class=\"hl\">AI导图</span><br />还能一键发布网站",
+    "titlePortrait": "本地笔记+<span class=\"hl\">AI导图</span><br />一键同步与发网站",
+    "subtitle": "纯 Markdown 留在本地，写笔记、画导图、云同步、整站发布一套搞定",
+    "tags": [
+      { "text": "本地明文 .md 零锁定", "color": "#2f6f4e" },
+      { "text": "AI 生成导图一键插入", "color": "#2563eb" },
+      { "text": "多端同步 + 整站发布", "color": "#d97706" }
+    ],
+    "chipHtml": "<k>全流程演示</k> 建库 · 导图 · 同步 · 分享 · 发布",
+    "footerText": "macOS · Windows · Linux · 本地优先",
+    "mainShot": "assets/workspace-light.png",
+    "subShot": "assets/publish.png",
+    "mainShotFit": "cover",
+    "mainLabel": "V5Notes Vault · 笔记与 AI 导图",
+    "subLabel": "知识库整站发布"
+  },
+  "video": {
+    "style": "clean-workflow",
+    "duration": 48,
+    "bgm": "groove",
+    "sfx": true,
+    "accent": "#2f6f4e",
+    "workflowTitle": "V5Notes Vault 完整工作流",
+    "workflowSubtitle": "从创建本地知识库到全站公开发布，8 步打造个人知识闭环",
+    "hook": {
+      "mode": "typewriter",
+      "typewriterText": "知识留在本地，云端由你掌控",
+      "kicker": "LOCAL-FIRST KNOWLEDGE BASE",
+      "title": "云笔记怕锁定？<br />本地文件又<span>难同步难分享</span>？",
+      "title2": "一套工具打通<span>本地写作与公开出版</span>",
+      "titleEditorial": "本地明文 · <span>AI导图</span> · 一键发布",
+      "caption": "为什么你需要一套本地优先的知识库？",
+      "items": [
+        { "label": "纯云笔记", "tag": "锁定" },
+        { "label": "散落文件", "tag": "割裂" },
+        { "label": "画图工具", "tag": "切换" },
+        { "label": "对外发布", "tag": "繁琐" }
+      ]
+    },
+    "slides": [
+      {
+        "type": "screenshot",
+        "image": "assets/vaults.png",
+        "stepLabel": "创建本地库",
+        "termTitle": "全部库中枢 · 新建本地知识库",
+        "eyebrow": "STEP 01 · LOCAL VAULT",
+        "bigNum": "01",
+        "title": "一键创建本地库<br />文件夹即知识库",
+        "sub": "正文以标准 .md 明文存放在本机文件夹，零网络可用，多库独立切换管理",
+        "caption": "<k>创建本地库</k> 正文纯 .md 明文落盘，数据完全归你",
+        "color": "emerald",
+        "focus": { "x": 0.52, "y": 0.22, "scale": 1.22, "start": 0.15, "end": 0.85 },
+        "cursor": [
+          { "t": 0.12, "x": 0.55, "y": 0.35 },
+          { "t": 0.42, "x": 0.94, "y": 0.07, "click": true }
+        ]
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/workspace-light.png",
+        "stepLabel": "笔记与导图",
+        "termTitle": "工作区 · Markdown 与思维导图",
+        "eyebrow": "STEP 02 · NOTES & MINDMAP",
+        "bigNum": "02",
+        "title": "写笔记画导图<br />正文直接嵌入思维导图",
+        "sub": "支持独立 .mind 导图文件与笔记内嵌导图、Mermaid 流程图，所见即所得",
+        "caption": "<k>笔记引入导图</k> 写作、流程图与思维导图在同一画布完成",
+        "color": "cobalt",
+        "focus": { "x": 0.36, "y": 0.58, "scale": 1.32, "start": 0.15, "end": 0.88 }
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/workspace-dark.png",
+        "stepLabel": "AI生成导图",
+        "termTitle": "AI 助手 · 导图生成与一键插入",
+        "eyebrow": "STEP 03 · AI MINDMAP",
+        "bigNum": "03",
+        "title": "AI 生成思维导图<br />一键插入当前笔记",
+        "sub": "基于当前笔记上下文实时生成导图与 Mermaid，预览满意后直接插入正文",
+        "caption": "<k>AI 生成导图</k> 读懂上下文，秒出结构化思维导图",
+        "color": "plum",
+        "focus": { "x": 0.78, "y": 0.58, "scale": 1.38, "start": 0.18, "end": 0.88 }
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/register.png",
+        "stepLabel": "注册账号",
+        "termTitle": "全局设置 · 邮箱注册账号",
+        "eyebrow": "STEP 04 · REGISTER",
+        "bigNum": "04",
+        "title": "快速注册账号<br />官方云与私有部署任选",
+        "sub": "邮箱验证码即刻开通同步账号，支持官方云服务或随时切至自部署服务器",
+        "caption": "<k>注册账号</k> 邮箱验证码快速开通，支持私有部署",
+        "color": "amber",
+        "focus": { "x": 0.55, "y": 0.34, "scale": 1.16, "start": 0.18, "end": 0.85 }
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/login.png",
+        "stepLabel": "登录账号",
+        "termTitle": "全局设置 · 账号安全登录",
+        "eyebrow": "STEP 05 · SIGN IN",
+        "bigNum": "05",
+        "title": "一键安全登录<br />钥匙串托管会话凭证",
+        "sub": "桌面端由系统钥匙串安全保管登录态，不存明文密码，轻松接入多端同步",
+        "caption": "<k>登录账号</k> 系统钥匙串托管凭证，安全省心",
+        "color": "ink",
+        "focus": { "x": 0.55, "y": 0.34, "scale": 1.16, "start": 0.18, "end": 0.85 }
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/sync.png",
+        "stepLabel": "同步库和笔记",
+        "termTitle": "库设置 · 绑定云端增量同步",
+        "eyebrow": "STEP 06 · CLOUD SYNC",
+        "bigNum": "06",
+        "title": "绑定并同步知识库<br />多设备增量无缝衔接",
+        "sub": "一键绑定云端增量同步正文与附件，内置冲突副本保护与多设备副本管理",
+        "caption": "<k>同步库和笔记</k> 增量同步正文附件，换设备即刻续写",
+        "color": "emerald",
+        "focus": { "x": 0.55, "y": 0.54, "scale": 1.30, "start": 0.15, "end": 0.88 },
+        "cursor": [
+          { "t": 0.15, "x": 0.52, "y": 0.42 },
+          { "t": 0.45, "x": 0.41, "y": 0.56, "click": true }
+        ]
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/share.png",
+        "stepLabel": "分享笔记",
+        "termTitle": "单篇笔记分享 · 纸墨阅读主题",
+        "eyebrow": "STEP 07 · SHARE NOTE",
+        "bigNum": "07",
+        "title": "单篇笔记秒级分享<br />支持密码与有效期控制",
+        "sub": "生成干净优雅的阅读页，自带目录大纲、全文检索与多款浅深阅读主题",
+        "caption": "<k>分享笔记</k> 优雅排版自带大纲，随时发给朋友或同事",
+        "color": "vermilion",
+        "focus": { "x": 0.48, "y": 0.42, "scale": 1.22, "start": 0.15, "end": 0.88 }
+      },
+      {
+        "type": "screenshot",
+        "image": "assets/publish.png",
+        "stepLabel": "发布站点",
+        "termTitle": "知识库整站发布 · 公开阅读站",
+        "eyebrow": "STEP 08 · PUBLISH SITE",
+        "bigNum": "08",
+        "title": "整套知识库发布站点<br />一秒变身公开文档站",
+        "sub": "完整保留左侧目录树、右侧大纲与全站搜索，支持浅深主题切换与快照回滚",
+        "caption": "<k>发布站点</k> 本地知识库一键变身专业公开阅读站",
+        "color": "cobalt",
+        "focus": { "x": 0.50, "y": 0.45, "scale": 1.08, "start": 0.15, "end": 0.88 }
+      }
+    ],
+    "finale": {
+      "statement": "写得自由 · <span>控得彻底</span> · 发得体面",
+      "flashWords": ["本地建库", "AI导图", "云端同步", "一键发布"]
+    }
+  }
+}
