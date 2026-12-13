@@ -15,7 +15,17 @@ if (!fs.existsSync(srcDocs)) {
 fs.rmSync(destDocs, { recursive: true, force: true });
 fs.cpSync(srcDocs, destDocs, {
   recursive: true,
-  filter: (src) => path.basename(src) !== '.DS_Store',
+  filter: (src) => {
+    if (path.basename(src) === '.DS_Store') return false;
+    return true;
+  },
 });
+
+const docBrand = path.join(destDocs, 'assets', 'brand');
+fs.mkdirSync(docBrand, { recursive: true });
+fs.copyFileSync(
+  path.resolve(siteRoot, 'public', 'assets', 'brand', 'brand-icon.png'),
+  path.join(docBrand, 'brand-icon.png'),
+);
 
 console.log(`[sync-docs] 已同步 ${srcDocs} -> ${destDocs}`);

@@ -1,6 +1,6 @@
 (function () {
-  var toggle = document.querySelector('.menu-toggle');
-  var panel = document.getElementById('nav-panel');
+  var toggle = document.getElementById('menuButton');
+  var panel = document.getElementById('primary-nav');
   if (!toggle || !panel) return;
 
   function setOpen(open) {
@@ -13,113 +13,129 @@
     setOpen(toggle.getAttribute('aria-expanded') !== 'true');
   });
 
-  panel.addEventListener('click', function (e) {
-    if (e.target.closest('a')) setOpen(false);
+  panel.addEventListener('click', function (event) {
+    if (event.target.closest('a')) setOpen(false);
   });
 
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && panel.classList.contains('is-open')) {
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && panel.classList.contains('is-open')) {
       setOpen(false);
       toggle.focus();
     }
   });
 
-  var wide = window.matchMedia('(min-width: 861px)');
-  var onChange = function (e) { if (e.matches) setOpen(false); };
-  if (wide.addEventListener) wide.addEventListener('change', onChange);
-  else wide.addListener(onChange);
-
-  // 当前区块的导航高亮（仅处理页内锚点）
-  var links = Array.prototype.slice.call(panel.querySelectorAll('.nav-links a'));
-  var map = {};
-  links.forEach(function (a) {
-    var href = a.getAttribute('href') || '';
-    if (href.charAt(0) !== '#') return;
-    var id = href.slice(1);
-    var sec = document.getElementById(id);
-    if (sec) map[id] = a;
+  document.addEventListener('click', function (event) {
+    if (!panel.classList.contains('is-open')) return;
+    if (panel.contains(event.target) || toggle.contains(event.target)) return;
+    setOpen(false);
   });
+
+  var wide = window.matchMedia('(min-width: 861px)');
+  var onViewportChange = function (event) {
+    if (event.matches) setOpen(false);
+  };
+  if (wide.addEventListener) wide.addEventListener('change', onViewportChange);
+  else wide.addListener(onViewportChange);
+
+  var links = Array.prototype.slice.call(panel.querySelectorAll('.nav-links a'));
+  var sections = {};
+  links.forEach(function (link) {
+    var href = link.getAttribute('href') || '';
+    if (href.charAt(0) !== '#') return;
+    var section = document.getElementById(href.slice(1));
+    if (section) sections[section.id] = link;
+  });
+
   if ('IntersectionObserver' in window) {
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (en.isIntersecting) {
-          links.forEach(function (l) { l.removeAttribute('aria-current'); });
-          var a = map[en.target.id];
-          if (a) a.setAttribute('aria-current', 'true');
-        }
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        links.forEach(function (link) { link.removeAttribute('aria-current'); });
+        var link = sections[entry.target.id];
+        if (link) link.setAttribute('aria-current', 'true');
       });
-    }, { rootMargin: '-45% 0px -50% 0px' });
-    Object.keys(map).forEach(function (id) {
-      io.observe(document.getElementById(id));
-    });
+    }, { rootMargin: '-42% 0px -52% 0px' });
+    Object.keys(sections).forEach(function (id) { observer.observe(document.getElementById(id)); });
   }
 })();
 
-// Vault 交互式图版 Tab 切换
 (function () {
-  var showcases = document.querySelectorAll('[data-showcase]');
-  showcases.forEach(function (root) {
-    var tabs = Array.prototype.slice.call(root.querySelectorAll('[data-tab]'));
-    var panels = Array.prototype.slice.call(root.querySelectorAll('[data-panel]'));
-    tabs.forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var target = btn.getAttribute('data-tab');
-        tabs.forEach(function (t) {
-          var active = t === btn;
-          t.classList.toggle('is-active', active);
-          t.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        panels.forEach(function (p) {
-          var active = p.getAttribute('data-panel') === target;
-          p.classList.toggle('is-active', active);
-          if (active) p.removeAttribute('hidden');
-          else p.setAttribute('hidden', '');
-        });
-      });
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-stage]'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('[data-panel]'));
+  if (!tabs.length || !panels.length) return;
+
+  function activate(key) {
+    tabs.forEach(function (tab) {
+      var active = tab.dataset.stage === key;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    panels.forEach(function (panel) {
+      var active = panel.dataset.panel === key;
+      panel.classList.toggle('is-active', active);
+      panel.hidden = !active;
+    });
+  }
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      activate(tab.dataset.stage);
     });
   });
 })();
 
-// 三态主题切换（自动 → 浅色 → 深色）
 (function () {
   var KEY = 'v5notes-site-theme';
-  var btn = document.getElementById('themeBtn');
-  var label = document.getElementById('themeLabel');
-  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  var button = document.getElementById('themeButton');
+  var media = window.matchMedia('(prefers-color-scheme: dark)');
   var modes = ['auto', 'light', 'dark'];
   var names = { auto: '自动', light: '浅色', dark: '深色' };
-  var q = new URLSearchParams(location.search).get('theme');
-  var mode = (q === 'light' || q === 'dark' || q === 'auto') ? q : (localStorage.getItem(KEY) || 'auto');
+  var query = new URLSearchParams(location.search).get('theme');
+  var mode = ['light', 'dark', 'auto'].indexOf(query) >= 0
+    ? query
+    : (localStorage.getItem(KEY) || 'auto');
   if (modes.indexOf(mode) < 0) mode = 'auto';
 
-  function resolved(m) { return m === 'auto' ? (mq.matches ? 'dark' : 'light') : m; }
-  function apply() {
-    var t = resolved(mode);
-    var h = document.documentElement;
-    h.setAttribute('data-theme', t);
-    h.setAttribute('data-theme-mode', mode);
-    h.style.colorScheme = t;
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', t === 'dark' ? '#0b1411' : '#fbf9f3');
-    if (label) label.textContent = names[mode];
-    if (btn) {
-      btn.setAttribute('aria-label', '主题：' + names[mode] + '（点击切换）');
-      btn.setAttribute('title', '主题：' + names[mode] + '（自动 → 浅色 → 深色）');
-    }
+  function resolved(value) {
+    return value === 'auto' ? (media.matches ? 'dark' : 'light') : value;
   }
-  function setMode(m) {
-    mode = m;
-    try { localStorage.setItem(KEY, m); } catch (e) {}
+
+  function apply() {
+    var theme = resolved(mode);
+    var root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.themeMode = mode;
+    root.style.colorScheme = theme;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0e1612' : '#f6f3eb');
+    if (button) button.setAttribute('aria-label', '主题：' + names[mode] + '，点击切换');
+  }
+
+  function setMode(value) {
+    mode = value;
+    try { localStorage.setItem(KEY, mode); } catch (error) {}
     apply();
   }
-  if (btn) {
-    btn.addEventListener('click', function () {
-      var i = modes.indexOf(mode);
-      setMode(modes[(i + 1) % 3]);
+
+  if (button) {
+    button.addEventListener('click', function () {
+      setMode(modes[(modes.indexOf(mode) + 1) % modes.length]);
     });
   }
-  var onSystem = function () { if (mode === 'auto') apply(); };
-  if (mq.addEventListener) mq.addEventListener('change', onSystem);
-  else if (mq.addListener) mq.addListener(onSystem);
+  var onSystemChange = function () { if (mode === 'auto') apply(); };
+  if (media.addEventListener) media.addEventListener('change', onSystemChange);
+  else media.addListener(onSystemChange);
   apply();
+})();
+
+(function () {
+  var button = document.getElementById('copyCommand');
+  var code = document.getElementById('deployCommand');
+  if (!button || !code) return;
+  button.addEventListener('click', function () {
+    navigator.clipboard.writeText(code.textContent || '').then(function () {
+      button.textContent = '已复制';
+      window.setTimeout(function () { button.textContent = '复制命令'; }, 1500);
+    });
+  });
 })();
