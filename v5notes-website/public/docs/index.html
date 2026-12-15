@@ -679,6 +679,8 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
   var progressBar = document.getElementById('readProgress');
   var current = flat[0];
   var slugCounts = {};
+  var scrollObserver = null;
+  var loadSeq = 0;
 
   function escapeHTML(value) {
     return String(value)
@@ -733,7 +735,7 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
       return /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(line) && line.indexOf('-') >= 0;
     }
 
-    function parseList(depth) {
+    function parseList(baseIndent) {
       var ordered = /^(\s*)(\d+\.)\s+/.test(lines[index]);
       var items = [];
       var pattern = ordered ? /^(\s*)(\d+\.)\s+(.*)$/ : /^(\s*)([-*+])\s+(.*)$/;
@@ -741,18 +743,40 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
         var line = lines[index];
         if (line.trim() === '') {
           var next = lines[index + 1];
-          if (!next || !isListStart(next) || indentOf(next) <= depth * 2) break;
+          if (!next || !isListStart(next) || indentOf(next) < baseIndent) break;
+          if (indentOf(next) === baseIndent && !pattern.test(next)) break;
           index++;
           continue;
         }
-        if (indentOf(line) < depth * 2) break;
+        var lineIndent = indentOf(line);
+        if (lineIndent < baseIndent) break;
+        if (lineIndent > baseIndent) {
+          if (items.length && isListStart(line)) {
+            var nestedBefore = index;
+            items[items.length - 1].children.push(parseList(lineIndent));
+            if (index === nestedBefore) break;
+            continue;
+          }
+          break;
+        }
         var match = line.match(pattern);
         if (!match) break;
         var task = match[3].match(/^\[([ xX])\]\s*(.*)$/);
         var item = { text: task ? (task[1].toLowerCase() === 'x' ? '[x] ' : '[ ] ') + task[2] : match[3], children: [] };
         index++;
-        while (index < lines.length && isListStart(lines[index]) && indentOf(lines[index]) > depth * 2) {
-          item.children = item.children.concat(parseList(depth + 1).items);
+        while (index < lines.length) {
+          if (lines[index].trim() === '') {
+            var afterBlank = lines[index + 1];
+            if (afterBlank && isListStart(afterBlank) && indentOf(afterBlank) > baseIndent) {
+              index++;
+              continue;
+            }
+            break;
+          }
+          if (!isListStart(lines[index]) || indentOf(lines[index]) <= baseIndent) break;
+          var prevIndex = index;
+          item.children.push(parseList(indentOf(lines[index])));
+          if (index === prevIndex) break;
         }
         items.push(item);
       }
@@ -765,11 +789,12 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
         var isTask = /^\[[ xX]\]/.test(item.text);
         var label = inlineMarkdown(item.text.replace(/^\[[ xX]\]\s*/, ''), currentId);
         return '<li' + (isTask ? ' class="checklist"' : '') + '>' + label +
-          (item.children.length ? listHTML({ ordered: false, items: item.children }) : '') + '</li>';
+          (item.children.length ? item.children.map(listHTML).join('') : '') + '</li>';
       }).join('') + '</' + tag + '>';
     }
 
     while (index < lines.length) {
+      var loopStart = index;
       var line = lines[index];
       if (/^```/.test(line)) {
         var language = line.slice(3).trim() || 'code';
@@ -828,7 +853,8 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
         continue;
       }
       if (isListStart(line)) {
-        html.push(listHTML(parseList(indentOf(line) / 2)));
+        html.push(listHTML(parseList(indentOf(line))));
+        if (index === loopStart) index++;
         continue;
       }
       if (line.trim() === '') { index++; continue; }
@@ -837,7 +863,11 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
         paragraph.push(lines[index]);
         index++;
       }
-      html.push('<p>' + inlineMarkdown(paragraph.join(' '), currentId) + '</p>');
+      if (paragraph.length) {
+        html.push('<p>' + inlineMarkdown(paragraph.join(' '), currentId) + '</p>');
+      } else if (index === loopStart) {
+        index++;
+      }
     }
     return { html: html.join('\n'), toc: toc };
   }
@@ -867,14 +897,15 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
   }
 
   function bindScrollSpy() {
+    if (scrollObserver) { scrollObserver.disconnect(); scrollObserver = null; }
     if (!('IntersectionObserver' in window)) return;
     var headings = Array.prototype.slice.call(content.querySelectorAll('h2[id], h3[id], h4[id]'));
-    var observer = new IntersectionObserver(function (entries) {
+    scrollObserver = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
         if (entry.isIntersecting) setActiveToc(entry.target.id);
       });
     }, { rootMargin: '-14% 0px -78% 0px' });
-    headings.forEach(function (heading) { observer.observe(heading); });
+    headings.forEach(function (heading) { scrollObserver.observe(heading); });
   }
 
   function updateReadingStats(markdown) {
@@ -885,6 +916,7 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
   }
 
   function loadDoc() {
+    var seq = ++loadSeq;
     var docId = decodeURIComponent((location.hash || '#README').slice(1)) || 'README';
     var index = flat.findIndex(function (item) { return item.id === docId; });
     if (index < 0) { index = 0; docId = flat[0].id; }
@@ -903,6 +935,7 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
         return response.text();
       })
       .then(function (markdown) {
+        if (seq !== loadSeq) return;
         var rendered = renderMarkdown(markdown, current.id);
         content.innerHTML = rendered.html || '<h1>文档为空</h1>';
         document.title = current.title + ' · V5Notes 文档中心';
@@ -940,6 +973,7 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
         content.focus({ preventScroll: true });
       })
       .catch(function (error) {
+        if (seq !== loadSeq) return;
         content.innerHTML = '<h1>文档加载失败</h1><p>请通过 HTTP 服务访问文档中心，而不是直接双击打开文件。错误信息：<code>' + escapeHTML(String(error)) + '</code></p>';
       });
   }
