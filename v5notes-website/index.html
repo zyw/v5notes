@@ -65,7 +65,7 @@
           <svg class="theme-icon dark" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
         </button>
         <a class="quiet-link" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a class="button primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载客户端</a>
+        <a class="button primary" data-dl-auto href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载客户端</a>
       </div>
     </nav>
     <button id="menuButton" class="icon-button menu-button" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="打开导航菜单">
@@ -76,65 +76,144 @@
 </header>
 
 <main id="main">
-  <!-- 杂志封面首屏 -->
+  <!-- 杂志封面首屏 · 产品走马灯 -->
   <section class="hero" aria-labelledby="hero-title">
-    <div class="wrap">
-      <div class="cover-meta load">
-        <span class="issue-tag"><span class="seal-dot" aria-hidden="true"></span>NO. 01 · 本地优先知识库</span>
-        <span class="cover-platforms">WINDOWS · MACOS · LINUX</span>
+    <div class="hero-carousel" data-hero-carousel role="region" aria-roledescription="carousel" aria-label="V5Notes 产品走马灯">
+      <div class="hero-carousel-viewport" data-carousel-viewport>
+        <div class="hero-carousel-track" data-carousel-track>
+          <!-- Slide 1: V5Notes Vault -->
+          <div class="hero-slide is-active" data-carousel-slide="vault" role="tabpanel" id="hero-slide-vault" aria-labelledby="hero-ind-vault">
+            <div class="wrap">
+              <div class="cover-meta load">
+                <span class="issue-tag"><span class="seal-dot" aria-hidden="true"></span>NO. 01 · V5Notes Vault · 本地优先知识库</span>
+                <span class="cover-platforms">WINDOWS · MACOS · LINUX</span>
+              </div>
+
+              <div class="hero-grid">
+                <div class="hero-copy">
+                  <h1 id="hero-title" class="hero-heading load d1">
+                    把知识库写成一本书<span class="period" aria-hidden="true">。</span>
+                    <em>并留在自己的服务器上。</em>
+                  </h1>
+                  <p class="lede load d2">
+                    <strong>V5Notes Vault</strong> 将正文与附件留在本机：纯本地 <code>.md</code> 知识库，AI 助手、跨库搜索、增量云同步与整站发布按需开启，主力设备上的长期知识沉淀。
+                  </p>
+                  <div class="hero-actions load d3">
+                    <div class="dl" data-dl data-dl-default="Vault">
+                      <a class="button primary dl-main" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 V5Notes Vault</a>
+                      <button class="button primary dl-caret" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择其他平台的 Vault 下载版本">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+                      </button>
+                      <div class="dl-menu" role="menu" hidden></div>
+                    </div>
+                    <a class="button line" href="/docs/index.html#guide/vault-client">阅读文档中心</a>
+                  </div>
+                  <dl class="hero-facts load d4">
+                    <div><dt>当前版本</dt><dd>v3.0.1</dd></div>
+                    <div><dt>核心编辑器</dt><dd>v5md · MIT</dd></div>
+                    <div><dt>开源协议</dt><dd>Apache 2.0</dd></div>
+                    <div><dt>部署方式</dt><dd>官方云 / 自部署</dd></div>
+                  </dl>
+                </div>
+
+                <div class="hero-stage load d3">
+                  <div class="stage-bar" role="tablist" aria-label="Vault 界面预览切换">
+                    <button class="stage-tab is-active" type="button" role="tab" aria-selected="true" data-stage="v-work">01 本地工作区</button>
+                    <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="v-search">02 跨库搜索</button>
+                    <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="v-publish">03 整站发布</button>
+                  </div>
+                  <div class="stage-frames">
+                    <figure class="editorial-plate stage-panel is-active" data-panel="v-work">
+                      <img class="theme-shot light-shot" src="/assets/screens/vault/main1.png" alt="V5Notes Vault 工作区浅色界面，左侧目录树，中间 Markdown 正文，右侧 AI 助手" width="1600" height="899">
+                      <img class="theme-shot dark-shot" src="/assets/screens/vault/main2.png" alt="V5Notes Vault 工作区深色界面，左侧目录树，中间 Markdown 正文，右侧 AI 助手" width="1600" height="899">
+                      <figcaption><span>FIG. 01</span><span>V5Notes Vault · 本地知识库、Markdown 编辑与右侧 AI 助手</span></figcaption>
+                    </figure>
+                    <figure class="editorial-plate stage-panel" data-panel="v-search" hidden>
+                      <img class="theme-shot light-shot" src="/assets/screens/vault/global-search1.png" alt="V5Notes Vault 跨库全局搜索浅色界面" width="1600" height="899" loading="lazy">
+                      <img class="theme-shot dark-shot" src="/assets/screens/vault/global-search2.png" alt="V5Notes Vault 跨库全局搜索深色界面" width="1600" height="899" loading="lazy">
+                      <figcaption><span>FIG. 02</span><span>Rust 驱动的跨库全文检索与快速定位</span></figcaption>
+                    </figure>
+                    <figure class="editorial-plate stage-panel" data-panel="v-publish" hidden>
+                      <img class="theme-shot light-shot" src="/assets/screens/vault/publish-site1.png" alt="V5Notes 整站发布公开阅读页浅色界面" width="1600" height="796" loading="lazy">
+                      <img class="theme-shot dark-shot" src="/assets/screens/vault/publish-site.png" alt="V5Notes 整站发布公开阅读页深色界面" width="1600" height="796" loading="lazy">
+                      <figcaption><span>FIG. 03</span><span>V5Notes Publish · 零框架公开阅读站，自带目录树与全站搜索</span></figcaption>
+                    </figure>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 2: V5Notes Cloud -->
+          <div class="hero-slide" data-carousel-slide="cloud" role="tabpanel" id="hero-slide-cloud" aria-labelledby="hero-ind-cloud" aria-hidden="true" inert>
+            <div class="wrap">
+              <div class="cover-meta">
+                <span class="issue-tag"><span class="seal-dot" aria-hidden="true"></span>NO. 02 · V5Notes Cloud · 轻量云端写作</span>
+                <span class="cover-platforms">WINDOWS · MACOS · LINUX</span>
+              </div>
+
+              <div class="hero-grid">
+                <div class="hero-copy">
+                  <h2 class="hero-heading">
+                    即登即写的云端写作台<span class="period" aria-hidden="true">。</span>
+                    <em>无需维护本地目录。</em>
+                  </h2>
+                  <p class="lede">
+                    <strong>V5Notes Cloud</strong> 面向办公或公用电脑即登即写：无需维护本地文件夹，输入服务器地址登录，直接进入统一的目录树与 Markdown 正文画布。
+                  </p>
+                  <div class="hero-actions">
+                    <div class="dl" data-dl data-dl-default="Cloud">
+                      <a class="button primary dl-main" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 V5Notes Cloud</a>
+                      <button class="button primary dl-caret" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择其他平台的 Cloud 下载版本">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+                      </button>
+                      <div class="dl-menu" role="menu" hidden></div>
+                    </div>
+                    <a class="button line" href="/docs/index.html#guide/cloud-client">阅读文档中心</a>
+                  </div>
+                  <dl class="hero-facts">
+                    <div><dt>当前版本</dt><dd>v3.0.1</dd></div>
+                    <div><dt>编辑模式</dt><dd>所见 / 源码 / 预览</dd></div>
+                    <div><dt>开源协议</dt><dd>Apache 2.0</dd></div>
+                    <div><dt>登录方式</dt><dd>官方云 / 自部署</dd></div>
+                  </dl>
+                </div>
+
+                <div class="hero-stage">
+                  <div class="stage-bar" role="tablist" aria-label="Cloud 界面预览切换">
+                    <button class="stage-tab is-active" type="button" role="tab" aria-selected="true" data-stage="c-home">01 云端工作区</button>
+                    <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="c-palette">02 命令面板 ⌘K</button>
+                    <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="c-source">03 源码与预览</button>
+                  </div>
+                  <div class="stage-frames">
+                    <figure class="editorial-plate stage-panel is-active" data-panel="c-home">
+                      <img class="theme-shot light-shot" src="/assets/screens/client-home.jpg" alt="V5Notes Cloud 客户端浅色界面，左侧目录树与右侧 Markdown 正文" width="2200" height="1236" loading="lazy">
+                      <img class="theme-shot dark-shot" src="/assets/screens/client-home-dark.jpg" alt="V5Notes Cloud 客户端深色界面，左侧目录树与右侧 Markdown 正文" width="2200" height="1236" loading="lazy">
+                      <figcaption><span>FIG. 04</span><span>V5Notes Cloud · 无需维护本地目录，登录即写</span></figcaption>
+                    </figure>
+                    <figure class="editorial-plate stage-panel" data-panel="c-palette" hidden>
+                      <img src="/assets/screens/client-palette.jpg" alt="V5Notes Cloud 命令面板界面，支持快捷导出与切换" width="1032" height="1200" loading="lazy">
+                      <figcaption><span>FIG. 05</span><span>⌘K 命令面板 · 快速检索并导出 HTML / PDF / Markdown / 长图</span></figcaption>
+                    </figure>
+                    <figure class="editorial-plate stage-panel" data-panel="c-source" hidden>
+                      <img src="/assets/screens/client-source.jpg" alt="V5Notes Cloud 源码编辑模式界面" width="2200" height="1236" loading="lazy">
+                      <figcaption><span>FIG. 06</span><span>所见即所得 / 源码 / 预览三模式自由切换（⌘1 · ⌘2 · ⌘3）</span></figcaption>
+                    </figure>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <h1 id="hero-title" class="load d1">
-            把知识库写成一本书<span class="period" aria-hidden="true">。</span>
-            <em>并留在自己的服务器上。</em>
-          </h1>
-          <p class="lede load d2">
-            V5Notes 是一套完整的 Markdown 知识系统：<strong>Vault</strong> 将正文与附件留在本机，支持 AI 助手与增量云同步；<strong>Cloud</strong> 面向办公设备即登即写；官方云服务开箱可用，服务端也可完整部署在自有机器上。
-          </p>
-          <div class="hero-actions load d3">
-            <a class="button primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载桌面客户端</a>
-            <a class="button line" href="/docs/index.html">阅读文档中心</a>
-          </div>
-          <dl class="hero-facts load d4">
-            <div><dt>当前版本</dt><dd>v3.0.1</dd></div>
-            <div><dt>核心编辑器</dt><dd>v5md · MIT</dd></div>
-            <div><dt>开源协议</dt><dd>Apache 2.0</dd></div>
-            <div><dt>部署方式</dt><dd>官方云 / 自部署</dd></div>
-          </dl>
-        </div>
-
-        <div class="hero-stage load d3">
-          <div class="stage-bar" role="tablist" aria-label="产品界面预览切换">
-            <button class="stage-tab is-active" type="button" role="tab" aria-selected="true" data-stage="vault">01 Vault 工作区</button>
-            <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="search">02 跨库搜索</button>
-            <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="publish">03 整站发布</button>
-            <button class="stage-tab" type="button" role="tab" aria-selected="false" data-stage="cloud">04 Cloud 云端</button>
-          </div>
-          <div class="stage-frames">
-            <figure class="editorial-plate stage-panel is-active" data-panel="vault">
-              <img class="theme-shot light-shot" src="/assets/screens/vault/main1.png" alt="V5Notes Vault 工作区浅色界面，左侧目录树，中间 Markdown 正文，右侧 AI 助手" width="1600" height="899">
-              <img class="theme-shot dark-shot" src="/assets/screens/vault/main2.png" alt="V5Notes Vault 工作区深色界面，左侧目录树，中间 Markdown 正文，右侧 AI 助手" width="1600" height="899">
-              <figcaption><span>FIG. 01</span><span>V5Notes Vault · 本地知识库、Markdown 编辑与右侧 AI 助手</span></figcaption>
-            </figure>
-            <figure class="editorial-plate stage-panel" data-panel="search" hidden>
-              <img class="theme-shot light-shot" src="/assets/screens/vault/global-search1.png" alt="V5Notes Vault 跨库全局搜索浅色界面" width="1600" height="899" loading="lazy">
-              <img class="theme-shot dark-shot" src="/assets/screens/vault/global-search2.png" alt="V5Notes Vault 跨库全局搜索深色界面" width="1600" height="899" loading="lazy">
-              <figcaption><span>FIG. 02</span><span>Rust 驱动的跨库全文检索与快速定位</span></figcaption>
-            </figure>
-            <figure class="editorial-plate stage-panel" data-panel="publish" hidden>
-              <img class="theme-shot light-shot" src="/assets/screens/vault/publish-site1.png" alt="V5Notes 整站发布公开阅读页浅色界面" width="1600" height="796" loading="lazy">
-              <img class="theme-shot dark-shot" src="/assets/screens/vault/publish-site.png" alt="V5Notes 整站发布公开阅读页深色界面" width="1600" height="796" loading="lazy">
-              <figcaption><span>FIG. 03</span><span>V5Notes Publish · 零框架公开阅读站，自带目录树与全站搜索</span></figcaption>
-            </figure>
-            <figure class="editorial-plate stage-panel" data-panel="cloud" hidden>
-              <img class="theme-shot light-shot" src="/assets/screens/client-home.jpg" alt="V5Notes Cloud 客户端浅色界面" width="2200" height="1236" loading="lazy">
-              <img class="theme-shot dark-shot" src="/assets/screens/client-home-dark.jpg" alt="V5Notes Cloud 客户端深色界面" width="2200" height="1236" loading="lazy">
-              <figcaption><span>FIG. 04</span><span>V5Notes Cloud · 无需维护本地目录，登录即写</span></figcaption>
-            </figure>
-          </div>
-        </div>
+      <div class="carousel-indicators" role="tablist" aria-label="选择展示产品">
+        <button id="hero-ind-vault" class="carousel-indicator is-active" type="button" role="tab" aria-selected="true" aria-controls="hero-slide-vault" data-carousel-to="0" aria-label="切换到 V5Notes Vault">
+          <span class="carousel-bar" aria-hidden="true"></span>
+        </button>
+        <button id="hero-ind-cloud" class="carousel-indicator" type="button" role="tab" aria-selected="false" aria-controls="hero-slide-cloud" tabindex="-1" data-carousel-to="1" aria-label="切换到 V5Notes Cloud">
+          <span class="carousel-bar" aria-hidden="true"></span>
+        </button>
       </div>
     </div>
   </section>
@@ -243,6 +322,13 @@
             <li>官方云服务 / 自部署自定义服务器一键切换</li>
           </ul>
           <div class="dossier-foot">
+            <div class="dl" data-dl data-dl-default="Vault">
+              <a class="button primary dl-main" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 V5Notes Vault</a>
+              <button class="button primary dl-caret" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择其他平台的 Vault 下载版本">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+              </button>
+              <div class="dl-menu" role="menu" hidden></div>
+            </div>
             <a class="text-link" href="/docs/index.html#guide/vault-client">阅读 Vault 使用手册 →</a>
           </div>
         </article>
@@ -265,6 +351,13 @@
             <li>命令面板 ⌘K 支持导出 HTML / PDF / Markdown / 长图</li>
           </ul>
           <div class="dossier-foot">
+            <div class="dl" data-dl data-dl-default="Cloud">
+              <a class="button primary dl-main" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载 V5Notes Cloud</a>
+              <button class="button primary dl-caret" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择其他平台的 Cloud 下载版本">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+              </button>
+              <div class="dl-menu" role="menu" hidden></div>
+            </div>
             <a class="text-link" href="/docs/index.html#guide/cloud-client">阅读 Cloud 使用手册 →</a>
           </div>
         </article>
@@ -532,7 +625,13 @@ docker compose up -d --build</code></pre>
       <p class="chapter-index"><span>10</span>开始使用</p>
       <h2 id="closing-title">下一段想法，<em>写在自己的服务器上。</em></h2>
       <div class="closing-actions">
-        <a class="button primary" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载桌面客户端</a>
+        <div class="dl" data-dl data-dl-default="V5Notes Vault">
+          <a class="button primary dl-main" href="https://github.com/zyw/v5notes/releases" target="_blank" rel="noopener noreferrer">下载桌面客户端</a>
+          <button class="button primary dl-caret" type="button" aria-haspopup="true" aria-expanded="false" aria-label="选择其他平台的下载版本">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>
+          </button>
+          <div class="dl-menu" role="menu" hidden></div>
+        </div>
         <a class="button line" href="/docs/index.html">进入文档中心</a>
         <a class="button line" href="https://github.com/zyw/v5notes" target="_blank" rel="noopener noreferrer">查看 GitHub 源码</a>
       </div>
