@@ -150,6 +150,7 @@
   if (!groups.length && !autos.length) return;
 
   var API = 'https://kingfisher-api.v5ai.xin/v1/releases/';
+  var RELEASES_URL = 'https://github.com/zyw/v5notes/releases';
   var PRODUCTS = [
     { key: 'v5notes_vault', name: 'V5Notes Vault', short: 'Vault' },
     { key: 'v5notes_cloud', name: 'V5Notes Cloud', short: 'Cloud' }
@@ -232,12 +233,16 @@
         if (PRODUCTS[i].name === group.dataset.dlDefault || PRODUCTS[i].short === group.dataset.dlDefault) defaultProduct = PRODUCTS[i];
       }
     }
+    var list = document.createElement('div');
+    list.className = 'dl-list';
     var menuProducts = group.hasAttribute('data-dl-all') ? PRODUCTS : [defaultProduct];
     menuProducts.forEach(function (product) {
-      var title = document.createElement('div');
-      title.className = 'dl-group-title';
-      title.textContent = product.name;
-      menu.appendChild(title);
+      if (menuProducts.length > 1) {
+        var title = document.createElement('div');
+        title.className = 'dl-group-title';
+        title.textContent = product.name;
+        list.appendChild(title);
+      }
       PLATFORMS.forEach(function (platform) {
         var item = document.createElement('a');
         item.className = 'dl-item';
@@ -256,10 +261,31 @@
         }
         item.addEventListener('click', function () { closeMenu(inst, false); });
         item.addEventListener('keydown', onItemKeydown);
-        menu.appendChild(item);
+        list.appendChild(item);
         items.push(item);
       });
     });
+    menu.appendChild(list);
+
+    var footer = document.createElement('div');
+    footer.className = 'dl-footer';
+    var allLink = document.createElement('a');
+    allLink.className = 'dl-item dl-all';
+    allLink.setAttribute('role', 'menuitem');
+    allLink.href = RELEASES_URL;
+    allLink.target = '_blank';
+    allLink.rel = 'noopener noreferrer';
+    allLink.textContent = '所有版本与校验文件 (GitHub Releases)';
+    var extArrow = document.createElement('span');
+    extArrow.className = 'dl-ext';
+    extArrow.setAttribute('aria-hidden', 'true');
+    extArrow.textContent = '↗';
+    allLink.appendChild(extArrow);
+    allLink.addEventListener('click', function () { closeMenu(inst, false); });
+    allLink.addEventListener('keydown', onItemKeydown);
+    footer.appendChild(allLink);
+    menu.appendChild(footer);
+    items.push(allLink);
 
     function onItemKeydown(event) {
       var pos = items.indexOf(event.currentTarget);
