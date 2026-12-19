@@ -1,3 +1,5 @@
+mod telemetry;
+
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -12,7 +14,7 @@ use tauri::menu::{AboutMetadata, PredefinedMenuItem, Submenu};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 
-const UPDATE_FEED: &str = "https://github.com/zyw/v5notes/releases/latest/download/latest.json";
+const UPDATE_FEED: &str = "https://kingfisher-api.v5ai.xin/v1/releases/v5notes_cloud/tauri/{{target}}/{{arch}}/{{current_version}}";
 
 const PROJECT_URL: &str = "https://github.com/zyw/v5notes";
 
@@ -1089,6 +1091,7 @@ pub fn run() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let _ = app.deep_link().register_all();
             }
+            telemetry::send_event(app.handle(), "launch");
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -1102,8 +1105,8 @@ mod tests {
     #[test]
     fn accepts_only_https_update_feeds() {
         assert_eq!(
-            https_update_feed(" https://github.com/zyw/v5notes/releases/latest/download/latest.json "),
-            Some("https://github.com/zyw/v5notes/releases/latest/download/latest.json")
+            https_update_feed(" https://kingfisher-api.v5ai.xin/v1/releases/v5notes_cloud/tauri/{{target}}/{{arch}}/{{current_version}} "),
+            Some("https://kingfisher-api.v5ai.xin/v1/releases/v5notes_cloud/tauri/{{target}}/{{arch}}/{{current_version}}")
         );
         assert_eq!(https_update_feed("http://example.com/latest.json"), None);
         assert_eq!(https_update_feed("https://"), None);

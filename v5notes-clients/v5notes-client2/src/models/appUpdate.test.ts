@@ -2,16 +2,19 @@ import { describe, expect, it } from 'vitest'
 import {
   formatReleaseDate,
   initialUpdateState,
+  loadAutoUpdatePref,
   messageForCheckFailure,
   messageForTransferFailure,
   notesToShowOnLaunch,
   parsePendingNotes,
   progressLabel,
   reduceUpdate,
+  saveAutoUpdatePref,
   settingsActionLabel,
   shouldAutoPrompt,
   shouldCheckSilently,
   SILENT_CHECK_INTERVAL_MS,
+  UPDATE_AUTO_DOWNLOAD_KEY,
   type ReleaseOffer,
 } from './appUpdate'
 
@@ -76,6 +79,58 @@ describe('reduceUpdate', () => {
     expect(cancelled.phase.kind).toBe('available')
     expect(cancelled.offer?.downloaded).toBe(false)
   })
+
+  it('supports silent background download without opening the dialog until reopened', () => {
+    const found = reduceUpdate(initialUpdateState(), { type: 'available', offer, reveal: false })
+    const downloading = reduceUpdate(found, { type: 'download', silent: true })
+    expect(downloading.visible).toBe(false)
+    expect(downloading.phase).toMatchObject({ kind: 'downloading', received: 0 })
+
+    const progressed = reduceUpdate(downloading, { type: 'progress', received: 40, total: 100 })
+    expect(progressed.visible).toBe(false)
+
+    const revealed = reduceUpdate(progressed, { type: 'reopen' })
+    expect(revealed.visible).toBe(true)
+    expect(revealed.phase).toMatchObject({ kind: 'downloading', received: 40, total: 100 })
+
+    const ready = reduceUpdate(progressed, { type: 'downloaded' })
+    expect(ready.visible).toBe(false)
+    expect(ready.phase.kind).toBe('ready')
+    expect(ready.offer?.downloaded).toBe(true)
+  })
+
+  it('keeps silent download failures quiet and restores the offer for manual retry', () => {
+    const found = reduceUpdate(initialUpdateState(), { type: 'available', offer, reveal: false })
+    const downloading = reduceUpdate(found, { type: 'download', silent: true })
+    const failed = reduceUpdate(downloading, { type: 'failed', message: '断网', retry: 'download', silent: true })
+    expect(failed.visible).toBe(false)
+    expect(failed.phase.kind).toBe('available')
+    expect(failed.offer?.downloaded).toBe(false)
+
+    const visibleDownloading = reduceUpdate(downloading, { type: 'reopen' })
+    const visibleFailed = reduceUpdate(visibleDownloading, { type: 'failed', message: '断网', retry: 'download', silent: true })
+    expect(visibleFailed.visible).toBe(true)
+    expect(visibleFailed.phase).toMatchObject({ kind: 'error', message: '断网', retry: 'download' })
+  })
+})
+
+describe('auto update preference', () => {
+  it('defaults to enabled and persists toggles', () => {
+    const map = new Map<string, string>()
+    const store = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+    expect(loadAutoUpdatePref(store)).toBe(true)
+    saveAutoUpdatePref(false, store)
+    expect(map.get(UPDATE_AUTO_DOWNLOAD_KEY)).toBe('false')
+    expect(loadAutoUpdatePref(store)).toBe(false)
+    saveAutoUpdatePref(true, store)
+    expect(map.get(UPDATE_AUTO_DOWNLOAD_KEY)).toBe('true')
+    expect(loadAutoUpdatePref(store)).toBe(true)
+  })
 })
 
 describe('update reminders', () => {
@@ -121,6 +176,8 @@ describe('update copy', () => {
 
   it('names the settings action from the current check', () => {
     expect(settingsActionLabel(true, '0.2.0')).toBe('正在检查…')
+    expect(settingsActionLabel(false, '0.2.0', true)).toBe('正在后台下载…')
+    expect(settingsActionLabel(false, '0.2.0', false, '0.2.0')).toBe('重启以更新至 0.2.0')
     expect(settingsActionLabel(false, '0.2.0')).toBe('可更新至 0.2.0')
     expect(settingsActionLabel(false, null)).toBe('检查更新')
   })

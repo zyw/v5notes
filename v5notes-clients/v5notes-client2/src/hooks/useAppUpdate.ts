@@ -5,11 +5,13 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { relaunch } from '@tauri-apps/plugin-process'
 import {
   initialUpdateState,
+  loadAutoUpdatePref,
   messageForCheckFailure,
   messageForTransferFailure,
   notesToShowOnLaunch,
   parsePendingNotes,
   reduceUpdate,
+  saveAutoUpdatePref,
   shouldAutoPrompt,
   shouldCheckSilently,
   SILENT_CHECK_DELAY_MS,
@@ -52,6 +54,9 @@ export function useAppUpdate(options: {
   const state = ref<UpdateState>(initialUpdateState())
   const installedNotes = ref<PendingReleaseNotes | null>(null)
   const currentVersion = ref('')
+  const autoUpdateEnabled = ref(loadAutoUpdatePref())
+  /** 后台静默下载完成后，在角落提示“新版本已就绪，点击重启安装”。 */
+  const readyNoticeVisible = ref(false)
   let updateReady = false
   let checkToken = 0
   let hostOs: HostOs = guessOs()
@@ -60,8 +65,19 @@ export function useAppUpdate(options: {
   let waitingToReveal = false
 
   const updateChecking = computed(() => state.value.phase.kind === 'checking')
+  const updateDownloading = computed(() => state.value.phase.kind === 'downloading')
   const offeredVersion = computed(() => state.value.offer?.version ?? null)
+  const updateReadyVersion = computed(() => (state.value.offer?.downloaded ? state.value.offer.version : null))
   const releaseNotesAvailable = computed(() => installedNotes.value?.version === currentVersion.value && currentVersion.value !== '')
+
+  function setAutoUpdateEnabled(enabled: boolean): void {
+    autoUpdateEnabled.value = enabled
+    saveAutoUpdatePref(enabled)
+    if (!enabled && silentTimer !== undefined) {
+      window.clearTimeout(silentTimer)
+      silentTimer = undefined
+    }
+  }
 
   function apply(event: UpdateEvent): void {
     state.value = reduceUpdate(state.value, event)
@@ -116,6 +132,12 @@ export function useAppUpdate(options: {
         downloaded: false,
       }
       const prompt = shouldAutoPrompt(localStorage.getItem(UPDATE_DISMISSED_KEY), update.version)
+      if (!manual && autoUpdateEnabled.value && prompt) {
+        waitingToReveal = false
+        apply({ type: 'available', offer, reveal: false })
+        void downloadUpdate({ silent: true })
+        return
+      }
       const reveal = manual || (prompt && options.canReveal())
       waitingToReveal = !manual && prompt && !reveal
       apply({ type: 'available', offer, reveal })
@@ -128,22 +150,29 @@ export function useAppUpdate(options: {
 
   function requestUpdateCheck(): void {
     const kind = state.value.phase.kind
+    if (kind === 'downloading' && !state.value.visible) {
+      apply({ type: 'reopen' })
+      return
+    }
     if (kind === 'checking' || kind === 'downloading' || kind === 'installing') return
     if (state.value.offer) {
+      readyNoticeVisible.value = false
       apply({ type: 'reopen' })
       return
     }
     void runCheck(true)
   }
 
-  async function downloadUpdate(): Promise<void> {
-    if (!updateReady || state.value.phase.kind !== 'available') {
-      if (state.value.phase.kind !== 'available') return
+  async function downloadUpdate(opts?: { silent?: boolean }): Promise<void> {
+    const silent = opts?.silent === true
+    if (state.value.phase.kind !== 'available') return
+    if (!updateReady) {
+      if (silent) return
       await runCheck(true)
     }
     if (!updateReady || state.value.phase.kind !== 'available') return
     downloadCancelled = false
-    apply({ type: 'download' })
+    apply({ type: 'download', silent })
     let received = 0
     let total: number | undefined
     let unlisten: UnlistenFn | undefined
@@ -156,16 +185,24 @@ export function useAppUpdate(options: {
       await invoke('app_update_download')
       if (downloadCancelled) return
       apply({ type: 'downloaded' })
-      await installReadyUpdate()
+      if (silent) {
+        if (!state.value.visible) readyNoticeVisible.value = true
+      } else {
+        await installReadyUpdate()
+      }
     } catch (cause) {
       if (downloadCancelled) return
-      apply({ type: 'failed', message: messageForTransferFailure(errorText(cause)), retry: 'download' })
+      apply({ type: 'failed', message: messageForTransferFailure(errorText(cause)), retry: 'download', silent })
     } finally {
       unlisten?.()
     }
   }
 
   async function installReadyUpdate(): Promise<void> {
+    readyNoticeVisible.value = false
+    if (state.value.phase.kind === 'idle' && state.value.offer?.downloaded) {
+      apply({ type: 'reopen' })
+    }
     const kind = state.value.phase.kind
     if (kind !== 'ready' && kind !== 'downloading') return
     let allowed = false
@@ -216,8 +253,15 @@ export function useAppUpdate(options: {
   function dismissUpdateLater(): void {
     const offer = state.value.offer
     if (offer) localStorage.setItem(UPDATE_DISMISSED_KEY, offer.version)
+    readyNoticeVisible.value = false
     waitingToReveal = false
     apply({ type: 'close' })
+  }
+
+  function dismissReadyNotice(): void {
+    const offer = state.value.offer
+    if (offer) localStorage.setItem(UPDATE_DISMISSED_KEY, offer.version)
+    readyNoticeVisible.value = false
   }
 
   function closeUpdate(): void {
@@ -258,8 +302,17 @@ export function useAppUpdate(options: {
       } catch {
         currentVersion.value = ''
       }
-      if (!updatesSupported() || !shouldCheckSilently(localStorage.getItem(UPDATE_CHECKED_AT_KEY), Date.now())) return
-      silentTimer = window.setTimeout(() => { void runCheck(false) }, SILENT_CHECK_DELAY_MS)
+      if (
+        !autoUpdateEnabled.value ||
+        !updatesSupported() ||
+        !shouldCheckSilently(localStorage.getItem(UPDATE_CHECKED_AT_KEY), Date.now())
+      ) {
+        return
+      }
+      silentTimer = window.setTimeout(() => {
+        if (!autoUpdateEnabled.value) return
+        void runCheck(false)
+      }, SILENT_CHECK_DELAY_MS)
     })()
   })
 
@@ -271,14 +324,20 @@ export function useAppUpdate(options: {
     updateState: state,
     currentVersion,
     updateChecking,
+    updateDownloading,
     offeredVersion,
+    updateReadyVersion,
+    autoUpdateEnabled,
+    readyNoticeVisible,
     releaseNotesAvailable,
+    setAutoUpdateEnabled,
     requestUpdateCheck,
     showInstalledNotes,
     downloadUpdate,
     installReadyUpdate,
     retryUpdate,
     dismissUpdateLater,
+    dismissReadyNotice,
     closeUpdate,
     cancelUpdateDownload,
   }

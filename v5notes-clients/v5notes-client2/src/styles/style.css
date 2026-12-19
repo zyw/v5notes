@@ -1096,3 +1096,61 @@ body.is-exporting * { -webkit-print-color-adjust: exact !important; print-color-
 .mode-toast svg { width: 15px; height: 15px; flex: 0 0 15px; fill: none; stroke: #97c3a4; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .mode-toast-enter-active, .mode-toast-leave-active { transition: opacity .18s ease, transform .18s ease; }
 .mode-toast-enter-from, .mode-toast-leave-to { opacity: 0; transform: translate(-50%, 6px); }
+
+.update-ready-toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 140;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: min(360px, calc(100vw - 44px));
+  padding: 4px 5px 4px 4px;
+  border: 1px solid #355243;
+  border-radius: 10px;
+  color: #f4faf5;
+  background: #20342a;
+  box-shadow: 0 14px 34px #1a2b2238;
+}
+.update-ready-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color .14s ease;
+}
+.update-ready-action:hover { background: #ffffff14; }
+.update-ready-action:focus-visible,
+.update-ready-dismiss:focus-visible { outline: 2px solid #97c3a4; outline-offset: 1px; }
+.update-ready-action svg { width: 15px; height: 15px; flex: 0 0 15px; fill: none; stroke: #97c3a4; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.update-ready-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #b7cfbe;
+  cursor: pointer;
+  transition: background-color .14s ease, color .14s ease;
+}
+.update-ready-dismiss:hover { background: #ffffff14; color: #f4faf5; }
+.update-ready-dismiss svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.update-ready-toast-enter-active, .update-ready-toast-leave-active { transition: opacity .2s ease, transform .2s ease; }
+.update-ready-toast-enter-from, .update-ready-toast-leave-to { opacity: 0; transform: translateY(8px); }
+@media (prefers-reduced-motion: reduce) {
+  .update-ready-toast-enter-active, .update-ready-toast-leave-active { transition: none; }
+}

@@ -45,7 +45,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVCMzNFOTBGQTlGQUU0OEMKUldTTTVQcXBEK2t6Njgzc3d1MThLMUNNSVBxNmtCMTZ0UEtxeXZISmtFUHkzeCt0MTg0V1gycG0K",
       "endpoints": [
-        "https://github.com/zyw/v5notes/releases/latest/download/latest.json"
+        "https://kingfisher-api.v5ai.xin/v1/releases/v5notes_cloud/tauri/{{target}}/{{arch}}/{{current_version}}"
       ],
       "windows": {
         "installMode": "passive"

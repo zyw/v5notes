@@ -26,7 +26,10 @@ const props = defineProps<{
   server: string
   useOfficial: boolean
   updateChecking?: boolean
+  updateDownloading?: boolean
   offeredVersion?: string | null
+  updateReadyVersion?: string | null
+  autoUpdateEnabled?: boolean
   releaseNotesAvailable?: boolean
 }>()
 const emit = defineEmits<{
@@ -34,11 +37,19 @@ const emit = defineEmits<{
   'set-default-outline-visible': [visible: boolean]
   'set-default-directory-visible': [visible: boolean]
   'set-default-tree-expanded': [expanded: boolean]
+  'set-auto-update': [enabled: boolean]
   'save-server': [address: string, official: boolean]
   'check-update': []
   'show-release-notes': []
 }>()
-const updateLabel = computed(() => settingsActionLabel(props.updateChecking === true, props.offeredVersion ?? null))
+const updateLabel = computed(() =>
+  settingsActionLabel(
+    props.updateChecking === true,
+    props.offeredVersion ?? null,
+    props.updateDownloading === true,
+    props.updateReadyVersion ?? null,
+  ),
+)
 const version = ref(t('common.loading'))
 /** 官方地址只在代码里，勾选官方时输入框不显示 URL。 */
 const serverDraft = ref(props.useOfficial ? '' : props.server)
@@ -290,6 +301,14 @@ async function openProjectLink(event: MouseEvent): Promise<void> {
             </button>
           </div>
           <p v-if="autostartError" class="dialog-error" role="alert">{{ autostartError }}</p>
+          <div class="settings-preference-row is-clickable" @click="emit('set-auto-update', props.autoUpdateEnabled === false)">
+            <div class="settings-preference-copy">
+              <strong>{{ t('settings.autoUpdate') }}</strong>
+            </div>
+            <button class="settings-switch" :class="{ 'is-on': props.autoUpdateEnabled !== false }" type="button" role="switch" :aria-checked="props.autoUpdateEnabled !== false" :aria-label="t('settings.autoUpdate')" @click.stop="emit('set-auto-update', props.autoUpdateEnabled === false)">
+              <span />
+            </button>
+          </div>
         </section>
 
         <section class="settings-panel" aria-labelledby="settings-workspace-title">
