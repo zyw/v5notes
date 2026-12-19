@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest'
 import {
   formatReleaseDate,
   initialUpdateState,
+  loadAutoUpdatePref,
   messageForCheckFailure,
   messageForTransferFailure,
   notesToShowOnLaunch,
   parsePendingNotes,
   progressLabel,
   reduceUpdate,
+  saveAutoUpdatePref,
   shouldAutoPrompt,
   shouldCheckSilently,
   SILENT_CHECK_INTERVAL_MS,
+  UPDATE_AUTO_DOWNLOAD_KEY,
   updateActionLabel,
   updateTitle,
   type ReleaseOffer,
@@ -93,6 +96,62 @@ describe('reduceUpdate', () => {
     const shown = reduceUpdate(initialUpdateState(), { type: 'show-installed', offer: { ...offer, downloaded: true } })
     expect(shown.phase.kind).toBe('installed-notes')
     expect(reduceUpdate(shown, { type: 'close' }).visible).toBe(false)
+  })
+
+  it('supports silent background download without opening the dialog until reopened', () => {
+    const found = reduceUpdate(initialUpdateState(), { type: 'available', offer, reveal: false })
+    const downloading = reduceUpdate(found, { type: 'download', silent: true })
+    expect(downloading.visible).toBe(false)
+    expect(downloading.phase).toMatchObject({ kind: 'downloading', received: 0 })
+
+    const progressed = reduceUpdate(downloading, { type: 'progress', received: 40, total: 100 })
+    expect(progressed.visible).toBe(false)
+    expect(progressed.phase).toMatchObject({ kind: 'downloading', received: 40, total: 100 })
+
+    // Reopening during background download reveals the live progress dialog.
+    const revealed = reduceUpdate(progressed, { type: 'reopen' })
+    expect(revealed.visible).toBe(true)
+    expect(revealed.phase).toMatchObject({ kind: 'downloading', received: 40, total: 100 })
+
+    // Finishing a silent download stays non-intrusive and marks the offer ready.
+    const ready = reduceUpdate(progressed, { type: 'downloaded' })
+    expect(ready.visible).toBe(false)
+    expect(ready.phase.kind).toBe('ready')
+    expect(ready.offer?.downloaded).toBe(true)
+  })
+
+  it('keeps silent download failures quiet and restores the offer for manual retry', () => {
+    const found = reduceUpdate(initialUpdateState(), { type: 'available', offer, reveal: false })
+    const downloading = reduceUpdate(found, { type: 'download', silent: true })
+    const failed = reduceUpdate(downloading, { type: 'failed', message: '断网', retry: 'download', silent: true })
+    expect(failed.visible).toBe(false)
+    expect(failed.phase.kind).toBe('available')
+    expect(failed.offer?.downloaded).toBe(false)
+
+    // If the user already opened the progress dialog, surface the error there.
+    const visibleDownloading = reduceUpdate(downloading, { type: 'reopen' })
+    const visibleFailed = reduceUpdate(visibleDownloading, { type: 'failed', message: '断网', retry: 'download', silent: true })
+    expect(visibleFailed.visible).toBe(true)
+    expect(visibleFailed.phase).toMatchObject({ kind: 'error', message: '断网', retry: 'download' })
+  })
+})
+
+describe('auto update preference', () => {
+  it('defaults to enabled and persists toggles', () => {
+    const map = new Map<string, string>()
+    const store = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v)
+      },
+    }
+    expect(loadAutoUpdatePref(store)).toBe(true)
+    saveAutoUpdatePref(false, store)
+    expect(map.get(UPDATE_AUTO_DOWNLOAD_KEY)).toBe('false')
+    expect(loadAutoUpdatePref(store)).toBe(false)
+    saveAutoUpdatePref(true, store)
+    expect(map.get(UPDATE_AUTO_DOWNLOAD_KEY)).toBe('true')
+    expect(loadAutoUpdatePref(store)).toBe(true)
   })
 })
 

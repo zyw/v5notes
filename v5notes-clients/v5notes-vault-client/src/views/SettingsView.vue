@@ -109,12 +109,16 @@ const props = defineProps<{
   activeRootPath?: string | null
   currentVersion?: string
   updateChecking?: boolean
+  updateDownloading?: boolean
   offeredVersion?: string | null
+  updateReadyVersion?: string | null
+  autoUpdateEnabled?: boolean
   releaseNotesAvailable?: boolean
 }>()
 
 const emit = defineEmits<{
   'check-update': []
+  'toggle-auto-update': [enabled: boolean]
   'show-release-notes': []
   /** Requests the vault picker; the shell owns opening a vault. */
   'open-vault': []
@@ -569,9 +573,11 @@ function requestRegistry() {
   emit('open-registry')
 }
 
-/** 一个按钮说清现状：空闲是「检查更新」，查到新版本就变成「可更新至 x.y.z」。 */
+/** 一个按钮说清现状：空闲是「检查更新」，下载中显示进度入口，就绪后提示重启。 */
 const updateAction = computed(() => {
   if (props.updateChecking) return { label: '正在检查…' }
+  if (props.updateDownloading) return { label: '正在后台下载…' }
+  if (props.updateReadyVersion) return { label: '重启以更新至 ' + props.updateReadyVersion }
   if (props.offeredVersion) return { label: '可更新至 ' + props.offeredVersion }
   return { label: '检查更新' }
 })
@@ -1794,16 +1800,30 @@ watch(publishDraft, () => {
                   <div><dt>Bundle ID</dt><dd><code>xin.v5ai.v5notes.vault</code></dd></div>
                   <div><dt>Deep link</dt><dd><code>v5notes-vault://</code></dd></div>
                 </dl>
+                <div class="book-pref-row">
+                  <div class="book-pref-copy">
+                    <strong>自动检查并后台下载更新</strong>
+                  </div>
+                  <button
+                    class="book-switch"
+                    :class="{ on: autoUpdateEnabled !== false }"
+                    type="button"
+                    role="switch"
+                    :aria-checked="autoUpdateEnabled !== false"
+                    aria-label="自动检查并后台下载更新"
+                    @click="emit('toggle-auto-update', autoUpdateEnabled === false)"
+                  ><span></span></button>
+                </div>
                 <div class="book-about-actions">
                   <button v-if="releaseNotesAvailable" class="book-ghost book-ghost--sm" type="button" @click="emit('show-release-notes')">
                     本版更新说明
                   </button>
                   <button
                     class="book-about-check"
-                    :class="{ 'is-offered': Boolean(offeredVersion) }"
+                    :class="{ 'is-offered': Boolean(offeredVersion || updateReadyVersion) }"
                     type="button"
                     :disabled="updateChecking"
-                    :aria-busy="updateChecking"
+                    :aria-busy="updateChecking || updateDownloading"
                     @click="emit('check-update')"
                   >
                     <svg v-if="updateChecking" class="spinning" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 0 1 8.2-3.4M12.8 8a4.8 4.8 0 0 1-8.2 3.4"/><path d="M11.2 2.8v2.6H8.6M4.8 13.2v-2.6h2.6"/></svg>
@@ -3045,7 +3065,8 @@ a.side-nav-item:visited { color: var(--muted); }
 .book-subhead strong { font-size: 10px; letter-spacing: 0.04em; color: var(--muted); }
 .book-pref-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .book-pref-row + .book-pref-row,
-.book-pref-row + .book-small + .book-pref-row {
+.book-pref-row + .book-small + .book-pref-row,
+.book-meta--about + .book-pref-row {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line);

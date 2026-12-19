@@ -3,6 +3,7 @@ pub mod direct_transfer;
 pub mod mcp;
 pub mod search_index;
 pub mod secrets;
+mod telemetry;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -28,10 +29,9 @@ use tauri::Manager;
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 use tauri_plugin_fs::FsExt;
 
-/// 内置的更新清单地址。Vault 用自己的 vault-latest.json，与 Cloud 的
-/// latest.json 分开；同一个 Release 里两者可以并存，客户端各取各的。
+/// 内置的更新端点（Kingfisher API，按 target / arch / current_version 返回更新清单或 204）。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-const UPDATE_FEED: &str = "https://github.com/zyw/v5notes/releases/latest/download/vault-latest.json";
+const UPDATE_FEED: &str = "https://kingfisher-api.v5ai.xin/v1/releases/v5notes_vault/tauri/{{target}}/{{arch}}/{{current_version}}";
 
 #[tauri::command]
 fn allow_vault_directory(app: tauri::AppHandle, path: String) -> Result<(), String> {
@@ -429,7 +429,7 @@ fn keychain(app: tauri::AppHandle, args: KeychainArgs) -> Result<Option<Keychain
 // 迟到的下载结果不会覆盖新的检查结果。
 // ---------------------------------------------------------------------------
 
-/// 只接受 https 清单地址。非法或空值回退到内置的 GitHub Release 地址。
+/// 只接受 https 更新端点。非法或空值回退到内置的更新端点。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn https_update_feed(value: &str) -> Option<&str> {
     let target = value.trim();
@@ -1006,6 +1006,7 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 mcp::maybe_autostart_http(autostart_handle).await;
             });
+            telemetry::send_event(app.handle(), "launch");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1184,8 +1185,8 @@ mod update_tests {
     #[test]
     fn accepts_only_https_update_feeds() {
         assert_eq!(
-            https_update_feed(" https://github.com/zyw/v5notes/releases/latest/download/latest.json "),
-            Some("https://github.com/zyw/v5notes/releases/latest/download/latest.json")
+            https_update_feed(" https://kingfisher-api.v5ai.xin/v1/releases/v5notes_vault/tauri/{{target}}/{{arch}}/{{current_version}} "),
+            Some("https://kingfisher-api.v5ai.xin/v1/releases/v5notes_vault/tauri/{{target}}/{{arch}}/{{current_version}}")
         );
         assert_eq!(https_update_feed("http://example.com/latest.json"), None);
         assert_eq!(https_update_feed("https://"), None);

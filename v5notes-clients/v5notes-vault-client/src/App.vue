@@ -895,14 +895,20 @@ const {
   updateState,
   currentVersion,
   updateChecking,
+  updateDownloading,
   offeredVersion,
+  updateReadyVersion,
+  autoUpdateEnabled,
+  readyNoticeVisible,
   releaseNotesAvailable,
+  setAutoUpdateEnabled,
   requestUpdateCheck,
   showInstalledNotes,
   downloadUpdate,
   installReadyUpdate,
   retryUpdate,
   dismissUpdateLater,
+  dismissReadyNotice,
   closeUpdate,
   cancelUpdateDownload,
 } = useAppUpdate({
@@ -1247,11 +1253,13 @@ const systemStatus = computed(() => {
   }
 
   const runtimeLabel = isTauri() ? '托盘常驻 · 单实例' : '浏览器预览'
-  const footLeft = offeredVersion.value
-    ? `发现新版本 v${offeredVersion.value}`
-    : vault.value
-      ? '本地文件监听正常'
-      : '就绪'
+  const footLeft = updateReadyVersion.value
+    ? `新版本 v${updateReadyVersion.value} 已就绪`
+    : offeredVersion.value
+      ? `发现新版本 v${offeredVersion.value}`
+      : vault.value
+        ? '本地文件监听正常'
+        : '就绪'
   const footRight =
     typeof document !== 'undefined' && document.documentElement.dataset.colorMode === 'dark'
       ? '深色外观'
@@ -1696,9 +1704,13 @@ onUnmounted(() => {
           :active-root-path="vault?.rootPath ?? null"
           :current-version="currentVersion"
           :update-checking="updateChecking"
+          :update-downloading="updateDownloading"
           :offered-version="offeredVersion"
+          :update-ready-version="updateReadyVersion"
+          :auto-update-enabled="autoUpdateEnabled"
           :release-notes-available="releaseNotesAvailable"
           @check-update="requestUpdateCheck"
+          @toggle-auto-update="setAutoUpdateEnabled"
           @show-release-notes="showInstalledNotes"
           @open-vault="openExistingVault"
           @open-registry="openHub"
@@ -1833,6 +1845,39 @@ onUnmounted(() => {
         <div v-if="appToast" class="app-toast" role="status" aria-live="polite">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.4 3.4 7.6-7.6" /></svg>
           <span>{{ appToast }}</span>
+        </div>
+      </Transition>
+
+      <Transition name="update-ready-toast">
+        <div
+          v-if="readyNoticeVisible && updateReadyVersion"
+          class="update-ready-toast"
+          role="status"
+          aria-live="polite"
+        >
+          <button
+            type="button"
+            class="update-ready-action"
+            :title="'V5Notes Vault v' + updateReadyVersion"
+            @click="installReadyUpdate"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 9.4V2.8M5.2 5.6 8 2.8l2.8 2.8" />
+              <path d="M3.2 11.2v1.6h9.6v-1.6" />
+            </svg>
+            <span>新版本已就绪，点击重启安装</span>
+          </button>
+          <button
+            type="button"
+            class="update-ready-dismiss"
+            aria-label="稍后安装"
+            title="稍后安装"
+            @click="dismissReadyNotice"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2" />
+            </svg>
+          </button>
         </div>
       </Transition>
     </Teleport>

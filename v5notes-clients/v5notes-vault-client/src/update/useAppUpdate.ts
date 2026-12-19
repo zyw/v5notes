@@ -6,11 +6,13 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import type { OpenedVault } from '../vault/types'
 import {
   initialUpdateState,
+  loadAutoUpdatePref,
   messageForCheckFailure,
   messageForTransferFailure,
   notesToShowOnLaunch,
   parsePendingNotes,
   reduceUpdate,
+  saveAutoUpdatePref,
   shouldAutoPrompt,
   shouldCheckSilently,
   SILENT_CHECK_DELAY_MS,
@@ -58,6 +60,9 @@ export function useAppUpdate(options: AppUpdateOptions) {
   const state = ref<UpdateState>(initialUpdateState())
   const installedNotes = ref<PendingReleaseNotes | null>(null)
   const currentVersion = ref('')
+  const autoUpdateEnabled = ref(loadAutoUpdatePref())
+  /** 后台静默下载完成后，在角落提示“新版本已就绪，点击重启安装”。 */
+  const readyNoticeVisible = ref(false)
   let updateReady = false
   let checkToken = 0
   let hostOs: HostOs = guessOs()
@@ -67,12 +72,23 @@ export function useAppUpdate(options: AppUpdateOptions) {
   let waitingToReveal = false
 
   const updateChecking = computed(() => state.value.phase.kind === 'checking')
+  const updateDownloading = computed(() => state.value.phase.kind === 'downloading')
   const offeredVersion = computed(() => state.value.offer?.version ?? null)
+  const updateReadyVersion = computed(() => (state.value.offer?.downloaded ? state.value.offer.version : null))
   const releaseNotesAvailable = computed(
     () => installedNotes.value?.version === currentVersion.value && currentVersion.value !== '',
   )
   /** 工作区里有打开的库、且编辑器没有未保存改动时，才适合打断用户。 */
   const quietMoment = computed(() => options.currentVault() === null)
+
+  function setAutoUpdateEnabled(enabled: boolean): void {
+    autoUpdateEnabled.value = enabled
+    saveAutoUpdatePref(enabled)
+    if (!enabled && silentTimer !== undefined) {
+      window.clearTimeout(silentTimer)
+      silentTimer = undefined
+    }
+  }
 
   function apply(event: UpdateEvent): void {
     state.value = reduceUpdate(state.value, event)
@@ -127,6 +143,12 @@ export function useAppUpdate(options: AppUpdateOptions) {
         downloaded: false,
       }
       const prompt = shouldAutoPrompt(localStorage.getItem(UPDATE_DISMISSED_KEY), update.version)
+      if (!manual && autoUpdateEnabled.value && prompt) {
+        waitingToReveal = false
+        apply({ type: 'available', offer, reveal: false })
+        void downloadUpdate({ silent: true })
+        return
+      }
       const reveal = manual || (prompt && quietMoment.value)
       waitingToReveal = !manual && prompt && !reveal
       apply({ type: 'available', offer, reveal })
@@ -137,24 +159,33 @@ export function useAppUpdate(options: AppUpdateOptions) {
     }
   }
 
-  /** 手动入口：检查中/下载中忽略，已有结果就重新打开，否则重新检查。 */
+  /** 手动入口：后台下载中打开进度，检查/安装中忽略，已有结果就重新打开，否则重新检查。 */
   function requestUpdateCheck(): void {
     const kind = state.value.phase.kind
+    if (kind === 'downloading' && !state.value.visible) {
+      apply({ type: 'reopen' })
+      return
+    }
     if (kind === 'checking' || kind === 'downloading' || kind === 'installing') return
     if (state.value.offer) {
+      readyNoticeVisible.value = false
       apply({ type: 'reopen' })
       return
     }
     void runCheck(true)
   }
 
-  async function downloadUpdate(): Promise<void> {
+  async function downloadUpdate(opts?: { silent?: boolean }): Promise<void> {
+    const silent = opts?.silent === true
     if (state.value.phase.kind !== 'available') return
     // 窗口可能在检查之后被闲置释放，这时重新检查一次再下载。
-    if (!updateReady) await runCheck(true)
+    if (!updateReady) {
+      if (silent) return
+      await runCheck(true)
+    }
     if (!updateReady || state.value.phase.kind !== 'available') return
     downloadCancelled = false
-    apply({ type: 'download' })
+    apply({ type: 'download', silent })
     let received = 0
     let total: number | undefined
     let unlisten: UnlistenFn | undefined
@@ -167,16 +198,24 @@ export function useAppUpdate(options: AppUpdateOptions) {
       await invoke('app_update_download')
       if (downloadCancelled) return
       apply({ type: 'downloaded' })
-      await installReadyUpdate()
+      if (silent) {
+        if (!state.value.visible) readyNoticeVisible.value = true
+      } else {
+        await installReadyUpdate()
+      }
     } catch (cause) {
       if (downloadCancelled) return
-      apply({ type: 'failed', message: messageForTransferFailure(errorText(cause)), retry: 'download' })
+      apply({ type: 'failed', message: messageForTransferFailure(errorText(cause)), retry: 'download', silent })
     } finally {
       unlisten?.()
     }
   }
 
   async function installReadyUpdate(): Promise<void> {
+    readyNoticeVisible.value = false
+    if (state.value.phase.kind === 'idle' && state.value.offer?.downloaded) {
+      apply({ type: 'reopen' })
+    }
     const kind = state.value.phase.kind
     if (kind !== 'ready' && kind !== 'downloading') return
     let allowed = false
@@ -231,8 +270,16 @@ export function useAppUpdate(options: AppUpdateOptions) {
   function dismissUpdateLater(): void {
     const offer = state.value.offer
     if (offer) localStorage.setItem(UPDATE_DISMISSED_KEY, offer.version)
+    readyNoticeVisible.value = false
     waitingToReveal = false
     apply({ type: 'close' })
+  }
+
+  /** 关闭角落的就绪提示，但保留已下载的更新包以便随时在设置里重启安装。 */
+  function dismissReadyNotice(): void {
+    const offer = state.value.offer
+    if (offer) localStorage.setItem(UPDATE_DISMISSED_KEY, offer.version)
+    readyNoticeVisible.value = false
   }
 
   function closeUpdate(): void {
@@ -273,8 +320,15 @@ export function useAppUpdate(options: AppUpdateOptions) {
       } catch {
         currentVersion.value = ''
       }
-      if (!updatesSupported() || !shouldCheckSilently(localStorage.getItem(UPDATE_CHECKED_AT_KEY), Date.now())) return
+      if (
+        !autoUpdateEnabled.value ||
+        !updatesSupported() ||
+        !shouldCheckSilently(localStorage.getItem(UPDATE_CHECKED_AT_KEY), Date.now())
+      ) {
+        return
+      }
       silentTimer = window.setTimeout(() => {
+        if (!autoUpdateEnabled.value) return
         void runCheck(false)
       }, SILENT_CHECK_DELAY_MS)
     })()
@@ -288,14 +342,20 @@ export function useAppUpdate(options: AppUpdateOptions) {
     updateState: state,
     currentVersion,
     updateChecking,
+    updateDownloading,
     offeredVersion,
+    updateReadyVersion,
+    autoUpdateEnabled,
+    readyNoticeVisible,
     releaseNotesAvailable,
+    setAutoUpdateEnabled,
     requestUpdateCheck,
     showInstalledNotes,
     downloadUpdate,
     installReadyUpdate,
     retryUpdate,
     dismissUpdateLater,
+    dismissReadyNotice,
     closeUpdate,
     cancelUpdateDownload,
   }

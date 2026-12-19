@@ -52,7 +52,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE1RDc1REU3OUFBRTJCOTMKUldTVEs2NmE1MTNYRmNFNjVVcDZhQjlRNDZCTTN5Y3RwZERtRzZnV0lsd1ZyanVXY0lCSHp1bmoK",
       "endpoints": [
-        "https://github.com/zyw/v5notes/releases/latest/download/vault-latest.json"
+        "https://kingfisher-api.v5ai.xin/v1/releases/v5notes_vault/tauri/{{target}}/{{arch}}/{{current_version}}"
       ],
       "windows": {
         "installMode": "passive"

@@ -41,12 +41,12 @@ export type UpdateEvent =
   | { type: 'available'; offer: ReleaseOffer; reveal: boolean }
   | { type: 'reveal' }
   | { type: 'check-failed'; message: string }
-  | { type: 'download' }
+  | { type: 'download'; silent?: boolean }
   | { type: 'progress'; received: number; total?: number }
   | { type: 'downloaded' }
   | { type: 'install-deferred' }
   | { type: 'install' }
-  | { type: 'failed'; message: string; retry: 'check' | 'download' }
+  | { type: 'failed'; message: string; retry: 'check' | 'download'; silent?: boolean }
   | { type: 'cancel-download' }
   | { type: 'unsupported' }
   | { type: 'show-installed'; offer: ReleaseOffer }
@@ -62,8 +62,28 @@ export interface PendingReleaseNotes {
 export const UPDATE_CHECKED_AT_KEY = 'v5notes-vault-update-checked-at'
 export const UPDATE_DISMISSED_KEY = 'v5notes-vault-update-dismissed-version'
 export const UPDATE_NOTES_KEY = 'v5notes-vault-pending-release-notes'
+export const UPDATE_AUTO_DOWNLOAD_KEY = 'v5notes-vault-update-auto-download'
 export const SILENT_CHECK_DELAY_MS = 8_000
 export const SILENT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+export function loadAutoUpdatePref(storage?: Pick<Storage, 'getItem'> | null): boolean {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null)
+    if (!store) return true
+    return store.getItem(UPDATE_AUTO_DOWNLOAD_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+export function saveAutoUpdatePref(enabled: boolean, storage?: Pick<Storage, 'setItem'> | null): void {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null)
+    store?.setItem(UPDATE_AUTO_DOWNLOAD_KEY, enabled ? 'true' : 'false')
+  } catch {
+    // 忽略受限存储环境的写入错误。
+  }
+}
 
 export function initialUpdateState(): UpdateState {
   return { phase: { kind: 'idle' }, visible: false, offer: null }
@@ -84,7 +104,9 @@ export function reduceUpdate(state: UpdateState, event: UpdateEvent): UpdateStat
       if (busy(state.phase)) return state
       return { ...state, visible: event.type === 'manual-check' ? true : state.visible, phase: { kind: 'checking' } }
     case 'reopen':
-      if (!state.offer || busy(state.phase)) return state
+      if (!state.offer) return state
+      if (state.phase.kind === 'downloading') return state.visible ? state : { ...state, visible: true }
+      if (busy(state.phase)) return state
       return { ...state, visible: true, phase: phaseForOffer(state.offer) }
     case 'up-to-date':
       return { ...state, offer: null, phase: state.visible ? { kind: 'current' } : { kind: 'idle' } }
@@ -100,7 +122,11 @@ export function reduceUpdate(state: UpdateState, event: UpdateEvent): UpdateStat
       return { ...state, visible: true, phase: { kind: 'unsupported' } }
     case 'download':
       if (state.phase.kind !== 'available') return state
-      return { ...state, visible: true, phase: { kind: 'downloading', offer: state.phase.offer, received: 0 } }
+      return {
+        ...state,
+        visible: event.silent ? state.visible : true,
+        phase: { kind: 'downloading', offer: state.phase.offer, received: 0 },
+      }
     case 'progress':
       if (state.phase.kind !== 'downloading') return state
       return { ...state, phase: { ...state.phase, received: event.received, total: event.total } }
@@ -123,6 +149,12 @@ export function reduceUpdate(state: UpdateState, event: UpdateEvent): UpdateStat
       if (state.phase.kind !== 'ready' && state.phase.kind !== 'downloading') return state
       return { ...state, visible: true, phase: { kind: 'installing', offer: { ...state.phase.offer, downloaded: true } } }
     case 'failed':
+      if (event.silent && !state.visible) {
+        return {
+          ...state,
+          phase: state.offer ? { kind: 'available', offer: { ...state.offer, downloaded: false } } : { kind: 'idle' },
+        }
+      }
       return { ...state, visible: true, phase: { kind: 'error', message: event.message, retry: event.retry } }
     case 'cancel-download':
       if (!state.offer) return { ...state, phase: { kind: 'idle' }, visible: state.visible }
