@@ -201,6 +201,49 @@ export function parsePendingNotes(raw: string | null): PendingReleaseNotes | nul
   }
 }
 
+export interface BundledReleaseNotes {
+  version: string
+  notes: string
+  pubDate?: string
+}
+
+/** 过滤空字符串或仅含版本号的占位说明（如 "v5notes 3.0.2"）。 */
+export function hasSubstantiveReleaseNotes(notes: string, version: string): boolean {
+  const trimmed = notes.trim()
+  if (!trimmed) return false
+  if (trimmed.includes('\n')) return true
+  const escaped = version.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  if (!escaped) return true
+  const placeholder = new RegExp(`^(?:#+\\s*)?(?:v5notes(?:\\s+(?:vault|cloud))?\\s+)?v?${escaped}$`, 'i')
+  return !placeholder.test(trimmed)
+}
+
+export function resolveInstalledNotes(
+  stored: PendingReleaseNotes | null,
+  bundled: BundledReleaseNotes | null,
+  currentVersion: string,
+): PendingReleaseNotes | null {
+  if (!currentVersion) return null
+  const matchingStored = stored?.version === currentVersion ? stored : null
+  const matchingBundled = bundled?.version === currentVersion ? bundled : null
+
+  if (matchingStored && hasSubstantiveReleaseNotes(matchingStored.notes, currentVersion)) {
+    return {
+      ...matchingStored,
+      pubDate: matchingStored.pubDate || matchingBundled?.pubDate,
+    }
+  }
+  if (matchingBundled && hasSubstantiveReleaseNotes(matchingBundled.notes, currentVersion)) {
+    return {
+      version: currentVersion,
+      notes: matchingBundled.notes,
+      pubDate: matchingStored?.pubDate || matchingBundled.pubDate,
+      seen: matchingStored ? matchingStored.seen : true,
+    }
+  }
+  return matchingStored
+}
+
 export function notesToShowOnLaunch(notes: PendingReleaseNotes | null, currentVersion: string): PendingReleaseNotes | null {
   if (!notes || notes.seen || notes.version !== currentVersion) return null
   return notes

@@ -401,7 +401,11 @@ html[data-theme='dark'] .diff-remove { background: rgba(190, 80, 70, .22); }
 /* 更新与图片库 */
 html[data-theme='dark'] .update-meta { color: var(--dk-muted); }
 html[data-theme='dark'] .update-notes { color: var(--dk-ink-3); }
-html[data-theme='dark'] .update-notes h3 { color: var(--dk-ink); }
+html[data-theme='dark'] .update-notes h3,
+html[data-theme='dark'] .update-notes strong { color: var(--dk-ink); }
+html[data-theme='dark'] .update-notes-table th,
+html[data-theme='dark'] .update-notes-table td { border-color: var(--dk-line); }
+html[data-theme='dark'] .update-notes-table th { background: rgba(255, 255, 255, .05); color: var(--dk-ink); }
 html[data-theme='dark'] .update-notes code { background: rgba(255, 255, 255, .07); }
 html[data-theme='dark'] .update-notes a { color: var(--dk-accent); }
 html[data-theme='dark'] .update-progress { background: rgba(255, 255, 255, .08); }

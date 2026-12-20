@@ -12,3 +12,10 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+declare const __BUNDLED_RELEASE_NOTES__: {
+  version: string
+  notesZh: string
+  notesEn: string
+  pubDate?: string
+} | null | undefined

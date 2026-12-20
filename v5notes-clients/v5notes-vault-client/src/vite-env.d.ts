@@ -20,3 +20,9 @@ declare module '*.js?raw' {
   const content: string
   export default content
 }
+
+declare const __BUNDLED_RELEASE_NOTES__: {
+  version: string
+  notes: string
+  pubDate?: string
+} | null | undefined

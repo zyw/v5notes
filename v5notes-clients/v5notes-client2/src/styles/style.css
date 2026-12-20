@@ -522,10 +522,14 @@ kbd { margin-left: 5px; padding: 2px 4px; border: 1px solid #ffffff44; border-ra
 .update-backdrop { z-index: 110; }
 .update-dialog { width: min(560px, calc(100vw - 40px)); }
 .update-meta { display: flex; gap: 10px; margin: 8px 0 0; color: #89958b; font-size: 12px; }
-.update-notes { max-height: 280px; margin-top: 14px; overflow: auto; color: #526355; font-size: 13px; line-height: 1.7; }
+.update-notes { max-height: min(52vh, 380px); margin-top: 14px; overflow: auto; color: #526355; font-size: 13px; line-height: 1.7; }
 .update-notes h3 { margin: 12px 0 4px; color: #35483b; font-size: 15px; }
-.update-notes p, .update-notes ul { margin: 0 0 8px; }
-.update-notes ul { padding-left: 1.2em; }
+.update-notes p, .update-notes ul, .update-notes ol { margin: 0 0 8px; }
+.update-notes ul, .update-notes ol { padding-left: 1.3em; }
+.update-notes strong { color: #2f4336; font-weight: 600; }
+.update-notes-table { width: 100%; margin: 8px 0 10px; border-collapse: collapse; font-size: 12px; }
+.update-notes-table th, .update-notes-table td { padding: 5px 8px; border: 1px solid #e1e6dd; text-align: left; vertical-align: top; }
+.update-notes-table th { background: #f3f6f1; color: #35483b; font-weight: 600; }
 .update-notes code { padding: 0 4px; border-radius: 4px; background: #f3f6f1; font-size: 12px; }
 .update-notes a { color: #315b4a; }
 .update-progress { height: 6px; margin-top: 16px; overflow: hidden; border-radius: 99px; background: #e6ebe3; }

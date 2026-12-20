@@ -21,6 +21,7 @@ async function openLink(href: string): Promise<void> {
       <h3 v-if="block.kind === 'heading'">
         <template v-for="(inline, inlineIndex) in block.inlines" :key="inlineIndex">
           <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+          <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
           <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
           <template v-else>{{ inline.text }}</template>
         </template>
@@ -28,19 +29,47 @@ async function openLink(href: string): Promise<void> {
       <p v-else-if="block.kind === 'paragraph'">
         <template v-for="(inline, inlineIndex) in block.inlines" :key="inlineIndex">
           <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+          <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
           <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
           <template v-else>{{ inline.text }}</template>
         </template>
       </p>
-      <ul v-else>
+      <table v-else-if="block.kind === 'table'" class="update-notes-table">
+        <thead>
+          <tr>
+            <th v-for="(cell, cellIndex) in block.headers" :key="cellIndex">
+              <template v-for="(inline, inlineIndex) in cell" :key="inlineIndex">
+                <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+                <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
+                <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
+                <template v-else>{{ inline.text }}</template>
+              </template>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(row, rowIndex) in block.rows" :key="rowIndex">
+            <td v-for="(cell, cellIndex) in row" :key="cellIndex">
+              <template v-for="(inline, inlineIndex) in cell" :key="inlineIndex">
+                <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+                <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
+                <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
+                <template v-else>{{ inline.text }}</template>
+              </template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <component :is="block.ordered ? 'ol' : 'ul'" v-else>
         <li v-for="(item, itemIndex) in block.items" :key="itemIndex">
           <template v-for="(inline, inlineIndex) in item" :key="inlineIndex">
             <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+            <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
             <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
             <template v-else>{{ inline.text }}</template>
           </template>
         </li>
-      </ul>
+      </component>
     </template>
   </div>
 </template>

@@ -64,4 +64,36 @@ describe('parseReleaseNotes', () => {
     expect(isHttpLink('http://a.b')).toBe(true)
     expect(isHttpLink('app://a')).toBe(false)
   })
+
+  it('parses bold text, ordered lists, tables, bare urls and relative links', () => {
+    const blocks = parseReleaseNotes([
+      '## 核心变更',
+      '',
+      '1. **备份数据**：访问 https://github.com/zyw/v5notes。',
+      '2. 查看 [README](../../README.md)',
+      '',
+      '| 组件 | 版本 |',
+      '| --- | --- |',
+      '| 后端 | `3.0.2` |',
+    ].join('\n'))
+    expect(blocks.map(b => b.kind)).toEqual(['heading', 'list', 'table'])
+    expect(blocks[1]).toMatchObject({
+      kind: 'list',
+      ordered: true,
+      items: [
+        [
+          { kind: 'strong', text: '备份数据' },
+          { kind: 'text', text: '：访问 ' },
+          { kind: 'link', text: 'https://github.com/zyw/v5notes', href: 'https://github.com/zyw/v5notes' },
+          { kind: 'text', text: '。' },
+        ],
+        [{ kind: 'text', text: '查看 README' }],
+      ],
+    })
+    expect(blocks[2]).toMatchObject({
+      kind: 'table',
+      headers: [[{ kind: 'text', text: '组件' }], [{ kind: 'text', text: '版本' }]],
+      rows: [[[{ kind: 'text', text: '后端' }], [{ kind: 'code', text: '3.0.2' }]]],
+    })
+  })
 })

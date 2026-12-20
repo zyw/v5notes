@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { isHttpLink, parseReleaseNotes } from '../update/releaseNotes'
 
-/** 更新说明来自远端清单：只渲染由解析器产出的纯文本、代码与 http(s) 链接。 */
+/** 更新说明来自远端清单或内置文档：只渲染由解析器产出的纯文本、加粗、代码与 http(s) 链接。 */
 const props = defineProps<{ source: string }>()
 const blocks = computed(() => parseReleaseNotes(props.source))
 
@@ -24,6 +24,7 @@ async function openLink(href: string): Promise<void> {
       <p v-if="block.kind === 'heading'" class="release-notes-heading" :class="'is-h' + block.level">
         <template v-for="(inline, inlineIndex) in block.inlines" :key="inlineIndex">
           <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+          <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
           <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
           <template v-else>{{ inline.text }}</template>
         </template>
@@ -31,26 +32,54 @@ async function openLink(href: string): Promise<void> {
       <p v-else-if="block.kind === 'paragraph'" class="release-notes-paragraph">
         <template v-for="(inline, inlineIndex) in block.inlines" :key="inlineIndex">
           <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+          <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
           <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
           <template v-else>{{ inline.text }}</template>
         </template>
       </p>
-      <ul v-else class="release-notes-list">
+      <table v-else-if="block.kind === 'table'" class="release-notes-table">
+        <thead>
+          <tr>
+            <th v-for="(cell, cellIndex) in block.headers" :key="cellIndex">
+              <template v-for="(inline, inlineIndex) in cell" :key="inlineIndex">
+                <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+                <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
+                <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
+                <template v-else>{{ inline.text }}</template>
+              </template>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(row, rowIndex) in block.rows" :key="rowIndex">
+            <td v-for="(cell, cellIndex) in row" :key="cellIndex">
+              <template v-for="(inline, inlineIndex) in cell" :key="inlineIndex">
+                <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+                <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
+                <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
+                <template v-else>{{ inline.text }}</template>
+              </template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <component :is="block.ordered ? 'ol' : 'ul'" v-else class="release-notes-list">
         <li v-for="(item, itemIndex) in block.items" :key="itemIndex">
           <template v-for="(inline, inlineIndex) in item" :key="inlineIndex">
             <code v-if="inline.kind === 'code'">{{ inline.text }}</code>
+            <strong v-else-if="inline.kind === 'strong'">{{ inline.text }}</strong>
             <a v-else-if="inline.kind === 'link'" :href="inline.href" @click.prevent="openLink(inline.href)">{{ inline.text }}</a>
             <template v-else>{{ inline.text }}</template>
           </template>
         </li>
-      </ul>
+      </component>
     </template>
   </div>
 </template>
 
 <style scoped>
 .release-notes {
-  max-height: 260px;
+  max-height: min(52vh, 380px);
   overflow: auto;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--line) 92%, transparent);
@@ -92,6 +121,23 @@ async function openLink(href: string): Promise<void> {
   padding-left: 18px;
   display: grid;
   gap: 3px;
+}
+
+.release-notes-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.release-notes-table th,
+.release-notes-table td {
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  text-align: left;
+  vertical-align: top;
+}
+.release-notes-table th {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 
 .release-notes code {

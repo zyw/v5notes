@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { relaunch } from '@tauri-apps/plugin-process'
+import { currentLocale } from '../i18n'
 import {
   initialUpdateState,
   loadAutoUpdatePref,
@@ -11,6 +12,7 @@ import {
   notesToShowOnLaunch,
   parsePendingNotes,
   reduceUpdate,
+  resolveInstalledNotes,
   saveAutoUpdatePref,
   shouldAutoPrompt,
   shouldCheckSilently,
@@ -18,6 +20,7 @@ import {
   UPDATE_CHECKED_AT_KEY,
   UPDATE_DISMISSED_KEY,
   UPDATE_NOTES_KEY,
+  type BundledReleaseNotes,
   type HostOs,
   type PendingReleaseNotes,
   type ReleaseOffer,
@@ -274,10 +277,18 @@ export function useAppUpdate(options: {
     apply({ type: 'close' })
   }
 
+  function pickBundledNotes(): BundledReleaseNotes | null {
+    const raw = typeof __BUNDLED_RELEASE_NOTES__ !== 'undefined' ? __BUNDLED_RELEASE_NOTES__ ?? null : null
+    if (!raw) return null
+    const notes = currentLocale() === 'en' ? (raw.notesEn || raw.notesZh) : (raw.notesZh || raw.notesEn)
+    return { version: raw.version, notes, pubDate: raw.pubDate }
+  }
+
   function showInstalledNotes(): void {
-    const notes = installedNotes.value
-    if (!notes || notes.version !== currentVersion.value) return
-    apply({ type: 'show-installed', offer: { version: notes.version, notes: notes.notes, date: notes.pubDate, downloaded: true } })
+    const resolved = resolveInstalledNotes(installedNotes.value, pickBundledNotes(), currentVersion.value)
+    if (!resolved || resolved.version !== currentVersion.value) return
+    installedNotes.value = resolved
+    apply({ type: 'show-installed', offer: { version: resolved.version, notes: resolved.notes, date: resolved.pubDate, downloaded: true } })
   }
 
   watch(() => options.canReveal(), ready => {
@@ -294,8 +305,9 @@ export function useAppUpdate(options: {
         const version = await getVersion()
         currentVersion.value = version
         const pending = parsePendingNotes(localStorage.getItem(UPDATE_NOTES_KEY))
-        if (pending?.version === version) installedNotes.value = pending
-        const unseen = notesToShowOnLaunch(pending, version)
+        const resolved = resolveInstalledNotes(pending, pickBundledNotes(), version)
+        if (resolved) installedNotes.value = resolved
+        const unseen = notesToShowOnLaunch(resolved, version)
         if (unseen) {
           apply({ type: 'show-installed', offer: { version: unseen.version, notes: unseen.notes, date: unseen.pubDate, downloaded: true } })
         }

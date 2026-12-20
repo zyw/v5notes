@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatReleaseDate,
+  hasSubstantiveReleaseNotes,
   initialUpdateState,
   loadAutoUpdatePref,
   messageForCheckFailure,
@@ -9,6 +10,7 @@ import {
   parsePendingNotes,
   progressLabel,
   reduceUpdate,
+  resolveInstalledNotes,
   saveAutoUpdatePref,
   shouldAutoPrompt,
   shouldCheckSilently,
@@ -177,6 +179,32 @@ describe('update reminders', () => {
     expect(notesToShowOnLaunch(pending, '2.0.0')).toBeNull()
     expect(parsePendingNotes('{')).toBeNull()
     expect(parsePendingNotes(JSON.stringify(pending))?.notes).toBe('新功能')
+  })
+
+  it('falls back to bundled notes when stored notes are missing, empty, or placeholder-only', () => {
+    const bundled = { version: '3.0.2', notes: '# V5Notes 3.0.2\n\n- 升级更新体验', pubDate: '2026-12-19' }
+    expect(hasSubstantiveReleaseNotes('', '3.0.2')).toBe(false)
+    expect(hasSubstantiveReleaseNotes('v5notes 3.0.2', '3.0.2')).toBe(false)
+    expect(hasSubstantiveReleaseNotes(bundled.notes, '3.0.2')).toBe(true)
+
+    expect(resolveInstalledNotes(null, bundled, '3.0.2')).toEqual({
+      version: '3.0.2',
+      notes: bundled.notes,
+      pubDate: '2026-12-19',
+      seen: true,
+    })
+    expect(resolveInstalledNotes({ version: '3.0.2', notes: '', pubDate: '2026-12-19T13:00:00Z', seen: false }, bundled, '3.0.2')).toEqual({
+      version: '3.0.2',
+      notes: bundled.notes,
+      pubDate: '2026-12-19T13:00:00Z',
+      seen: false,
+    })
+    expect(resolveInstalledNotes({ version: '3.0.2', notes: 'v5notes 3.0.2', seen: true }, bundled, '3.0.2')).toEqual({
+      version: '3.0.2',
+      notes: bundled.notes,
+      pubDate: '2026-12-19',
+      seen: true,
+    })
   })
 })
 

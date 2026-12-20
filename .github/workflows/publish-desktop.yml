@@ -111,13 +111,14 @@ jobs:
               sys.exit(1)
 
           notes_path = pathlib.Path(f"v5notes-clients/v5notes-client2/releases/{version}.md")
+          fallback_notes_path = pathlib.Path(f"docs/releases/v{version}.md")
           if notes_path.is_file():
               heading = next((line.strip() for line in notes_path.read_text(encoding="utf-8").splitlines() if line.strip()), "")
               if heading not in {f"# {version}", f"# v{version}"}:
                   print(f"{notes_path} 的第一行标题必须是 '# {version}'。当前是：{heading or '（空）'}", file=sys.stderr)
                   sys.exit(1)
-          else:
-              print(f"警告: 没有 {notes_path}，Release 说明将使用占位文案。", file=sys.stderr)
+          elif not fallback_notes_path.is_file():
+              print(f"警告: 没有 {notes_path} 或 {fallback_notes_path}，Release 说明将使用占位文案。", file=sys.stderr)
 
           print(f"版本核对通过：{version}")
           PY
@@ -384,8 +385,11 @@ jobs:
         run: |
           set -euo pipefail
           notes="v5notes-clients/v5notes-client2/releases/${VERSION}.md"
+          fallback_notes="docs/releases/v${VERSION}.md"
           if [ -f "$notes" ]; then
             cp "$notes" release-notes.md
+          elif [ -f "$fallback_notes" ]; then
+            cp "$fallback_notes" release-notes.md
           else
             printf '%s\n' "v5notes ${VERSION}" > release-notes.md
           fi

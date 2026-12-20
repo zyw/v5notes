@@ -12,6 +12,7 @@ import {
   notesToShowOnLaunch,
   parsePendingNotes,
   reduceUpdate,
+  resolveInstalledNotes,
   saveAutoUpdatePref,
   shouldAutoPrompt,
   shouldCheckSilently,
@@ -312,8 +313,10 @@ export function useAppUpdate(options: AppUpdateOptions) {
         const version = await getVersion()
         currentVersion.value = version
         const pending = parsePendingNotes(localStorage.getItem(UPDATE_NOTES_KEY))
-        if (pending?.version === version) installedNotes.value = pending
-        const unseen = notesToShowOnLaunch(pending, version)
+        const bundled = typeof __BUNDLED_RELEASE_NOTES__ !== 'undefined' ? __BUNDLED_RELEASE_NOTES__ ?? null : null
+        const resolved = resolveInstalledNotes(pending, bundled, version)
+        if (resolved) installedNotes.value = resolved
+        const unseen = notesToShowOnLaunch(resolved, version)
         if (unseen) {
           apply({ type: 'show-installed', offer: { version: unseen.version, notes: unseen.notes, date: unseen.pubDate, downloaded: true } })
         }

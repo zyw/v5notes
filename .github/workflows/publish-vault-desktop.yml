@@ -389,10 +389,13 @@ jobs:
         run: |
           set -euo pipefail
           notes="${APP_DIR}/releases/${VERSION}.md"
+          fallback_notes="docs/releases/v${VERSION}.md"
           if [ -f "$notes" ]; then
             cp "$notes" release-notes.md
+          elif [ -f "$fallback_notes" ]; then
+            cp "$fallback_notes" release-notes.md
           else
-            echo "警告: 没有 $notes，更新说明为空。" >&2
+            echo "警告: 没有 $notes 或 $fallback_notes，更新说明为空。" >&2
             printf '' > release-notes.md
           fi
 

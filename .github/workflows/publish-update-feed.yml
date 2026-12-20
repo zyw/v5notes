@@ -157,10 +157,16 @@ jobs:
               sys.exit(1)
 
           notes_path = f"v5notes-clients/v5notes-client2/releases/{version}.md"
+          fallback_notes_path = f"docs/releases/v{version}.md"
           try:
               notes = show(notes_path)
           except subprocess.CalledProcessError:
-              print(f"警告: {tag} 上没有 {notes_path}，清单说明将改用 Release 正文。", file=sys.stderr)
+              try:
+                  notes = show(fallback_notes_path)
+              except subprocess.CalledProcessError:
+                  print(f"警告: {tag} 上没有 {notes_path} 或 {fallback_notes_path}，清单说明将改用 Release 正文。", file=sys.stderr)
+              else:
+                  pathlib.Path("release-notes.md").write_text(notes, encoding="utf-8")
           else:
               heading = next((line.strip() for line in notes.splitlines() if line.strip()), "")
               if heading not in {f"# {version}", f"# v{version}"}:
