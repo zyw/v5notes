@@ -373,6 +373,7 @@ function insertLibraryMedia(item: LibraryImage): void {
 }
 
 function onEditorReady(instance: Parameters<typeof editorReady>[0]): void {
+  instance.setLayout('desktop')
   editorReady(instance)
   instance.setOutlineVisible(false)
   if (sidebarView.value === 'find') refreshFind(false)
