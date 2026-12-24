@@ -268,8 +268,21 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
   top: calc(var(--header-height) + 16px);
   max-height: calc(100vh - var(--header-height) - 24px);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   padding-right: 6px;
 }
+.rail-inner:hover {
+  scrollbar-color: var(--line-strong) transparent;
+}
+.rail-inner::-webkit-scrollbar { width: 5px; }
+.rail-inner::-webkit-scrollbar-track { background: transparent; }
+.rail-inner::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+.rail-inner:hover::-webkit-scrollbar-thumb { background: var(--line-strong); }
 .rail-head {
   display: flex;
   align-items: center;
@@ -567,8 +580,9 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
 .toc-item:hover { color: var(--ink); background: var(--canvas); text-decoration: none; }
 .toc-item.is-active {
   color: var(--accent);
+  background: var(--accent-soft);
   border-left-color: var(--seal);
-  font-weight: 600;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 .toc-item.level-3 { padding-left: 22px; }
 .toc-item.level-4 { padding-left: 34px; }
