@@ -573,33 +573,14 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
 .toc-item.level-3 { padding-left: 22px; }
 .toc-item.level-4 { padding-left: 34px; }
 
-/* 反馈版权卡 */
+/* 文档评论与反馈 */
 .feedback {
   max-width: 760px;
-  margin: 36px auto 0;
-  padding: 20px 24px;
-  border: var(--hairline);
-  border-radius: var(--radius-md);
-  background: var(--raised);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  margin: 40px auto 0;
 }
-.feedback p { margin: 0; font-size: 14.5px; color: var(--ink-2); }
-.feedback-actions { display: flex; gap: 10px; }
-.feedback button {
-  min-height: 36px;
-  padding: 0 14px;
-  border: var(--hairline);
-  border-radius: var(--radius-sm);
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 13.5px;
-  cursor: pointer;
+#kf-feedback {
+  width: 100%;
 }
-.feedback button:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 @media (max-width: 1220px) {
   .workspace { grid-template-columns: 272px minmax(0, 1fr); }
@@ -685,12 +666,8 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
       <h1>正在加载文档</h1>
     </article>
     <nav id="docPager" class="pager" aria-label="上下篇"></nav>
-    <section class="feedback" aria-label="文档反馈">
-      <p>这篇文档是否解决了你的问题？</p>
-      <div class="feedback-actions">
-        <button type="button" data-feedback="有帮助">有帮助</button>
-        <button type="button" data-feedback="需要改进">需要改进</button>
-      </div>
+    <section id="feedback" class="feedback" aria-label="文档评论与反馈">
+      <div id="kf-feedback"></div>
     </section>
   </main>
 
@@ -1078,13 +1055,6 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
     menuButton.focus();
   });
 
-  document.querySelectorAll('[data-feedback]').forEach(function (button) {
-    button.addEventListener('click', function () {
-      var section = button.closest('.feedback');
-      section.innerHTML = '<p>感谢反馈。欢迎在 GitHub Issues 补充具体页面与改进建议。</p><a href="https://github.com/zyw/v5notes/issues" target="_blank" rel="noopener noreferrer">打开 GitHub Issues →</a>';
-    });
-  });
-
   (function () {
     var KEY = 'v5notes-site-theme';
     var button = document.getElementById('themeButton');
@@ -1104,6 +1074,7 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? '#0e1612' : '#f6f3eb');
       button.setAttribute('aria-label', '主题：' + names[mode] + '，点击切换');
+      window.dispatchEvent(new CustomEvent('kf-feedback:config', { detail: { theme: theme } }));
     }
     button.addEventListener('click', function () {
       mode = modes[(modes.indexOf(mode) + 1) % modes.length];
@@ -1119,6 +1090,16 @@ html[data-theme-mode="dark"] .theme-icon.dark { display: block; }
 })();
 </script>
 
+<!-- 官网评论与问题收集组件 (Shadow DOM 样式隔离，不影响站点样式) -->
+<script
+  defer
+  src="https://kingfisher-api.v5ai.xin/v1/feedback/widget.js"
+  data-site-key="v5notes_website"
+  data-mount="#kf-feedback"
+  data-page-path="*"
+  data-theme="auto"
+  data-lang="zh-CN"
+></script>
 <!-- 网站监测脚本 -->
 <script defer src="https://kingfisher-api.v5ai.xin/v1/collect/probe.js" data-site-key="v5notes_website"></script>
 </body>
