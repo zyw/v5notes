@@ -1,0 +1,39 @@
+# V5Notes
+
+> V5Notes 是一套开源（Apache 2.0）、可私有部署的本地优先 Markdown 知识管理系统：以 V5Notes Vault 本地知识库客户端为核心，兼顾 V5Notes Cloud 轻量云端写作、V5Notes Publish 公开阅读站与 V5Notes Admin 组织治理后台，既可使用官方云服务，也可自部署在自有服务器或内网 NAS 上。
+
+- Website: https://v5notes.v5ai.xin/
+- Documentation Center: https://v5notes.v5ai.xin/docs/index.html
+- Full LLM Reference: https://v5notes.v5ai.xin/llms-full.txt
+- Source Code (Apache 2.0): https://github.com/zyw/v5notes
+- Core Editor v5md (MIT): https://github.com/zyw/v5md
+- Releases: https://github.com/zyw/v5notes/releases
+- Current Release: v3.0.2
+
+## Core Components
+
+- **V5Notes Vault（主力客户端）**: 基于 Tauri 2 + Vue 3 + Rust 的本地优先桌面端（Windows / macOS / Linux），正文以纯本地 `.md` 文件夹存储，内置 Rust 跨库全文搜索、右侧 AI 助手与 MCP Stdio 接入、增量云同步、单篇分享与整站发布、插件与主题市场。
+- **V5Notes Cloud（云端客户端）**: 轻量纯云端桌面端，无需维护本地文件夹，适合办公或公用电脑登录即写，支持所见即所得 / 源码 / 预览三模式、历史版本与 30 天回收站。
+- **V5Notes Publish（公开阅读站）**: 零 UI 框架高性能公开阅读 Web 应用，承载单篇加密分享与整座知识库公开阅读站，自带目录树、右侧大纲、全站搜索、思维导图预览与 4 套内置阅读主题。
+- **V5Notes Admin（管理后台）**: 基于 Vue 3 + Element Plus，管理用户、部门、角色、Vault 云端库/设备副本/附件配额、发布与敏感词审核、扩展市场包与审计日志。
+- **V5Notes Server（后端服务）**: 基于 Java 21 + Spring Boot 4.1，Flyway 自动建表迁移，支持 MySQL 8.4 / PostgreSQL、Redis 7.4 及 S3 / MinIO 对象存储直传与 CDN 分发。
+- **v5md（核心编辑器）**: 自研开源（MIT）Markdown 编辑器，Markdown 字符串即唯一数据源，无私有 JSON 或隐藏 AST，支持中文输入法优化、表格、KaTeX 公式、Mermaid 与思维导图。
+
+## Documentation
+
+- [文档总览](https://v5notes.v5ai.xin/docs/README.md): 产品体系总览与自部署/云服务对比
+- [用户手册（总纲）](https://v5notes.v5ai.xin/docs/guide/user.md): 产品角色、快速上手路径与日常治理
+- [V5Notes Vault 客户端使用手册](https://v5notes.v5ai.xin/docs/guide/vault-client.md): 本地知识库、v5md 编辑器、AI 助手与 MCP、增量云同步、分享与整站发布
+- [V5Notes Cloud 客户端使用手册](https://v5notes.v5ai.xin/docs/guide/cloud-client.md): 服务器接入、三模式写作、历史版本、回收站与导出
+- [管理后台使用手册](https://v5notes.v5ai.xin/docs/guide/admin.md): 用户组织、Vault 治理中心、发布审核、扩展市场与监控审计
+- [安装手册](https://v5notes.v5ai.xin/docs/deploy/install.md): Docker Compose 一键部署、PostgreSQL 切换、OAuth 落地页与公开阅读站部署
+- [服务端部署手册](https://v5notes.v5ai.xin/docs/deploy/server.md): Docker Compose 与 Jar + systemd + Nginx 生产部署指南
+- [对象存储与 CDN 部署手册](https://v5notes.v5ai.xin/docs/deploy/vault-oss-cdn.md): S3 / MinIO 三桶隔离直传与 Nginx / Cloudflare CDN 配置
+- [客户端安装与接入指南](https://v5notes.v5ai.xin/docs/deploy/client.md): Windows / macOS / Linux 安装包与自定义服务器接入
+- [二次开发手册](https://v5notes.v5ai.xin/docs/dev/secondary-dev.md): 多模块后端分层、双库 Flyway 迁移与前后端联调规范
+- [插件与主题开发手册](https://v5notes.v5ai.xin/docs/dev/vault-plugin.md): PluginHost 生命周期、自定义编辑器、Markdown 块扩展与社区主题开发
+
+## Optional
+
+- [官网留言与问题反馈](https://v5notes.v5ai.xin/#feedback): 提交使用评价、功能建议与问题排查反馈
+- [GitHub Issues](https://github.com/zyw/v5notes/issues): 源码缺陷与需求追踪

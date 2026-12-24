@@ -113,6 +113,7 @@
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#0e1612' : '#f6f3eb');
     if (button) button.setAttribute('aria-label', '主题：' + names[mode] + '，点击切换');
+    window.dispatchEvent(new CustomEvent('kf-feedback:config', { detail: { theme: theme } }));
   }
 
   function setMode(value) {

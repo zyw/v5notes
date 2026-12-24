@@ -4,10 +4,148 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>V5Notes · 把知识库写成一本书，并留在自己的服务器上</title>
-<meta name="description" content="V5Notes 是一套可私有部署的 Markdown 知识管理系统：Vault 负责本地优先写作与 AI 协作，Cloud 负责轻量云端写作，Publish 负责公开阅读站，Admin 负责组织与权限治理。">
+<meta name="description" content="V5Notes 是一套开源、可私有部署的 Markdown 知识管理系统：Vault 负责本地优先写作与 AI/MCP 协作，Cloud 负责轻量云端写作，Publish 负责公开阅读站，Admin 负责组织与权限治理。">
+<meta name="keywords" content="V5Notes, Markdown笔记, 本地优先知识库, 私有部署笔记, 自托管知识库, V5Notes Vault, V5Notes Cloud, V5Notes Publish, v5md, AI笔记, MCP知识库, 开源知识管理系统, Tauri笔记软件">
+<meta name="author" content="V5Notes">
+<meta name="application-name" content="V5Notes">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="baiduspider" content="index, follow">
+<meta name="applicable-device" content="pc,mobile">
+<meta http-equiv="Cache-Control" content="no-transform">
+<meta http-equiv="Cache-Control" content="no-siteapp">
+<meta name="renderer" content="webkit">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
 <meta name="theme-color" content="#f6f3eb">
+<link rel="canonical" href="https://v5notes.v5ai.xin/">
+<link rel="alternate" type="text/plain" title="LLMs.txt" href="https://v5notes.v5ai.xin/llms.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="V5Notes">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:url" content="https://v5notes.v5ai.xin/">
+<meta property="og:title" content="V5Notes · 把知识库写成一本书，并留在自己的服务器上">
+<meta property="og:description" content="开源、可私有部署的本地优先 Markdown 知识管理系统：V5Notes Vault 本地知识库与 AI/MCP 协作、Cloud 轻量云端写作、Publish 公开阅读站与 Admin 组织治理。">
+<meta property="og:image" content="https://v5notes.v5ai.xin/assets/screens/vault/main1.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="899">
+<meta property="og:image:alt" content="V5Notes Vault 工作区界面，左侧目录树、中间 Markdown 正文与右侧 AI 助手">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="V5Notes · 把知识库写成一本书，并留在自己的服务器上">
+<meta name="twitter:description" content="开源、可私有部署的本地优先 Markdown 知识管理系统，集成 v5md 编辑器、AI 助手与 MCP、增量云同步与整站发布。">
+<meta name="twitter:image" content="https://v5notes.v5ai.xin/assets/screens/vault/main1.png">
+<meta name="twitter:image:alt" content="V5Notes Vault 工作区界面">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://v5notes.v5ai.xin/#website",
+      "url": "https://v5notes.v5ai.xin/",
+      "name": "V5Notes",
+      "alternateName": ["V5Notes 知识库", "V5Notes Vault", "V5Notes Cloud"],
+      "description": "开源、可私有部署的本地优先 Markdown 知识管理系统。",
+      "inLanguage": "zh-CN",
+      "publisher": { "@id": "https://v5notes.v5ai.xin/#organization" }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://v5notes.v5ai.xin/#organization",
+      "name": "V5Notes",
+      "url": "https://v5notes.v5ai.xin/",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://v5notes.v5ai.xin/assets/brand/brand-icon.png",
+        "width": 512,
+        "height": 512
+      },
+      "sameAs": [
+        "https://github.com/zyw/v5notes",
+        "https://github.com/zyw/v5md"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://v5notes.v5ai.xin/#software",
+      "name": "V5Notes",
+      "alternateName": "V5Notes Vault",
+      "applicationCategory": "ProductivityApplication",
+      "operatingSystem": "Windows, macOS, Linux, Android",
+      "softwareVersion": "3.0.2",
+      "url": "https://v5notes.v5ai.xin/",
+      "downloadUrl": "https://github.com/zyw/v5notes/releases",
+      "installUrl": "https://v5notes.v5ai.xin/docs/index.html#deploy/install",
+      "softwareHelp": "https://v5notes.v5ai.xin/docs/index.html",
+      "screenshot": "https://v5notes.v5ai.xin/assets/screens/vault/main1.png",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "CNY"
+      },
+      "description": "V5Notes 是一套可私有部署的本地优先 Markdown 知识管理系统，包含 Vault 本地优先客户端、Cloud 云端写作客户端、Publish 公开阅读站、Admin 管理后台、Java 21 服务端与开源 v5md 编辑器。",
+      "featureList": [
+        "本地纯明文 .md 文件夹知识库与增量双向云同步",
+        "自研开源 v5md 所见即所得 Markdown 编辑器（支持表格、KaTeX 公式、Mermaid、思维导图）",
+        "右侧栏 AI 助手，支持自定义模型、@ 引用笔记上下文与 MCP Stdio 协议",
+        "Rust 驱动的跨库本地全文检索",
+        "单篇加密分享与整站公开阅读站发布（V5Notes Publish）",
+        "历史版本快照对比恢复与 30 天目录级回收站",
+        "支持 Docker Compose / Jar 私有部署，兼容 MySQL 8.4、PostgreSQL 与 S3/MinIO 对象存储"
+      ],
+      "author": { "@id": "https://v5notes.v5ai.xin/#organization" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://v5notes.v5ai.xin/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "V5Notes 是什么？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "V5Notes 是一套基于 Apache 2.0 协议开源、可私有部署的 Markdown 知识管理系统，由本地优先客户端 V5Notes Vault、轻量云端客户端 V5Notes Cloud、公开阅读站 V5Notes Publish、管理后台 V5Notes Admin 与 Java 21 服务端组成。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "V5Notes Vault 和 V5Notes Cloud 有什么区别？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "V5Notes Vault 是本地优先的主力客户端，正文以纯本地 .md 文件保存在本机硬盘，按需开启增量云同步、AI 助手、MCP、插件主题与整站发布；V5Notes Cloud 是轻量纯云端客户端，无需维护本地文件夹，适合办公或公用电脑登录即写。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "V5Notes 支持私有自部署吗？需要什么运行环境？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "支持。可通过 Docker Compose 或 Jar + Nginx 部署在自有服务器或内网 NAS 上。后端基于 Java 21 与 Spring Boot 4.1，启动时由 Flyway 自动完成建表与迁移，支持 MySQL 8.4 或 PostgreSQL、Redis 7.4，以及 S3 / MinIO 对象存储直传与 CDN 分发。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "V5Notes 使用什么编辑器？会锁定我的笔记格式吗？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "V5Notes 使用自研开源的 v5md 编辑器（MIT 协议）。Markdown 字符串是唯一数据源，不引入私有 JSON 或隐藏 AST，笔记用任何文本编辑器打开都是标准干净的 Markdown，并支持表格、KaTeX 公式、Mermaid、思维导图与中文输入法优化。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "V5Notes 如何保障笔记不丢失？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "每次保存自动生成历史版本快照支持对比恢复；删除的笔记与目录先进入回收站保留 30 天并支持成组恢复；断网或意外刷新时本地草稿自动保护未保存内容；云同步遇到冲突时自动保留副本而不覆盖原文。"
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
 <script>
 (function () {
   try {
@@ -56,6 +194,7 @@
         <a href="#publish">发布</a>
         <a href="#manage">管理</a>
         <a href="#deploy">部署</a>
+        <a href="#feedback">留言反馈</a>
         <a href="/docs/index.html">文档中心</a>
       </div>
       <div class="nav-actions">
@@ -619,10 +758,25 @@ docker compose up -d --build</code></pre>
     </div>
   </section>
 
+  <!-- 10 · 留言与问题收集 -->
+  <section class="section" id="feedback" aria-labelledby="feedback-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="chapter-index"><span>10</span>留言与反馈</p>
+        <div>
+          <h2 id="feedback-title" class="section-title">留下使用体验，或直接提交遇到的问题。</h2>
+          <p>无论是功能建议、部署疑问还是客户端使用反馈，都可以直接在这里留言并附带截图，我们会持续跟进并公开回复。</p>
+        </div>
+      </div>
+
+      <div id="kf-feedback" class="feedback-host"></div>
+    </div>
+  </section>
+
   <!-- 封底 -->
   <section class="closing" aria-labelledby="closing-title">
     <div class="wrap closing-box">
-      <p class="chapter-index"><span>10</span>开始使用</p>
+      <p class="chapter-index"><span>11</span>开始使用</p>
       <h2 id="closing-title">下一段想法，<em>写在自己的服务器上。</em></h2>
       <div class="closing-actions">
         <div class="dl" data-dl data-dl-default="V5Notes Vault">
@@ -652,6 +806,7 @@ docker compose up -d --build</code></pre>
       <a href="#publish">发布</a>
       <a href="#manage">管理</a>
       <a href="#deploy">部署</a>
+      <a href="#feedback">留言反馈</a>
       <a href="/docs/index.html">文档中心</a>
     </nav>
     <div class="footer-meta">
@@ -666,6 +821,16 @@ docker compose up -d --build</code></pre>
   </div>
 </footer>
 <script type="module" src="/src/main.js"></script>
+<!-- 官网评论与问题收集组件 (Shadow DOM 样式隔离，不影响站点样式) -->
+<script
+  defer
+  src="https://kingfisher-api.v5ai.xin/v1/feedback/widget.js"
+  data-site-key="v5notes_website"
+  data-mount="#kf-feedback"
+  data-page-path="*"
+  data-theme="auto"
+  data-lang="zh-CN"
+></script>
 <!-- 网站监测脚本 -->
 <script defer src="https://kingfisher-api.v5ai.xin/v1/collect/probe.js" data-site-key="v5notes_website"></script>
 </body>

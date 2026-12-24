@@ -1002,6 +1002,12 @@ html[data-theme="dark"] .bento-accent {
   color: var(--accent);
 }
 
+/* 10 · 留言与反馈 */
+.feedback-host {
+  margin-top: 40px;
+  width: 100%;
+}
+
 /* 封底 */
 .closing { padding: 100px 0; }
 .closing-box {

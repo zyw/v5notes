@@ -1,0 +1,113 @@
+# V5Notes — Complete Reference for AI Search & LLMs
+
+> V5Notes is an open-source (Apache 2.0), self-hostable, local-first Markdown knowledge management system. It combines a local-first desktop knowledge base (V5Notes Vault), a lightweight cloud writing client (V5Notes Cloud), a zero-framework public reading site (V5Notes Publish), an enterprise governance admin console (V5Notes Admin), a Java 21 backend server (V5Notes Server), and an open-source MIT Markdown editor (v5md).
+
+- Official Website: https://v5notes.v5ai.xin/
+- Documentation Center: https://v5notes.v5ai.xin/docs/index.html
+- Concise Index: https://v5notes.v5ai.xin/llms.txt
+- GitHub Repository: https://github.com/zyw/v5notes
+- Editor Repository (v5md): https://github.com/zyw/v5md
+- Releases: https://github.com/zyw/v5notes/releases
+- Current Version: v3.0.2
+- License: Apache License 2.0 (v5md editor: MIT License)
+
+---
+
+## 1. Product Architecture & Components
+
+| Component | Tech Stack | Role | Best For |
+| --- | --- | --- | --- |
+| **V5Notes Vault** | Tauri 2 + Vue 3 + Rust | Local-first desktop client (Windows / macOS / Linux) | Primary personal & team knowledge base: plain `.md` files on disk, Rust cross-vault full-text search, AI assistant & MCP Stdio, incremental cloud sync, single-note sharing, full-site publishing, plugins & themes |
+| **V5Notes Cloud** | Tauri 2 + Vue 3 | Lightweight cloud desktop client | Office or shared computers: log in and write immediately without maintaining local folders; WYSIWYG / Source / Preview modes, version history, 30-day trash |
+| **V5Notes Publish** | TypeScript + Vite (zero UI framework) | Public reading web app | Single-note encrypted sharing & full knowledge-base publishing with sidebar tree, article outline, full-site search, mindmap preview, and 4 built-in reading themes |
+| **V5Notes Admin** | Vue 3 + Element Plus | Organization & Vault governance console | Users, departments, roles, Vault spaces/device replicas/storage quotas, publish & sensitive-word moderation, plugin marketplace management, audit logs |
+| **V5Notes Server** | Java 21 + Spring Boot 4.1 + Flyway | Multi-module backend API | `/vault/v1/**` sync & publish APIs, `/client/notes/**` cloud note APIs, `/notes/**` & `/system/**` admin APIs; supports MySQL 8.4, PostgreSQL, Redis 7.4, and S3/MinIO object storage |
+| **v5md** | TypeScript ESM (6 packages) | Core Markdown editor (MIT) | Single-source-of-truth Markdown editing with no proprietary JSON/AST; Chinese IME friendly; tables, KaTeX, Mermaid, frontmatter, image resize |
+
+---
+
+## 2. Key Capabilities
+
+### Local-First & Incremental Sync
+- Any local folder acts as a knowledge vault; notes are stored as standard `.md` files and local attachments, readable and editable offline.
+- Incremental bidirectional cloud sync tracks device replicas independently and preserves conflict copies automatically without overwriting original notes.
+- Rust-powered cross-vault local full-text search.
+
+### AI Assistant & MCP Integration
+- Built-in right-panel AI assistant in V5Notes Vault supporting custom model providers.
+- Use `@` to reference any note in the vault as conversation context; select text to rewrite, expand, or send to chat.
+- Supports stdio MCP (Model Context Protocol) servers for extensible tool workflows.
+
+### Core Editor: v5md (MIT)
+- Markdown string is the single source of truth—no proprietary JSON or hidden AST.
+- Syntax markers appear on cursor focus and hide cleanly when reading.
+- Optimized for Chinese IME composition (no DOM redraw glitches or lost characters).
+- Converts pasted rich text (web pages, Word, Feishu/Lark) into clean Markdown.
+- Native support for tables, KaTeX math formulas, Mermaid diagrams, frontmatter, and image resizing.
+- Published as 6 ESM packages: `@v5md/vue`, `@v5md/react`, `@v5md/view`, `@v5md/core`, `plugin-typography`, `plugin-export`.
+
+### Plugins, Mindmaps & Themes
+- Built-in `PluginHost` and theme contract.
+- Official extension marketplace supports `v5-mindmap` (standalone `.mind` files and heading-outline mindmaps), `v5-mermaid`, and community themes.
+
+### Safety, Version History & Trash
+- Version snapshots on every save with diff comparison and one-click restore.
+- Directory-level trash retaining deleted notes and folders for 30 days with group restore.
+- Local draft protection prevents data loss on network drop or unexpected reload.
+
+### Sharing, Publishing & Governance
+- Single-note sharing supports expiration dates, access passwords, and on-demand snapshot updates.
+- Full-site publishing supports Private, Public, and Link-only (resettable access key) visibility modes.
+- Governance includes global publish moderation, local & cloud sensitive-word checks, bilingual disclaimers, and abuse reporting.
+- Storage supports S3 / self-hosted MinIO three-bucket direct upload with Nginx / Cloudflare CDN delivery.
+
+---
+
+## 3. Self-Hosting Quickstart (Docker Compose)
+
+```bash
+cd v5notes2 && mvn -DskipTests package
+cd ../v5notes-admin2 && pnpm install && pnpm build
+cd ../v5notes2/docker && cp env.example .env
+docker compose up -d --build
+```
+
+- Default Admin Console: `http://localhost:8988`
+- Default API Server: `http://localhost:8080`
+- Persistent data directories: `mysql/data`, `redis/data`, `uploadfile`
+- Supports switching to PostgreSQL via database dialect configuration and integrating S3 / MinIO + CDN.
+
+---
+
+## 4. Frequently Asked Questions (FAQ)
+
+**Q: What is V5Notes?**
+A: V5Notes is an Apache 2.0 open-source, self-hostable Markdown knowledge management system comprising V5Notes Vault (local-first client), V5Notes Cloud (lightweight cloud client), V5Notes Publish (public reading site), V5Notes Admin (governance console), and a Java 21 backend.
+
+**Q: What is the difference between V5Notes Vault and V5Notes Cloud?**
+A: V5Notes Vault is the primary local-first desktop client that keeps plain `.md` files on local storage and optionally enables incremental cloud sync, AI assistant, MCP, plugins, and site publishing. V5Notes Cloud is a lightweight cloud-only client for office or shared computers where you log in and write directly without maintaining local directories.
+
+**Q: Can I self-host V5Notes on my own server or NAS?**
+A: Yes. V5Notes supports Docker Compose and Jar + Nginx deployments with MySQL 8.4 or PostgreSQL, Redis 7.4, and optional S3/MinIO object storage. Desktop clients can switch between the official cloud service and a custom self-hosted server URL.
+
+**Q: Does V5Notes lock notes into a proprietary format?**
+A: No. Both V5Notes Vault and the open-source v5md editor use standard plain Markdown `.md` files as the single source of truth, with no proprietary JSON or hidden AST.
+
+**Q: Which platforms are supported?**
+A: Desktop clients support Windows (x64 / ARM64), macOS (Apple Silicon / Intel / Universal), and Linux (x64 / ARM64). Android APK builds are also available on releases. The public reading site (V5Notes Publish) and Admin console run in modern web browsers.
+
+---
+
+## 5. Official Documentation Links
+
+- Overview: https://v5notes.v5ai.xin/docs/README.md
+- User Guide: https://v5notes.v5ai.xin/docs/guide/user.md
+- Vault Client Guide: https://v5notes.v5ai.xin/docs/guide/vault-client.md
+- Cloud Client Guide: https://v5notes.v5ai.xin/docs/guide/cloud-client.md
+- Admin Guide: https://v5notes.v5ai.xin/docs/guide/admin.md
+- Installation Guide: https://v5notes.v5ai.xin/docs/deploy/install.md
+- Server Deployment: https://v5notes.v5ai.xin/docs/deploy/server.md
+- Object Storage & CDN: https://v5notes.v5ai.xin/docs/deploy/vault-oss-cdn.md
+- Client Installation & Setup: https://v5notes.v5ai.xin/docs/deploy/client.md
+- Secondary Development: https://v5notes.v5ai.xin/docs/dev/secondary-dev.md
+- Plugin & Theme Development: https://v5notes.v5ai.xin/docs/dev/vault-plugin.md
